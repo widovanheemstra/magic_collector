@@ -2790,8 +2790,11 @@ def deck_view(deck_id):
         unique_cards = len({r['name'] for r in rows})
 
         colors = deck_color_letters(cursor, deck_id)
-        main_groups = group_deck_rows_by_type(main_cards)
-        side_groups = group_deck_rows_by_type(side_cards)
+        group_mode = request.args.get('group', 'type')
+        if group_mode not in DECK_GROUP_MODES:
+            group_mode = 'type'
+        main_groups = group_deck_rows(main_cards, group_mode)
+        side_groups = group_deck_rows(side_cards, group_mode)
         curve = deck_curve(rows)
         preview = next((r['image'] for r in sorted(rows, key=lambda r: -r['quantity']) if r['image']),
                        image_url)
@@ -2821,6 +2824,9 @@ def deck_view(deck_id):
             'colors': colors,
             'main_groups': main_groups,
             'side_groups': side_groups,
+            'group_mode': group_mode,
+            'group_label': DECK_GROUP_LABELS[group_mode],
+            'group_options': [(m, DECK_GROUP_LABELS[m]) for m in DECK_GROUP_MODES],
             'curve': curve,
             'preview': preview,
             'checks': checks,
@@ -3046,13 +3052,13 @@ def get_deck_card_rows(cursor, deck_id, currency='USD'):
     placeholders = ','.join('?' for _ in names)
 
     cursor.execute(f'''
-        SELECT name, type_line, mana_cost, cmc, prices, image_uris
+        SELECT name, type_line, mana_cost, cmc, prices, image_uris, colors
         FROM cards
         WHERE name IN ({placeholders})
         ORDER BY name, (image_uris IS NULL OR image_uris = ''), created_at DESC
     ''', names)
     best = {}
-    for name, type_line, mana_cost, cmc, prices, image_uris in cursor.fetchall():
+    for name, type_line, mana_cost, cmc, prices, image_uris, colors in cursor.fetchall():
         if name in best:
             continue
         img = parse_optional(image_uris) or {}
@@ -3063,6 +3069,7 @@ def get_deck_card_rows(cursor, deck_id, currency='USD'):
             'cmc': cmc or 0,
             'price': price_from_json(prices, False, currency),
             'image': img.get('art_crop') or img.get('normal') or img.get('small'),
+            'colors': parse_optional(colors) or [],
         }
 
     cursor.execute(f'''
@@ -3079,7 +3086,7 @@ def get_deck_card_rows(cursor, deck_id, currency='USD'):
     rows = []
     for name, quantity, is_sideboard in entries:
         info = best.get(name, {'name': name, 'type_line': '', 'mana_cost': '', 'cmc': 0,
-                               'price': None, 'image': None})
+                               'price': None, 'image': None, 'colors': []})
         owned = owner.get(name, 0)
         missing = name not in existing
         rows.append({
@@ -3091,6 +3098,7 @@ def get_deck_card_rows(cursor, deck_id, currency='USD'):
             'cmc': info['cmc'] or 0,
             'price': info['price'],
             'image': info['image'],
+            'colors': info['colors'],
             'in_collection': owned,
             'fully_owned': (not missing) and owned >= quantity,
             'missing': missing,
@@ -3134,6 +3142,99 @@ def group_deck_rows_by_type(rows):
         if title not in seen:
             ordered.append({'title': title, 'rows': sorted(rs, key=lambda r: r['name'].lower())})
     return ordered
+
+
+# Grouping modes offered by the deck builder, in the order they are listed in
+# the UI. `type` is the default; unknown values fall back to it.
+DECK_GROUP_MODES = ['type', 'color', 'cmc', 'name']
+DECK_GROUP_LABELS = {
+    'type': 'Type',
+    'color': 'Color',
+    'cmc': 'Mana value',
+    'name': 'Card name',
+}
+MULTICOLOUR_TITLE = 'Multicoloured'
+COLOURLESS_TITLE = 'Colourless'
+UNKNOWN_TITLE = 'Unknown'
+
+
+def _deck_row_sort_key(r):
+    return (r['name'].lower(), r.get('cmc') or 0)
+
+
+def _finish_groups(buckets, titles):
+    """Turn {title: rows} into the ordered [{'title', 'rows'}] list the template
+    expects, following `titles` and appending any leftover buckets in order."""
+    ordered = []
+    seen = set()
+    for title in titles:
+        if title in buckets:
+            ordered.append({'title': title,
+                            'rows': sorted(buckets[title], key=_deck_row_sort_key)})
+            seen.add(title)
+    for title, rs in buckets.items():
+        if title not in seen:
+            ordered.append({'title': title, 'rows': sorted(rs, key=_deck_row_sort_key)})
+    return ordered
+
+
+def _group_deck_rows_by_color(rows):
+    """Single colours in WUBRG order, then Multicoloured, Colourless, Unknown.
+
+    Cards the local database has no data for land in Unknown: their colours
+    simply are not known here."""
+    buckets = {}
+    for r in rows:
+        letters = [c for c in COLOR_ORDER if c in (r.get('colors') or [])]
+        if r.get('missing'):
+            title = UNKNOWN_TITLE
+        elif len(letters) > 1:
+            title = MULTICOLOUR_TITLE
+        elif len(letters) == 1:
+            title = COLOR_NAMES[COLOR_SYMBOLS[letters[0]]]
+        else:
+            title = COLOURLESS_TITLE
+        buckets.setdefault(title, []).append(r)
+    titles = [COLOR_NAMES[COLOR_SYMBOLS[c]] for c in COLOR_ORDER]
+    titles += [MULTICOLOUR_TITLE, COLOURLESS_TITLE, UNKNOWN_TITLE]
+    return _finish_groups(buckets, titles)
+
+
+def _group_deck_rows_by_cmc(rows):
+    """Mana value buckets 0..7+; cards unknown locally land in Unknown."""
+    buckets = {}
+    for r in rows:
+        if r.get('missing'):
+            title = UNKNOWN_TITLE
+        else:
+            cmc = int(r.get('cmc') or 0)
+            title = f'Mana value {cmc}' if cmc < 7 else 'Mana value 7+'
+        buckets.setdefault(title, []).append(r)
+    titles = [f'Mana value {i}' for i in range(7)] + ['Mana value 7+', UNKNOWN_TITLE]
+    return _finish_groups(buckets, titles)
+
+
+def _group_deck_rows_by_name(rows):
+    """Alphabetical buckets by first letter; anything else goes to '#'. Cards
+    unknown locally are still grouped by the name typed into the deck."""
+    buckets = {}
+    for r in rows:
+        first = (r['name'] or '')[:1].upper()
+        title = first if first.isalpha() else '#'
+        buckets.setdefault(title, []).append(r)
+    titles = [chr(ord('A') + i) for i in range(26)] + ['#']
+    return _finish_groups(buckets, titles)
+
+
+def group_deck_rows(rows, mode='type'):
+    """Group deck rows for the builder list. mode: type | color | cmc | name."""
+    if mode == 'color':
+        return _group_deck_rows_by_color(rows)
+    if mode == 'cmc':
+        return _group_deck_rows_by_cmc(rows)
+    if mode == 'name':
+        return _group_deck_rows_by_name(rows)
+    return group_deck_rows_by_type(rows)
 
 
 def deck_color_letters(cursor, deck_id):

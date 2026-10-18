@@ -73,7 +73,19 @@
             <button type="button" class="mc-db-tab is-active" data-tab="main" id="mainTabLabel" role="tab">Main · {{ deck.main_total }}</button>
             <button type="button" class="mc-db-tab" data-tab="side" id="sideTabLabel" role="tab">Sideboard · {{ deck.side_total }}</button>
             <span class="mc-db-tab-extra">
-                <span>Group: Type</span>
+                <span class="dropdown mc-db-groupby">
+                    <button type="button" class="mc-db-groupby-btn" data-bs-toggle="dropdown"
+                            aria-label="Group cards by" aria-expanded="false">
+                        Group: {{ deck.group_label }}
+                        <i data-lucide="chevron-down" width="12" height="12"></i>
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-end rounded-0 border-0 shadow">
+                        {% for mode, label in deck.group_options %}
+                        <a class="dropdown-item{% if mode == deck.group_mode %} is-active{% endif %}"
+                           href="{{ url_for('deck_view', deck_id=deck.id, group=mode) }}">{{ label }}</a>
+                        {% endfor %}
+                    </div>
+                </span>
                 <span>List</span>
             </span>
         </div>

@@ -1,6 +1,7 @@
 # Feature spec: decks search, deck grouping and deck card view
 
-Status: **specified, not yet implemented** (bug fixes on this branch land first).
+Status: **partially implemented** — grouping (item 2) is implemented on this
+branch; the search bar (item 1) and the card view (item 3) are specified only.
 Source: user feedback on the Decks section, 2026-10-18.
 
 Three requests, all in the Decks section. Each lists what exists today, what is
@@ -33,6 +34,8 @@ one on the Collection page, that matches decks by typing part of the name.
   full page load.
 
 ## 2. Changeable grouping on the deck page
+
+**Status: implemented on this branch.**
 
 **Today.** `/deck/<id>` (`templates/deck_view.html`) always groups the card list
 by card type. The header shows `Group: Type`, but it is static text

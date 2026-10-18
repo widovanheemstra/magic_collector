@@ -1084,6 +1084,20 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   color: var(--mu);
   white-space: nowrap;
 }
+.mc-db-groupby { font-size: 12px; }
+.mc-db-groupby-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--mu);
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.mc-db-groupby-btn:hover { color: var(--fg); }
+.mc-db-groupby .dropdown-item.is-active { color: var(--act); font-weight: 600; }
 .mc-db-list-panel { padding-top: 12px; }
 .mc-db-list-panel.show-missing-only .mc-db-row:not(.is-missing) { display: none; }
 .mc-db-group { margin-bottom: 16px; }
