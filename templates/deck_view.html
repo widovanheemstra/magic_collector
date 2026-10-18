@@ -303,6 +303,12 @@
 </div>
 
 <script>
+/* Wrapped in an IIFE: the SPA router re-runs this script on every in-app
+ * navigation, but top-level const/let live in the shared global lexical
+ * scope. A second run would otherwise throw "Identifier 'DECK_ID' has
+ * already been declared", fail to compile, and leave every button on the
+ * page (steppers, move, remove, add-search, tabs) without a handler. */
+(function() {
 const DECK_ID = {{ deck.id }};
 const DECK_NAME = {{ deck.name|tojson }};
 const CURR_SYM = '{{ currency_symbol }}';
@@ -327,11 +333,11 @@ function esc(s) {
 
 function formatMoney(v) { return v > 0 ? CURR_SYM + v.toFixed(2) : ''; }
 
-function deckPost(name, quantity, side) {
+function deckPost(name, quantity, side, move) {
     return fetch('/deck/' + DECK_ID + '/cards', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({name: name, quantity: quantity, is_sideboard: side === '1'})
+        body: JSON.stringify({name: name, quantity: quantity, is_sideboard: side === '1', move: !!move})
     }).then(r => r.json());
 }
 
@@ -459,7 +465,7 @@ document.querySelectorAll('.mc-db-tab').forEach(tab => {
         }
         if (act === 'move') {
             btn.disabled = true;
-            deckPost(name, qty, side === '1' ? '0' : '1')
+            deckPost(name, qty, side === '1' ? '0' : '1', true)
                 .then(d => { if (d.success) location.reload(); else alert(d.message); })
                 .catch(() => alert('Move failed'));
             return;
@@ -584,5 +590,6 @@ document.getElementById('pasteForm').addEventListener('submit', function(e) {
         })
         .catch(() => { btn.disabled = false; alert('Failed to save list'); });
 });
+})();
 </script>
 {% endblock %}

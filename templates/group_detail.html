@@ -216,6 +216,12 @@
 {% endif %}
 
 <script>
+/* Wrapped in an IIFE: the SPA router re-runs this script on every in-app
+ * navigation, but top-level const/let live in the shared global lexical
+ * scope — a second run would otherwise throw "Identifier 'GROUP_ID' has
+ * already been declared" and kill every handler. filterCards() stays on
+ * window because the search field calls it from an inline oninput. */
+(function() {
 initTileImagePicker('edit');
 const GROUP_ID = {{ group.id }};
 
@@ -314,5 +320,8 @@ if (deleteBtn) {
             });
     });
 }
+
+window.filterCards = filterCards;
+})();
 </script>
 {% endblock %}

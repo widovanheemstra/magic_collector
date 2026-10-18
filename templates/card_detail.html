@@ -221,6 +221,11 @@
 </div>
 
 <script>
+/* Wrapped in an IIFE: the SPA router re-runs this script on every in-app
+ * navigation, but top-level const/let live in the shared global lexical
+ * scope — a second run would otherwise throw "Identifier 'CARD_ID' has
+ * already been declared" and kill every handler. */
+(function() {
 const CARD_ID = '{{ card[0] }}';
 
 function cardStepQty(groupId, finish, delta) {
@@ -277,6 +282,7 @@ if (addCopyBtn) {
         });
     });
 }
+})();
 </script>
 {% endif %}
 {% endblock %}

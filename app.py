@@ -2838,6 +2838,8 @@ def deck_cards_route(deck_id):
     """Add/update/remove a card row in a deck (main deck or sideboard), by name.
 
     quantity <= 0 removes the row; otherwise the (name, sideboard) row quantity is set.
+    Set move=true to relocate a card to the other zone: the destination row is
+    created/updated and the source row is deleted in the same transaction.
     Missing card names are synced from Scryfall before being accepted.
     """
     try:
@@ -2845,6 +2847,7 @@ def deck_cards_route(deck_id):
         name = (data.get('name') or '').strip()
         quantity = int(data.get('quantity', 1))
         is_sideboard = bool(data.get('is_sideboard', False))
+        moving = bool(data.get('move', False))
         if not name:
             return jsonify({'success': False, 'message': 'Card name is required'})
 
@@ -2875,6 +2878,11 @@ def deck_cards_route(deck_id):
                 cursor.execute(
                     'INSERT INTO deck_cards (deck_id, card_name, quantity, is_sideboard) VALUES (?, ?, ?, ?)',
                     (deck_id, name, quantity, is_sideboard))
+            if moving:
+                # A move must not leave a copy behind in the zone it came from.
+                cursor.execute(
+                    'DELETE FROM deck_cards WHERE deck_id = ? AND card_name = ? AND is_sideboard = ?',
+                    (deck_id, name, not is_sideboard))
 
         # Use the first added card's art as the deck cover until the user changes it.
         cursor.execute('SELECT image_url FROM decks WHERE id = ?', (deck_id,))
