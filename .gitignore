@@ -7,6 +7,7 @@ magic_collector.db
 .env
 .venv/
 venv/
+.zed/
 __pycache__/
 .vscode/
 .opencode/
@@ -17,4 +18,3 @@ static/deck_images/*
 static/cards/*
 !static/cards/.gitkeep
 References/
-

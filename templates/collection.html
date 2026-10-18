@@ -38,7 +38,7 @@
 
 {% if view_mode == 'groups' %}
     {% if binders %}
-    <div class="mc-binders-grid" id="bindersGrid">
+    <div class="mc-binders-grid{% if not binders_all %} is-recent{% endif %}" id="bindersGrid">
         {% for g in binders %}
         <a class="mc-binder-box" data-filter-name="{{ g.name|lower }}"
            {% if not binders_all and loop.index0 >= 5 %}data-beyond="1" style="display:none"{% endif %}
