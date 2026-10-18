@@ -136,7 +136,10 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 }
 
 .mc-btn:disabled { opacity: .45; cursor: not-allowed; }
-.mc-btn svg { display: block; }
+/* Fixed icon size so swapping an icon at runtime (e.g. "Update prices" →
+   "Updating…", where the placeholder has no explicit size) never resizes the button. */
+.mc-btn svg { display: block; width: 15px; height: 15px; flex: none; }
+.mc-add-btn svg { width: 16px; height: 16px; }
 
 .mc-btn-primary { background: var(--ac); color: var(--onac); border-color: var(--ac); }
 .mc-btn-primary:hover { background: var(--ac-hover); border-color: var(--ac-hover); color: var(--onac); }
@@ -428,8 +431,9 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   text-decoration: none;
   font-size: 14px;
   white-space: nowrap;
+  transition: background-color .12s ease, color .12s ease;
 }
-.mc-nav-item:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
+.mc-nav-item:hover { background: color-mix(in srgb, var(--act) 16%, transparent); color: var(--act); }
 .mc-nav-item.is-active { background: var(--tint); color: var(--act); }
 .mc-nav-count { margin-left: auto; font-size: 11px; color: var(--mu); }
 .mc-nav-item.is-active .mc-nav-count { color: var(--act); }
@@ -453,8 +457,9 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   text-decoration: none;
   white-space: nowrap;
   min-width: 0;
+  transition: background-color .12s ease, color .12s ease;
 }
-.mc-binder-link:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
+.mc-binder-link:hover { background: color-mix(in srgb, var(--act) 14%, transparent); color: var(--act); }
 .mc-binder-link.is-active { background: var(--tint); color: var(--act); }
 .mc-binder-count { margin-left: auto; font-size: 11px; color: var(--mu); }
 .mc-binder-link.is-active .mc-binder-count { color: var(--act); }
@@ -600,6 +605,13 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-update-status.is-success { border-color: var(--ac); color: var(--act); }
 .mc-update-status.is-error { border-color: #b4554f; color: #b4554f; }
 
+/* Collapsible per-card error list shown under the price-update status line. */
+.mc-error-details { margin-top: 8px; border-top: 1px dashed var(--ln); padding-top: 7px; }
+.mc-error-details summary { cursor: pointer; user-select: none; font-weight: 600; }
+.mc-error-details summary:hover { color: var(--act); }
+.mc-error-details ul { margin: 7px 0 2px; padding-left: 18px; }
+.mc-error-details li { margin-bottom: 3px; }
+
 /* ── Binders overview ─────────────────────────────────────────────────── */
 
 .mc-binders-grid {
@@ -619,6 +631,17 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   flex-direction: column;
 }
 .mc-binder-box:hover { border-color: var(--ac); color: var(--fg); }
+.mc-binders-more { margin-top: 10px; }
+.mc-binders-more a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--act);
+  text-decoration: none;
+}
+.mc-binders-more a:hover { text-decoration: underline; }
 .mc-binder-cover {
   height: 96px;
   width: 100%;

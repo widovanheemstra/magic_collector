@@ -860,6 +860,11 @@ def add_to_collection(card_id, quantity, is_foil=False, group_id=None):
             'INSERT INTO user_collection (group_id, card_id, quantity, is_foil) VALUES (?, ?, ?, ?)',
             (group_id, card_id, quantity, is_foil)
         )
+    # Mark the binder as recently changed so recency-based ordering stays honest.
+    cursor.execute(
+        'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        (group_id,)
+    )
     conn.commit()
     conn.close()
     return True
@@ -873,6 +878,11 @@ def ensure_in_collection(card_id, is_foil, group_id, min_quantity=1):
         (group_id, card_id, min_quantity, is_foil)
     )
     inserted = cursor.rowcount > 0
+    if inserted:
+        cursor.execute(
+            'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            (group_id,)
+        )
     conn.commit()
     conn.close()
     return inserted
@@ -888,6 +898,10 @@ def update_collection_quantity(card_id, quantity, is_foil=False, group_id=None):
             'DELETE FROM user_collection WHERE card_id = ? AND is_foil = ? AND group_id = ?',
             (card_id, is_foil, group_id)
         )
+        cursor.execute(
+            'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            (group_id,)
+        )
         conn.commit()
         conn.close()
         return 0
@@ -897,6 +911,10 @@ def update_collection_quantity(card_id, quantity, is_foil=False, group_id=None):
         'ON CONFLICT(group_id, card_id, is_foil) DO UPDATE SET '
         'quantity = excluded.quantity, updated_at = CURRENT_TIMESTAMP',
         (group_id, card_id, quantity, is_foil)
+    )
+    cursor.execute(
+        'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        (group_id,)
     )
     conn.commit()
     conn.close()
@@ -1443,7 +1461,10 @@ def clear_collection_route():
         
         # Clear all collection entries
         cursor.execute('DELETE FROM user_collection')
-        
+
+        # Every binder just changed; refresh their recency stamps.
+        cursor.execute('UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP')
+
         conn.commit()
         conn.close()
         
@@ -1458,9 +1479,10 @@ def clear_collection_route():
 def update_collection_prices():
     """Update prices and legality for all cards in the collection.
 
-    Streams newline-delimited JSON progress events so the page can show how
-    many cards have been updated so far. Each line is either a ``progress``
-    event or a final ``done`` event.
+    Streams newline-delimited JSON events so the page can show how many cards
+    have been updated so far. Each line is a ``progress`` event, an ``error``
+    event (list of ``{card, reason}`` entries), or a final ``done`` event that
+    also carries the full ``error_details`` list.
     """
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
@@ -1473,12 +1495,33 @@ def update_collection_prices():
     def generate():
         updated_count = 0
         error_count = 0
+        all_errors = []
+
+        # Card ids alone mean nothing to a user; resolve display names (per batch,
+        # to stay well under SQLite's bound-parameter limit) so every error event
+        # can name the card it happened to.
+        name_map = {}
+
+        def label(card_id):
+            return name_map.get(card_id) or card_id
+
+        def classify(exc):
+            """Map an exception to a short, human-readable error reason."""
+            if isinstance(exc, requests.exceptions.Timeout):
+                return 'Request timed out after 30s'
+            if isinstance(exc, requests.exceptions.HTTPError):
+                status = getattr(exc.response, 'status_code', None)
+                return (f'Scryfall returned HTTP {status}' if status
+                        else 'Scryfall API HTTP error')
+            if isinstance(exc, requests.exceptions.RequestException):
+                return 'Network error: could not reach Scryfall'
+            return f'Unexpected error: {exc}'
 
         if not card_ids:
             conn.close()
             yield json.dumps({
                 'type': 'done', 'success': False, 'total': 0,
-                'updated': 0, 'errors': 0,
+                'updated': 0, 'errors': 0, 'error_details': [],
                 'message': 'No cards in collection to update'
             }) + '\n'
             return
@@ -1491,6 +1534,13 @@ def update_collection_prices():
         # so batch the lookups instead of one HTTP request per card.
         for i in range(0, total, 75):
             batch = card_ids[i:i + 75]
+            batch_errors = []
+            cursor.execute(
+                'SELECT id, name FROM cards WHERE id IN (%s)'
+                % ','.join('?' * len(batch)),
+                batch
+            )
+            name_map.update(dict(cursor.fetchall()))
             try:
                 response = requests.post(
                     'https://api.scryfall.com/cards/collection',
@@ -1513,15 +1563,32 @@ def update_collection_prices():
                     updated_count += 1
 
                 # Any identifiers Scryfall couldn't resolve are reported here.
-                error_count += len(result.get('not_found', []))
+                not_found = result.get('not_found', [])
+                for identifier in not_found:
+                    cid = identifier.get('id') if isinstance(identifier, dict) else None
+                    batch_errors.append({
+                        'card': label(cid) if cid else str(identifier),
+                        'reason': 'Card not found on Scryfall (deleted or invalid ID)',
+                    })
+                error_count += len(not_found)
                 conn.commit()
 
                 # Be respectful to the API between batches.
                 time.sleep(0.1)
 
             except Exception as e:
-                print(f"Error updating batch starting at {i}: {e}")
+                reason = classify(e)
+                print(f"Error updating batch starting at {i}: {reason}")
                 error_count += len(batch)
+                batch_errors.extend(
+                    {'card': label(cid), 'reason': reason} for cid in batch
+                )
+
+            all_errors.extend(batch_errors)
+            if batch_errors:
+                yield json.dumps({
+                    'type': 'error', 'errors': batch_errors
+                }) + '\n'
 
             yield json.dumps({
                 'type': 'progress', 'updated': updated_count,
@@ -1529,11 +1596,16 @@ def update_collection_prices():
             }) + '\n'
 
         conn.close()
+        if error_count:
+            message = (f'Updated prices and legality for {updated_count} cards. '
+                       f'{error_count} cards had errors.')
+        else:
+            message = f'Updated prices and legality for {updated_count} cards.'
         yield json.dumps({
-            'type': 'done', 'success': True, 'total': total,
+            'type': 'done', 'success': error_count == 0, 'total': total,
             'updated': updated_count, 'errors': error_count,
-            'message': f'Updated prices and legality for {updated_count} cards. '
-                       f'{error_count} cards had errors.'
+            'error_details': all_errors,
+            'message': message
         }) + '\n'
 
     return Response(stream_with_context(generate()), mimetype='application/x-ndjson')
@@ -1635,8 +1707,10 @@ def view_collection():
 
     conn.close()
     default_group_id = get_default_group_id()
+    show_all_binders = request.args.get('binders') == 'all'
     return render_template('collection.html',
-                           groups=binders, set_rows=set_rows, all_cards=all_cards,
+                           binders=binders, binders_all=show_all_binders,
+                           set_rows=set_rows, all_cards=all_cards,
                            view_mode=view_mode,
                            total_cards=total_cards, total_unique=total_unique,
                            total_collection_value=total_collection_value,
@@ -2912,6 +2986,11 @@ def add_deck_to_collection(deck_id):
                     (group_id, card_id, quantity)
                 )
             added += 1
+
+        cursor.execute(
+            'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            (group_id,)
+        )
 
         conn.commit()
         conn.close()

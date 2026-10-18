@@ -41,6 +41,7 @@
     <div class="mc-binders-grid" id="bindersGrid">
         {% for g in binders %}
         <a class="mc-binder-box" data-filter-name="{{ g.name|lower }}"
+           {% if not binders_all and loop.index0 >= 5 %}data-beyond="1" style="display:none"{% endif %}
            href="{{ url_for('view_collection_group', group_id=g.id) }}">
             {% if g.image_url and g.image_url.startswith(('/static/', 'http')) %}
             <span class="mc-binder-cover" style="background-image:url('{{ g.image_url }}');"></span>
@@ -54,6 +55,14 @@
         </a>
         {% endfor %}
     </div>
+    {% if not binders_all and binders|length > 5 %}
+    <div class="mc-binders-more">
+        <a href="{{ url_for('view_collection', binders='all') }}">
+            View all {{ binders|length }} binders
+            <i data-lucide="arrow-right" width="13" height="13"></i>
+        </a>
+    </div>
+    {% endif %}
     {% else %}
     <div class="mc-empty">
         No binders yet. Create one with “New binder”, or add cards from a set.
@@ -167,9 +176,16 @@ function filterCollection() {
     const q = document.getElementById('collectionFilter').value.trim().toLowerCase();
     let shown = 0;
     document.querySelectorAll('[data-filter-name]').forEach(function(tile) {
-        const match = !q || tile.dataset.filterName.includes(q);
-        tile.style.display = match ? '' : 'none';
-        if (match) shown++;
+        const beyond = tile.dataset.beyond === '1';
+        if (q) {
+            // While searching, also consider binders beyond the 5-recent overview.
+            const match = tile.dataset.filterName.includes(q);
+            tile.style.display = match ? '' : 'none';
+            if (match) shown++;
+        } else {
+            tile.style.display = beyond ? 'none' : '';
+            shown++;
+        }
     });
 }
 
@@ -177,12 +193,46 @@ async function updateCollectionPrices() {
     const btn = document.getElementById('updateButton');
     const status = document.getElementById('updateStatus');
     const original = btn.innerHTML;
+    const errorItems = [];
+    let statusText = '';
+    let statusKind = '';   // '', 'is-success' or 'is-error'
+    let detailsOpen = false;
+
+    // Rebuild the status box: summary line plus, when there are errors, a
+    // collapsible list of "card name: what the error means".
+    function renderStatus() {
+        status.className = 'mc-update-status';
+        if (statusKind) status.classList.add(statusKind);
+        status.style.display = 'block';
+        status.textContent = statusText;
+        if (!errorItems.length) return;
+
+        const details = document.createElement('details');
+        details.className = 'mc-error-details';
+        details.open = detailsOpen;
+        const summary = document.createElement('summary');
+        summary.textContent = 'Show the ' + errorItems.length + ' card' +
+            (errorItems.length === 1 ? '' : 's') + ' with errors';
+        details.appendChild(summary);
+        const list = document.createElement('ul');
+        errorItems.forEach(function(item) {
+            const li = document.createElement('li');
+            const name = document.createElement('strong');
+            name.textContent = item.card;
+            li.appendChild(name);
+            li.appendChild(document.createTextNode(' — ' + item.reason));
+            list.appendChild(li);
+        });
+        details.appendChild(list);
+        details.addEventListener('toggle', function() { detailsOpen = details.open; });
+        status.appendChild(details);
+    }
+
     btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="refresh-cw"></i> Updating…';
+    btn.innerHTML = '<i data-lucide="refresh-cw" width="15" height="15"></i> Updating…';
     renderLucideIcons();
-    status.className = 'mc-update-status';
-    status.style.display = 'block';
-    status.textContent = 'Starting price update…';
+    statusText = 'Starting price update…';
+    renderStatus();
 
     try {
         const resp = await fetch('/update_collection_prices', {
@@ -204,16 +254,29 @@ async function updateCollectionPrices() {
                 if (!line) continue;
                 const msg = JSON.parse(line);
                 if (msg.type === 'progress') {
-                    status.textContent = 'Updating prices… ' + msg.updated + ' / ' + msg.total + ' cards';
+                    statusText = 'Updating prices… ' + msg.updated + ' / ' + msg.total + ' cards' +
+                        (msg.errors ? ' (' + msg.errors + ' errors)' : '');
+                    statusKind = '';
+                    renderStatus();
+                } else if (msg.type === 'error') {
+                    (msg.errors || []).forEach(function(e) { errorItems.push(e); });
+                    renderStatus();
                 } else if (msg.type === 'done') {
-                    status.classList.add(msg.success ? 'is-success' : 'is-error');
-                    status.textContent = msg.message;
+                    // The final event carries the authoritative full error list.
+                    if (Array.isArray(msg.error_details)) {
+                        errorItems.length = 0;
+                        msg.error_details.forEach(function(e) { errorItems.push(e); });
+                    }
+                    statusText = msg.message;
+                    statusKind = msg.success ? 'is-success' : 'is-error';
+                    renderStatus();
                 }
             }
         }
     } catch (e) {
-        status.classList.add('is-error');
-        status.textContent = 'Error: ' + e.message;
+        statusKind = 'is-error';
+        statusText = 'Error: ' + e.message;
+        renderStatus();
     } finally {
         btn.disabled = false;
         btn.innerHTML = original;

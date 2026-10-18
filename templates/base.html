@@ -200,6 +200,33 @@
                 });
             }
 
+            /* Mirror the server-side nav highlighting (NAV_ACTIVE_BY_ENDPOINT)
+             * after client-side navigations, which only swap the main content.
+             * Elements opt in with data-spa-exact (pipe-separated exact paths),
+             * data-spa-prefix (pipe-separated prefixes) and data-spa-binder. */
+            function syncSidebar(pathname) {
+                document.querySelectorAll('[data-spa-exact], [data-spa-prefix]').forEach(function(el) {
+                    var on = false;
+                    var exact = el.getAttribute('data-spa-exact');
+                    if (exact) {
+                        on = exact.split('|').some(function(p) { return pathname === p; });
+                    }
+                    if (!on) {
+                        var prefix = el.getAttribute('data-spa-prefix');
+                        if (prefix) {
+                            on = prefix.split('|').some(function(p) { return pathname.indexOf(p) === 0; });
+                        }
+                    }
+                    el.classList.toggle('is-active', on);
+                });
+                var binder = pathname.match(/^\/collection\/(\d+)$/);
+                document.querySelectorAll('[data-spa-binder]').forEach(function(el) {
+                    el.classList.toggle('is-active',
+                        !!binder && el.getAttribute('data-spa-binder') === binder[1]);
+                });
+            }
+            window.syncSidebar = syncSidebar;
+
             function navigate(url, push) {
                 if (push === undefined) push = true;
                 document.querySelectorAll('.modal.show').forEach(function(el) {
@@ -236,12 +263,14 @@
                         container.innerHTML = newEl.innerHTML; // nosec
                         runScripts(container);
                         renderLucideIcons();
+                        syncSidebar(res.url.split('?')[0]);
                         window.scrollTo(0, 0);
                     })
                     .catch(function() { window.location.href = url; });
             }
 
             window.spaNavigate = navigate;
+            syncSidebar(window.location.pathname);
 
             document.addEventListener('click', function(e) {
                 var a = e.target.closest('a[href]');
