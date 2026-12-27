@@ -10,3 +10,12 @@ dependencies = [
     "python-dotenv==1.0.0",
     "elasticsearch==8.11.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
