@@ -49,27 +49,23 @@ _Avoid_: status
 ### Your collection
 
 **Collection**:
-The cards you own, recorded as quantities per card, foil status, and group.
+The cards you own, recorded as foil and non-foil quantities in a single pool.
 _Avoid_: inventory, holdings
 
 **Group**:
-A named bucket your collection is filed under — either pinned to one set or custom.
+A named view over your collection — either a hand-picked Binder or a derived list of the sets you own.
 _Avoid_: folder, category, pile
 
-**Set group**:
-A group pinned to a single set, holding the cards of that set you own.
-_Avoid_: set, set bucket
-
-**Custom group**:
-A group not tied to a set — a theme, a list, or a deck's cards — that you name and may image yourself.
-_Avoid_: folder, list
+**Sets covered**:
+The sets represented in your pool, listed on the Collection page; selecting one opens that set's card overview filtered to owned cards.
+_Avoid_: set group, set bucket
 
 **Binder**:
-The UI label for a custom group — a named bucket not tied to a set. Custom groups are shown as "Binders" under Collection; the underlying model is still a custom group.
-_Avoid_: folder, list
+A hand-picked selection of cards from the pool, given a name. Binder contents reference My Collection — cards are never copied, so nothing is counted twice.
+_Avoid_: folder, list, copy
 
 **My Collection**:
-The default group every card starts in. Created automatically and not deletable.
+The single pool of every card you own — the only place ownership and quantities are recorded. Binders and set lists reference it. Created automatically and not deletable.
 _Avoid_: default collection, home
 
 **Foil**:
