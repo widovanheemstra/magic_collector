@@ -1,6 +1,6 @@
 """Test harness: drive the app end to end through the Flask test client.
 
-The pattern (see AGENTS.md > Testing):
+The pattern (see Agents.md > Testing):
 
 * ``DATABASE`` points app.py at a throwaway SQLite file *before* ``app`` is
   imported — app.py reads the variable once at import time, and
@@ -8,8 +8,8 @@ The pattern (see AGENTS.md > Testing):
 * Elasticsearch is unreachable by configuration (nothing listens on port 1),
   so ``/search`` always exercises the SQLite path no matter what runs locally.
 * Every test starts from an empty database: the autouse ``fresh_db`` fixture
-  wipes all tables and re-runs ``init_db()`` (which recreates the default
-  "My Collection" binder).
+  wipes every table found in ``sqlite_master`` and re-runs ``init_db()``
+  (which recreates My Collection).
 * Seed data comes from the ``seed`` fixture; ``sample_data`` is the canonical
   world most route tests share.
 * Tests assert external behavior only: status codes, redirect targets,
@@ -23,6 +23,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
@@ -47,10 +48,7 @@ assert app_module.DATABASE == DATABASE, 'DATABASE env var was not picked up at i
 assert os.path.abspath(app_module.DATABASE) != os.path.abspath(_REAL_DB), \
     'tests must never point at the real database'
 
-_TABLES = (
-    'deck_cards', 'decks', 'user_collection', 'collection_groups',
-    'card_legalities_history', 'card_prices_history', 'cards', 'sets', 'settings',
-)
+_TABLES_WIPED = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
 
 
 def connect():
@@ -60,24 +58,31 @@ def connect():
     return conn
 
 
+def _insert(table, row):
+    """Insert one row built from a {column: value} dict."""
+    with closing(connect()) as conn:
+        cols = ', '.join(row)
+        marks = ', '.join('?' for _ in row)
+        conn.execute(f'INSERT INTO {table} ({cols}) VALUES ({marks})', tuple(row.values()))
+        conn.commit()
+
+
 @pytest.fixture(autouse=True)
 def fresh_db():
-    """Empty database + full schema (including the default My Collection binder)."""
-    conn = connect()
-    existing = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    for table in _TABLES:
-        if table in existing:
+    """Empty database + full schema (My Collection recreated by init_db)."""
+    with closing(connect()) as conn:
+        tables = [r[0] for r in conn.execute(_TABLES_WIPED)]
+        for table in tables:
             conn.execute(f'DELETE FROM {table}')
-    conn.commit()
-    conn.close()
+        conn.commit()
     app_module.init_db()
     yield
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
     """Flask test client driving the app end to end."""
-    app_module.app.config['TESTING'] = True
+    monkeypatch.setitem(app_module.app.config, 'TESTING', True)
     return app_module.app.test_client()
 
 
@@ -99,18 +104,13 @@ class Seed:
             'foil_only': 0, 'nonfoil_only': 0,
         }
         row.update(overrides)
-        conn = connect()
-        cols = ', '.join(row)
-        marks = ', '.join('?' for _ in row)
-        conn.execute(f'INSERT INTO sets ({cols}) VALUES ({marks})', tuple(row.values()))
-        conn.commit()
-        conn.close()
+        _insert('sets', row)
         return row['code']
 
     def card(self, name, set_code='tst', collector_number='1', **overrides):
         """Insert one card; JSON columns accept Python objects or raw strings."""
-        conn = connect()
-        set_row = conn.execute('SELECT name FROM sets WHERE code = ?', (set_code,)).fetchone()
+        with closing(connect()) as conn:
+            set_row = conn.execute('SELECT name FROM sets WHERE code = ?', (set_code,)).fetchone()
         set_name = set_row['name'] if set_row else set_code
 
         json_defaults = {
@@ -136,73 +136,66 @@ class Seed:
                 value = json.dumps(value)
             row[key] = value
 
-        cols = ', '.join(row)
-        marks = ', '.join('?' for _ in row)
-        conn.execute(f'INSERT INTO cards ({cols}) VALUES ({marks})', tuple(row.values()))
-        conn.commit()
-        conn.close()
+        _insert('cards', row)
         return row['id']
 
     def binder(self, name):
-        """Create a custom binder (collection group); returns its id."""
-        conn = connect()
-        conn.execute('INSERT INTO collection_groups (name) VALUES (?)', (name,))
-        conn.commit()
-        group_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
-        conn.close()
-        return group_id
+        """Create a custom binder (hand-picked selection); returns its id."""
+        with closing(connect()) as conn:
+            conn.execute('INSERT INTO collection_groups (name) VALUES (?)', (name,))
+            conn.commit()
+            return conn.execute('SELECT last_insert_rowid()').fetchone()[0]
 
-    def default_binder(self):
-        """Id of the "My Collection" binder created by init_db()."""
-        conn = connect()
-        group_id = conn.execute(
-            "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
-        ).fetchone()[0]
-        conn.close()
-        return group_id
+    def my_collection(self):
+        """Id of My Collection, the pool row init_db() creates."""
+        with closing(connect()) as conn:
+            return conn.execute(
+                "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
+            ).fetchone()[0]
 
     def quantity(self, card_id, quantity, is_foil=False, group_id=None):
-        """Add `quantity` copies of a card to a binder (foil/non-foil split)."""
-        if group_id is None:
-            group_id = self.default_binder()
-        conn = connect()
-        conn.execute(
-            'INSERT INTO user_collection (group_id, card_id, quantity, is_foil) '
-            'VALUES (?, ?, ?, ?) '
-            'ON CONFLICT(group_id, card_id, is_foil) '
-            'DO UPDATE SET quantity = quantity + excluded.quantity',
-            (group_id, card_id, quantity, int(is_foil)),
-        )
-        conn.commit()
-        conn.close()
+        """Add `quantity` copies of a card to a binder (foil/non-foil split).
 
-    def deck(self, name, main=(), side=(), format='standard', description=''):
+        Defaults to My Collection when no group is given.
+        """
+        if group_id is None:
+            group_id = self.my_collection()
+        with closing(connect()) as conn:
+            conn.execute(
+                'INSERT INTO user_collection (group_id, card_id, quantity, is_foil) '
+                'VALUES (?, ?, ?, ?) '
+                'ON CONFLICT(group_id, card_id, is_foil) '
+                'DO UPDATE SET quantity = quantity + excluded.quantity',
+                (group_id, card_id, quantity, int(is_foil)),
+            )
+            conn.commit()
+
+    def deck(self, name, main=(), sideboard=(), format='standard', description=''):
         """Create a deck with main/sideboard card rows; returns the deck id.
 
         Card entries are (name, quantity) tuples or plain names (quantity 1).
         """
-        conn = connect()
-        conn.execute(
-            'INSERT INTO decks (name, description, format) VALUES (?, ?, ?)',
-            (name, description, format),
-        )
-        deck_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
-        for entries, is_sideboard in ((main, 0), (side, 1)):
-            for entry in entries:
-                card_name, qty = entry if isinstance(entry, tuple) else (entry, 1)
-                conn.execute(
-                    'INSERT INTO deck_cards (deck_id, card_name, quantity, is_sideboard) '
-                    'VALUES (?, ?, ?, ?)',
-                    (deck_id, card_name, qty, is_sideboard),
-                )
-        conn.commit()
-        conn.close()
-        return deck_id
+        with closing(connect()) as conn:
+            conn.execute(
+                'INSERT INTO decks (name, description, format) VALUES (?, ?, ?)',
+                (name, description, format),
+            )
+            deck_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+            for entries, is_sideboard in ((main, 0), (sideboard, 1)):
+                for entry in entries:
+                    card_name, qty = entry if isinstance(entry, tuple) else (entry, 1)
+                    conn.execute(
+                        'INSERT INTO deck_cards (deck_id, card_name, quantity, is_sideboard) '
+                        'VALUES (?, ?, ?, ?)',
+                        (deck_id, card_name, qty, is_sideboard),
+                    )
+            conn.commit()
+            return deck_id
 
 
 @pytest.fixture
 def seed(fresh_db):
-    """Seeding helpers: seed.set/card/binder/quantity/deck(...)."""
+    """Seeding helpers: seed.set/card/binder/my_collection/quantity/deck(...)."""
     return Seed()
 
 
@@ -210,9 +203,9 @@ def seed(fresh_db):
 def sample_data(seed):
     """The canonical fixture world shared by the route tests.
 
-    Two sets, three cards, the default My Collection binder plus a custom
-    "Favorites" binder, foil/non-foil quantities, and one deck whose card
-    names all resolve in the cards table.
+    Two sets, three cards, My Collection plus a custom "Favorites" binder,
+    foil/non-foil quantities, and one deck whose card names all resolve in
+    the cards table.
     """
     tst = seed.set('tst', 'Test Set')
     xyz = seed.set('xyz', 'Other Set', set_type='expansion', released_at='2022-07-15')
@@ -236,7 +229,7 @@ def sample_data(seed):
         prices={'usd': '3.00', 'eur': '2.60', 'usd_foil': '5.00', 'eur_foil': '4.40'},
     )
 
-    my_collection = seed.default_binder()
+    my_collection = seed.my_collection()
     favorites = seed.binder('Favorites')
 
     seed.quantity(ember, 3)                      # My Collection, non-foil
@@ -247,13 +240,14 @@ def sample_data(seed):
     deck_id = seed.deck(
         'Test Burn',
         main=[('Ember Bolt', 4), ('Tide Caller', 2)],
-        side=[('Steel Guardian', 1)],
+        sideboard=[('Steel Guardian', 1)],
         format='standard',
     )
 
     return SimpleNamespace(
-        sets={'tst': tst, 'xyz': xyz},
-        cards={'ember': ember, 'tide': tide, 'steel': steel},
-        binders={'my_collection': my_collection, 'favorites': favorites},
+        set_codes={'tst': tst, 'xyz': xyz},
+        card_ids={'ember': ember, 'tide': tide, 'steel': steel},
+        binder_ids={'favorites': favorites},
+        my_collection_id=my_collection,
         deck_id=deck_id,
     )

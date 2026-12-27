@@ -32,9 +32,9 @@ uv run load_bulk_cards_to_elk.py  # download Scryfall bulk data and bulk-index e
 The pattern below was established by ticket 01 (`.scratch/updates-and-features/issues/01-test-harness.md`). Follow it for every new test.
 
 - **Seam**: the Flask test client against a throwaway SQLite database. Tests assert **external behavior only** — status codes, redirect targets, rendered HTML, JSON payloads, and resulting database state. Never assert on internal function calls.
-- **Isolation**: `tests/conftest.py` sets `DATABASE` to a temp file *before* importing `app` (app.py reads it once at import time, and `load_dotenv()` never overrides existing env vars) and makes Elasticsearch unreachable (nothing listens on port 1), so `/search` always exercises the SQLite path. An autouse `fresh_db` fixture wipes all tables and re-runs `init_db()` — which recreates the default "My Collection" binder — before every test. The real `magic_collector.db` is never touched; conftest asserts that at import time.
-- **Seeding**: the `seed` fixture inserts fixture rows (`seed.set/card/binder/quantity/deck`). The `sample_data` fixture is the canonical world most tests share: two sets, three cards, the default My Collection binder plus a custom "Favorites" binder with foil/non-foil quantities, and one deck whose card names all resolve in the cards table. The `db` fixture opens a connection for asserting database state after a request.
-- **Layout**: one test file per surface (`test_home.py`, `test_sets.py`, `test_search.py`, `test_collection.py`, `test_collection_actions.py`, `test_decks.py`); add new files alongside, named for the surface.
+- **Isolation**: `tests/conftest.py` sets `DATABASE` to a temp file *before* importing `app` (app.py reads it once at import time, and `load_dotenv()` never overrides existing env vars) and makes Elasticsearch unreachable (nothing listens on port 1), so `/search` always exercises the SQLite path. An autouse `fresh_db` fixture wipes every table found in `sqlite_master` and re-runs `init_db()` — which recreates My Collection — before every test. The real `magic_collector.db` is never touched; conftest asserts that at import time.
+- **Seeding**: the `seed` fixture inserts fixture rows (`seed.set/card/binder/my_collection/quantity/deck`). The `sample_data` fixture is the canonical world most tests share: two sets, three cards, My Collection plus a custom "Favorites" binder with foil/non-foil quantities, and one deck whose card names all resolve in the cards table. The `db` fixture opens a connection for asserting database state after a request.
+- **Layout**: one test file per surface (`test_home.py`, `test_sets.py`, `test_card_detail.py`, `test_search.py`, `test_collection.py`, `test_collection_actions.py`, `test_decks.py`); add new files alongside, named for the surface.
 
 ## Architecture
 
@@ -68,7 +68,7 @@ This is a single-file Flask monolith (`app.py`, ~1700 lines) backed by a local S
 
 ### Issue tracker
 
-Issues for this repo live as GitHub issues, managed via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues for this repo live as local Markdown files under `.scratch/`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

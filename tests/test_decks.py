@@ -11,3 +11,9 @@ def test_deck_view_unknown_deck_returns_404(client):
     resp = client.get('/deck/99999')
     assert resp.status_code == 404
     assert 'Deck not found' in resp.get_data(as_text=True)
+
+
+def test_decks_list_shows_seeded_deck(client, sample_data):
+    resp = client.get('/decks')
+    assert resp.status_code == 200
+    assert 'Test Burn' in resp.get_data(as_text=True)
