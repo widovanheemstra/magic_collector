@@ -52,3 +52,12 @@ def test_set_picker_options_are_an_overlay_shown_on_focus(app_css):
 def test_owned_checkbox_stacks_above_the_set_picker_and_switch_stacks_under_pips(app_css):
     assert 'flex-direction: column' in _css_rule(app_css, '.mc-set-owned-group')
     assert 'flex-direction: column' in _css_rule(app_css, '.mc-color-group')
+
+
+def test_search_fields_use_the_general_search_box_styling(app_css):
+    fields = _css_rule(app_css, '.mc-search-fields .mc-input')
+    assert 'padding: 8px 12px' in fields
+    assert 'font-size: 15px' in fields
+    assert 'border: 1px solid var(--ln)' in fields
+    actions = _css_rule(app_css, '.mc-search-actions')
+    assert 'justify-content: flex-end' in actions

@@ -11,12 +11,6 @@
 </div>
 
 <form method="GET" action="{{ url_for('search_cards') }}" class="mc-search-form">
-    <div class="mc-search-bar">
-        <i data-lucide="search" width="18" height="18"></i>
-        <input type="search" name="q" id="searchInput" value="{{ query }}" placeholder="Card name, type, or rules text…" autocomplete="off">
-        <button type="submit" class="mc-btn mc-btn-primary">Search</button>
-    </div>
-
     <div class="mc-search-fields">
         <input type="text" name="name" class="mc-input" value="{{ card_name }}" placeholder="Card name" aria-label="Card name" autocomplete="off">
         <input type="text" name="text" class="mc-input" value="{{ card_text }}" placeholder="Card text (e.g. {T}: Add {R})" aria-label="Card text" autocomplete="off">
@@ -33,7 +27,9 @@
 
             <div class="mc-set-picker">
                 <input type="text" id="setFilterInput" class="mc-input mc-set-filter-input"
-                       data-set-filter placeholder="Filter sets…" aria-label="Filter sets" autocomplete="off">
+                       data-set-filter placeholder="{{ selected_sets_summary or 'Filter sets…' }}"
+                       title="{{ selected_sets_summary or 'Filter sets…' }}"
+                       aria-label="Filter sets" autocomplete="off">
                 <div class="mc-set-options">
                     {% for s in all_sets %}
                     <label class="mc-check mc-set-option" data-set-option
@@ -95,6 +91,10 @@
         </label>
 
         <a class="mc-btn mc-btn-secondary" href="{{ url_for('search_cards') }}">Reset</a>
+    </div>
+
+    <div class="mc-search-actions">
+        <button type="submit" class="mc-btn mc-btn-primary">Search</button>
     </div>
 </form>
 
@@ -183,8 +183,8 @@
         }
     }
 
-    /* Keep the text input focused for incremental searching. */
-    var searchInput = document.getElementById('searchInput');
+    /* Keep the first structured field focused for fast entry. */
+    var searchInput = document.querySelector('.mc-search-fields input');
     if (searchInput) searchInput.focus();
 })();
 </script>

@@ -579,3 +579,31 @@ def test_owned_only_forces_sqlite_even_when_elasticsearch_is_available(client, m
     html = client.get('/search', query_string={'owned': '1', 'name': 'Tide'}).get_data(as_text=True)
     assert 'Tide Caller' in html
     assert 'via SQLite' in html
+
+
+# --- Search form layout refinements ------------------------------------------
+
+def test_structured_fields_replace_the_general_search_box(client, sample_data):
+    html = client.get('/search').get_data(as_text=True)
+    assert 'mc-search-bar' not in html
+    assert 'name="q"' not in html
+    for field in ('name', 'text', 'type', 'abilities'):
+        assert f'name="{field}"' in html
+    # Search button sits in the bottom-right action row after all filters.
+    assert html.index('mc-search-actions') > html.index('mc-search-filters')
+    actions = html[html.index('mc-search-actions'):]
+    assert 'type="submit"' in actions
+    assert 'Search</button>' in actions
+
+
+def test_set_filter_collapsed_summary_shows_two_names_then_plus_count(client, sample_data):
+    single = client.get('/search', query_string={'set': 'tst'}).get_data(as_text=True)
+    assert 'placeholder="Test Set"' in single
+
+    two = client.get('/search', query_string=[('set', 'tst'), ('set', 'xyz')]).get_data(as_text=True)
+    assert 'placeholder="Test Set, Other Set"' in two
+
+    for code, name in (('aaa', 'Alpha Set'), ('bbb', 'Beta Set'), ('ccc', 'Gamma Set')):
+        sample_data  # sample_data holds sets tst/xyz; add three more sets in the test below
+    html = client.get('/search', query_string=[('set', 'tst'), ('set', 'xyz'), ('set', 'zzz')]).get_data(as_text=True)
+    assert 'placeholder="Test Set, Other Set +1"' in html

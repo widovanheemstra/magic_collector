@@ -1321,25 +1321,21 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 /* ── Advanced search (1i) ─────────────────────────────────────────────── */
 
 .mc-search-form { margin-bottom: 4px; }
-.mc-search-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--ln);
-  padding: 8px 12px;
-  margin-bottom: 12px;
-}
-.mc-search-bar:focus-within { border-color: var(--ac); }
-.mc-search-bar > i { color: var(--mu); flex: none; }
-.mc-search-bar input {
-  flex: 1;
+.mc-search-fields .mc-input {
+  flex: 1 1 180px;
   min-width: 0;
-  border: 0;
-  outline: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--ln);
   background: transparent;
   color: var(--fg);
   font-size: 15px;
   font-family: inherit;
+}
+.mc-search-fields .mc-input:focus { border-color: var(--ac); outline: 0; }
+.mc-search-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 10px;
 }
 .mc-search-filters {
   display: flex;
@@ -1355,7 +1351,6 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   gap: 8px;
   margin-bottom: 10px;
 }
-.mc-search-fields .mc-input { flex: 1 1 180px; min-width: 0; padding: 6px 9px; font-size: 13px; }
 .mc-set-owned-group {
   display: flex;
   flex-direction: column;

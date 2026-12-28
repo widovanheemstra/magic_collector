@@ -2414,9 +2414,20 @@ def search_cards():
         {'code': code, 'name': name, 'owned': bool(owned_flag)}
         for code, name, owned_flag in cursor.fetchall()
     ]
+    set_names = {s['code']: s['name'] for s in all_sets}
     if owned:
         all_sets = [s for s in all_sets if s['owned']]
     conn.close()
+
+    # Collapsed set-picker summary: show at least two selected set names and
+    # a "+N" marker when more are selected.
+    selected_set_names = [set_names.get(code, code) for code in sets]
+    if len(selected_set_names) <= 2:
+        selected_sets_summary = ', '.join(selected_set_names)
+    else:
+        selected_sets_summary = (
+            f"{', '.join(selected_set_names[:2])} +{len(selected_set_names) - 2}"
+        )
 
     # Selection scope: a stable key per query/filter combination (page excluded)
     # so a selection survives pagination but a new search starts fresh.
@@ -2430,7 +2441,9 @@ def search_cards():
                            page=page, per_page=per_page, total_pages=total_pages,
                            engine=engine, all_sets=all_sets,
                            filters=filters_qs,
-                           selected_sets=sets, selected_rarities=rarities,
+                           selected_sets=sets,
+                           selected_sets_summary=selected_sets_summary,
+                           selected_rarities=rarities,
                            selected_colors=colors, color_mode=color_mode,
                            card_name=card_name, card_text=card_text,
                            card_type=card_type, abilities=abilities,
