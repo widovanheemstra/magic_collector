@@ -20,3 +20,23 @@ def test_unknown_set_redirects_to_sets_list(client):
     resp = client.get('/cards/nope')
     assert resp.status_code == 302
     assert resp.headers['Location'].endswith('/sets')
+
+
+def test_owned_toggle_links_are_query_only_so_the_router_keeps_the_set_path(client, sample_data):
+    resp = client.get('/cards/tst')
+    html = resp.get_data(as_text=True)
+    # Query-only hrefs: static/js/spa-href.js resolves them against the
+    # current page path (/cards/tst), not the origin.
+    assert 'href="?sort=collector&owned=1"' in html  # Owned toggle
+    assert 'href="?sort=collector"' in html          # All toggle drops owned
+
+
+def test_owned_filter_shows_only_owned_cards(client, seed, sample_data):
+    seed.card('Unowned Card', set_code='tst', collector_number='99')
+
+    html_all = client.get('/cards/tst').get_data(as_text=True)
+    html_owned = client.get('/cards/tst', query_string={'owned': '1'}).get_data(as_text=True)
+
+    assert 'Unowned Card' in html_all
+    assert 'Ember Bolt' in html_owned
+    assert 'Unowned Card' not in html_owned

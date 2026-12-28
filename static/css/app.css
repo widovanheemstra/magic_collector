@@ -269,6 +269,8 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-table tbody tr:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .mc-table a { color: inherit; text-decoration: none; }
 .mc-table tbody tr:hover a { color: var(--act); }
+/* Set rows are clickable (row click opens the set overview). */
+.set-tile { cursor: pointer; }
 
 /* ── Progress bars ────────────────────────────────────────────────────── */
 
@@ -304,7 +306,7 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-grid-cards { grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr)); }
 .mc-grid-binders { grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr)); gap: 20px 18px; }
 
-.mc-card-tile { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mc-card-tile { display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer; }
 .mc-card-tile .mc-card-name {
   font-size: 12px;
   color: var(--fg);

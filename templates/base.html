@@ -128,6 +128,7 @@
         }
         document.addEventListener('DOMContentLoaded', function() { renderLucideIcons(); });
     </script>
+    <script src="/static/js/spa-href.js"></script>
     <script>
         /* ── Quick find (⌘K / sidebar field) ─────────────────────────────
          * Autocomplete card names from /api/card_names; Enter jumps to the
@@ -280,10 +281,13 @@
                 var href = a.getAttribute('href');
                 if (!href || href.charAt(0) === '#') return;
                 try {
-                    var url = new URL(href, window.location.origin);
-                    if (url.origin !== window.location.origin) return; // enforce same-origin
+                    // Query-only hrefs resolve against the current page's
+                    // path (see static/js/spa-href.js); null = cross-origin,
+                    // let the browser handle it.
+                    var resolved = window.spaResolveHref(href, window.location);
+                    if (resolved === null) return;
                     e.preventDefault();
-                    navigate(url.pathname + url.search + url.hash);
+                    navigate(resolved);
                 } catch(err) { /* invalid URL, let browser handle */ }
             });
 
@@ -370,6 +374,16 @@
                 // Hide only when leaving the card for anything outside it.
                 var rel = e.relatedTarget ? hoverCard({ target: e.relatedTarget }) : null;
                 if (t !== rel) pop.style.display = 'none';
+            });
+
+            // Dismiss as soon as a card link is clicked: SPA navigation swaps
+            // the content under the cursor without a mouseout, so the popup
+            // would otherwise stay stuck over the card detail page.
+            document.addEventListener('click', function(e) {
+                var t = hoverCard(e);
+                if (t && e.target.closest && e.target.closest('a[href]')) {
+                    pop.style.display = 'none';
+                }
             });
         })();
 
