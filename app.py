@@ -3461,6 +3461,128 @@ def refresh_card(card_id):
     except Exception as e:
         return f"Error refreshing card: {str(e)}", 500
 
+DECK_FORMAT_ORDER = [
+    'standard', 'pioneer', 'modern', 'legacy', 'vintage', 'commander',
+    'pauper', 'brawl', 'historic', 'timeless', 'alchemy', 'explorer',
+    'gladiator', 'oathbreaker', 'premodern', 'predh', 'penny', 'duel',
+    'oldschool', 'future', 'draft', 'sealed',
+]
+
+# (kind, count) per format; formats without an entry have no fixed expectation.
+DECK_FORMAT_EXPECTATIONS = {
+    'standard': ('min', 60),
+    'pioneer': ('min', 60),
+    'modern': ('min', 60),
+    'legacy': ('min', 60),
+    'vintage': ('min', 60),
+    'pauper': ('min', 60),
+    'brawl': ('min', 60),
+    'historic': ('min', 60),
+    'timeless': ('min', 60),
+    'alchemy': ('min', 60),
+    'explorer': ('min', 60),
+    'gladiator': ('min', 60),
+    'oathbreaker': ('min', 60),
+    'premodern': ('min', 60),
+    'penny': ('min', 60),
+    'duel': ('min', 60),
+    'oldschool': ('min', 60),
+    'future': ('min', 60),
+    'commander': ('exact', 100),
+    'predh': ('exact', 100),
+    'draft': ('min', 40),
+    'sealed': ('min', 40),
+}
+
+
+def get_stored_deck_formats(cursor):
+    """Distinct format keys present in stored card legality data, ordered."""
+    formats = set()
+    for (legalities,) in cursor.execute(
+            "SELECT legalities FROM cards WHERE legalities IS NOT NULL AND legalities != ''"):
+        parsed = parse_optional(legalities)
+        if isinstance(parsed, dict):
+            formats.update(str(k).lower() for k in parsed if k)
+    for (format_name,) in cursor.execute(
+            'SELECT DISTINCT format_name FROM card_legalities_history '
+            "WHERE format_name IS NOT NULL AND format_name != ''"):
+        formats.add(str(format_name).lower())
+    ordered = [f for f in DECK_FORMAT_ORDER if f in formats]
+    ordered.extend(sorted(f for f in formats if f not in DECK_FORMAT_ORDER))
+    return ordered
+
+
+def format_display_name(fmt):
+    return fmt.replace('_', ' ').title()
+
+
+def compute_deck_warnings(cursor, format_name, main_cards, side_cards):
+    """Non-blocking playability warnings for a deck in its selected format."""
+    fmt = (format_name or '').strip().lower()
+    if not fmt:
+        return []
+    label = format_display_name(fmt)
+    warnings = []
+
+    names = sorted({r['name'] for r in list(main_cards) + list(side_cards)})
+    card_info = {}
+    if names:
+        placeholders = ','.join('?' for _ in names)
+        for name, legalities, color_identity, type_line in cursor.execute(
+                f'SELECT name, legalities, color_identity, type_line '
+                f'FROM cards WHERE name IN ({placeholders})', names):
+            card_info[name] = {
+                'legalities': parse_optional(legalities) or {},
+                'color_identity': parse_optional(color_identity) or [],
+                'type_line': type_line or '',
+            }
+
+    banned = []
+    for name in names:
+        info = card_info.get(name)
+        if not info:
+            continue
+        status = str(info['legalities'].get(fmt, '')).lower()
+        if status == 'banned':
+            banned.append(name)
+    if banned:
+        warnings.append(f'Banned in {label}: ' + ', '.join(banned))
+
+    main_total = sum(r['quantity'] for r in main_cards)
+    expectation = DECK_FORMAT_EXPECTATIONS.get(fmt)
+    if expectation:
+        kind, count = expectation
+        if kind == 'exact' and main_total != count:
+            warnings.append(
+                f'{label} decks need exactly {count} cards (this deck has {main_total}).')
+        elif kind == 'min' and main_total < count:
+            warnings.append(
+                f'{label} decks need at least {count} cards (this deck has {main_total}).')
+
+    if fmt == 'commander':
+        commander = next(
+            (r['name'] for r in main_cards
+             if 'legendary' in card_info.get(r['name'], {}).get('type_line', '').lower()
+             and 'creature' in card_info.get(r['name'], {}).get('type_line', '').lower()),
+            None,
+        )
+        if commander:
+            cmd_identity = set(card_info.get(commander, {}).get('color_identity', []))
+            outside = []
+            for r in main_cards:
+                name = r['name']
+                identity = set(card_info.get(name, {}).get('color_identity', []))
+                if name not in outside and not identity.issubset(cmd_identity):
+                    outside.append(name)
+            if outside:
+                identity_label = ''.join(sorted(cmd_identity)) or 'colorless'
+                warnings.append(
+                    f"Outside the commander's color identity ({identity_label}): "
+                    + ', '.join(outside))
+
+    return warnings
+
+
 @app.route('/deck/<int:deck_id>')
 def deck_view(deck_id):
     """Deck builder: deck header + inline main/sideboard card tables."""
@@ -3508,6 +3630,11 @@ def deck_view(deck_id):
             f"Colors: {' · '.join(colors)}" if colors else 'Colorless deck',
             (f'{len(missing_names)} missing from your collection' if missing_names else 'All cards owned'),
         ]
+        stored_formats = get_stored_deck_formats(cursor)
+        format_options = [(f, format_display_name(f)) for f in stored_formats]
+        if format_name and not any(format_name.lower() == f.lower() for f in stored_formats):
+            format_options.append((format_name, format_name))
+        warnings = compute_deck_warnings(cursor, format_name, main_cards, side_cards)
 
         deck_data = {
             'id': deck_id,
@@ -3535,6 +3662,8 @@ def deck_view(deck_id):
             'curve': curve,
             'preview': preview,
             'checks': checks,
+            'warnings': warnings,
+            'format_options': format_options,
             'pct': (owned_copies / required * 100) if required else 0,
         }
         conn.close()

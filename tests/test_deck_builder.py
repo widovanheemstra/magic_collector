@@ -1,0 +1,138 @@
+import json
+import re
+
+import pytest
+
+
+def _format_options(html):
+    """Return list of (value, selected, label) tuples from the format select."""
+    match = re.search(r'<select[^>]*name="format".*?</select>', html, flags=re.S)
+    assert match, 'format select not found'
+    select = match.group(0)
+    options = []
+    for tag in re.findall(r'<option\b[^>]*>.*?</option>', select, flags=re.S):
+        value = re.search(r'value="([^"]*)"', tag)
+        selected = ' selected' in tag
+        label = re.sub(r'<[^>]+>', '', tag).strip()
+        options.append((value.group(1) if value else '', selected, label))
+    return options
+
+
+def _warnings_block(html):
+    match = re.search(r'<div class="mc-db-warnings".*?</div>\s*</div>', html, flags=re.S)
+    if not match:
+        match = re.search(r'<ul class="mc-db-warnings".*?</ul>', html, flags=re.S)
+    return match.group(0) if match else ''
+
+
+def test_format_options_come_from_stored_legality_data(client, seed):
+    seed.card('Legal Card', legalities={
+        'standard': 'legal', 'commander': 'legal', 'pauper': 'legal',
+    })
+    deck_id = seed.deck('Format Deck', main=[('Legal Card', 1)], format='Kitchen Table')
+
+    html = client.get(f'/deck/{deck_id}').get_data(as_text=True)
+    options = _format_options(html)
+    values = [value for value, _selected, _label in options]
+    assert 'standard' in values
+    assert 'commander' in values
+    assert 'pauper' in values
+    # Existing free-text formats still render and stay selected.
+    assert 'Kitchen Table' in values
+    selected = [value for value, is_selected, _label in options if is_selected]
+    assert selected == ['Kitchen Table']
+    # Displayed header format is unchanged.
+    assert 'Kitchen Table' in html
+
+
+def test_format_dropdown_selects_matching_stored_format_case_insensitively(client, seed):
+    seed.card('Legal Card', legalities={'standard': 'legal', 'commander': 'legal'})
+    deck_id = seed.deck('Format Deck', main=[('Legal Card', 1)], format='Commander')
+
+    options = _format_options(client.get(f'/deck/{deck_id}').get_data(as_text=True))
+    selected = [value for value, is_selected, _label in options if is_selected]
+    assert len(selected) == 1
+    assert selected[0].lower() == 'commander'
+
+
+def test_banned_card_warning_is_shown(client, seed):
+    seed.card('Bad Card', legalities={'standard': 'banned', 'commander': 'legal'})
+    seed.card('Good Card', legalities={'standard': 'legal', 'commander': 'legal'})
+    deck_id = seed.deck(
+        'Banned Deck',
+        main=[('Bad Card', 4), ('Good Card', 56)],
+        format='standard',
+    )
+
+    html = client.get(f'/deck/{deck_id}').get_data(as_text=True)
+    warnings = _warnings_block(html)
+    assert 'Bad Card' in warnings
+    assert 'banned' in warnings.lower()
+    assert 'Good Card' not in warnings
+
+
+def test_card_count_mismatch_warning_for_constructed_format(client, seed):
+    seed.card('Legal Card', legalities={'standard': 'legal'})
+    deck_id = seed.deck('Small Deck', main=[('Legal Card', 12)], format='standard')
+
+    html = client.get(f'/deck/{deck_id}').get_data(as_text=True)
+    warnings = _warnings_block(html)
+    assert '60' in warnings
+    assert '12' in warnings
+
+
+def test_commander_count_expectation_is_one_hundred(client, seed):
+    seed.card('Blue Leader', type_line='Legendary Creature — Wizard',
+              color_identity=['U'], legalities={'commander': 'legal'})
+    short_id = seed.deck('Short Commander', main=[('Blue Leader', 1)], format='commander')
+    short_html = client.get(f'/deck/{short_id}').get_data(as_text=True)
+    assert '100' in _warnings_block(short_html)
+
+    full_id = seed.deck('Full Commander', main=[('Blue Leader', 100)], format='commander')
+    full_html = client.get(f'/deck/{full_id}').get_data(as_text=True)
+    assert '100' not in _warnings_block(full_html)
+
+
+def test_commander_color_identity_violation_warning(client, seed):
+    seed.card('Blue Leader', type_line='Legendary Creature — Wizard',
+              color_identity=['U'], legalities={'commander': 'legal'})
+    seed.card('Island Hopper', type_line='Creature',
+              color_identity=['U'], legalities={'commander': 'legal'})
+    seed.card('Red Rebel', type_line='Creature',
+              color_identity=['R'], legalities={'commander': 'legal'})
+    deck_id = seed.deck(
+        'Identity Deck',
+        main=[('Blue Leader', 48), ('Island Hopper', 51), ('Red Rebel', 1)],
+        format='commander',
+    )
+
+    html = client.get(f'/deck/{deck_id}').get_data(as_text=True)
+    warnings = _warnings_block(html)
+    assert 'Red Rebel' in warnings
+    assert 'color identity' in warnings.lower()
+    assert 'Island Hopper' not in warnings
+    # Count is legal (100 cards), so no count warning is present.
+    assert '100 cards' not in warnings
+
+
+def test_warnings_are_non_blocking_for_saving(client, seed, db):
+    seed.card('Bad Card', legalities={'standard': 'banned'})
+    deck_id = seed.deck('Banned Deck', main=[('Bad Card', 1)], format='standard')
+    resp = client.post('/update_deck', data={
+        'deck_id': str(deck_id),
+        'name': 'Banned Deck Renamed',
+        'description': '',
+        'format': 'standard',
+    })
+    assert resp.status_code == 200
+    assert resp.get_json()['success'] is True
+    row = db.execute('SELECT name, format FROM decks WHERE id = ?', (deck_id,)).fetchone()
+    assert row['name'] == 'Banned Deck Renamed'
+    assert row['format'] == 'standard'
+
+
+def test_deck_pages_still_show_format(client, sample_data):
+    list_html = client.get('/decks').get_data(as_text=True)
+    assert 'standard' in list_html
+    detail_html = client.get(f'/deck/{sample_data.deck_id}').get_data(as_text=True)
+    assert 'standard' in detail_html

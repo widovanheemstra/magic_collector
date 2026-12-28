@@ -4,12 +4,22 @@
 
 **Blocked by:** 09 (Menu restructure with Deck Builder entry)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Format is a dropdown whose options come from stored per-format legality data (existing decks with free-text formats still render)
-- [ ] Selecting a format shows warnings for banned cards in the deck
-- [ ] Card-count mismatch against the format's expectation is flagged (with sensible handling for formats whose expectations vary, e.g. Commander)
-- [ ] Commander color-identity violations are flagged
-- [ ] Warnings render visibly but saving is never blocked
-- [ ] Warning logic is computed server-side and covered by tests with fixture decks per warning type
-- [ ] Deck list/detail pages still show the format as before
+- [x] Format is a dropdown whose options come from stored per-format legality data (existing decks with free-text formats still render)
+- [x] Selecting a format shows warnings for banned cards in the deck
+- [x] Card-count mismatch against the format's expectation is flagged (with sensible handling for formats whose expectations vary, e.g. Commander)
+- [x] Commander color-identity violations are flagged
+- [x] Warnings render visibly but saving is never blocked
+- [x] Warning logic is computed server-side and covered by tests with fixture decks per warning type
+- [x] Deck list/detail pages still show the format as before
+
+
+## Comments
+
+### 2026-12-28 — completed
+
+- Format dropdown options are derived from stored card legalities / legality history; existing free-text formats stay selectable and render unchanged.
+- Server-side warnings: banned cards for the selected format, card-count expectation (60-card minimums, 40-card limited, exactly 100 for Commander), and Commander cards outside the commander's color identity (first legendary creature in the main deck).
+- Warnings render in the deck overview panel and never block saving.
+- Added `tests/test_deck_builder.py` with fixture decks per warning type; `uv run pytest` → **124 passed**.

@@ -206,6 +206,15 @@
                 {% for c in deck.checks %}<li>{{ c }}</li>{% endfor %}
             </ul>
         </div>
+
+        {% if deck.warnings %}
+        <div class="mc-db-block">
+            <div class="mc-db-block-label">Warnings</div>
+            <ul class="mc-db-warnings">
+                {% for w in deck.warnings %}<li>{{ w }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
     </aside>
 </div>
 
@@ -229,7 +238,12 @@
         </div>
         <div class="mb-3">
           <label class="form-label">Format</label>
-          <input type="text" name="format" class="form-control" value="{{ deck.format or '' }}" placeholder="e.g. Commander, Standard">
+          <select name="format" class="form-control">
+            <option value="">— No format —</option>
+            {% for value, label in deck.format_options %}
+            <option value="{{ value }}"{% if deck.format and deck.format|lower == value|lower %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
         </div>
         <div class="mb-3">
           <label class="form-label">Cover image URL</label>
