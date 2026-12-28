@@ -1,6 +1,6 @@
 """Shared card-name helpers.
 
-Scryfall publishes Arena rebalanced printings with an "A-" prefix on the
+Scryfall publishes Arena rebalanced cards with an "A-" prefix on the
 card name (for example "A-Sorin, Imperious Bloodlord"); their prices are
 blank and name lookups miss them. Every ingest path stores the normalized
 name instead, and each face of a double-faced card is normalized too.

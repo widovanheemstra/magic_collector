@@ -385,20 +385,13 @@ def parse_optional(json_str):
         return None
 
 
-def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency='USD', cursor=None):
+def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency='USD', *, cursor):
     """Turn a cards-table tuple (c.*) into a dict for the collection views,
-    with resolved images, faces and prices for both finishes.
-
-    Pass the open cursor to resolve a null price from the normalized twin.
-    """
+    with resolved images, faces and prices for both finishes (with twin fallback)."""
     image_uris = parse_optional(row[37])
     card_faces = parse_optional(row[38])
-    if cursor is not None:
-        price = price_with_fallback(cursor, row[1], row[34], False, currency)
-        price_foil = price_with_fallback(cursor, row[1], row[34], True, currency)
-    else:
-        price = price_from_json(row[34], False, currency)
-        price_foil = price_from_json(row[34], True, currency)
+    price = price_with_fallback(cursor, row[1], row[34], False, currency)
+    price_foil = price_with_fallback(cursor, row[1], row[34], True, currency)
     line_regular = (price * qty_regular) if price else 0
     line_foil = (price_foil * qty_foil) if price_foil else 0
     return {
@@ -956,7 +949,7 @@ def get_card_price(card_data, is_foil=False, currency='USD'):
 def resolve_card_price(own_prices_json, twin_prices_json=None, is_foil=False, currency='USD'):
     """Price from the card's own prices, falling back to its normalized twin's price.
 
-    Arena rebalanced ("A-") printings have blank prices; once their names are
+    Arena rebalanced ("A-") cards have blank prices; once their names are
     normalized they share a name with the paper twin, whose prices fill in.
     """
     price = price_from_json(own_prices_json, is_foil, currency)
@@ -967,15 +960,16 @@ def resolve_card_price(own_prices_json, twin_prices_json=None, is_foil=False, cu
 
 def price_with_fallback(cursor, card_name, prices_json, is_foil=False, currency='USD'):
     """Resolve a card's price; when its own prices are null, use the
-    normalized twin's (another printing with the same name that has a price)."""
+    normalized twin's (another card with the same normalized name that has a price)."""
     price = resolve_card_price(prices_json, None, is_foil, currency)
-    if price is not None or not card_name:
+    normalized_name = normalize_card_name(card_name) if card_name else None
+    if price is not None or not normalized_name:
         return price
     cursor.execute('''
         SELECT prices FROM cards
         WHERE name = ? AND prices IS NOT NULL AND prices != ''
         ORDER BY (image_uris IS NULL OR image_uris = ''), created_at DESC
-    ''', (card_name,))
+    ''', (normalized_name,))
     for (twin_prices,) in cursor.fetchall():
         if twin_prices == prices_json:
             continue  # the card's own row
@@ -1123,7 +1117,7 @@ def index():
             LIMIT 8
         ''')
         recent_rows = cursor.fetchall()
-        recent_cards = [card_dict_from_row(r, 0, 0, currency, cursor) for r in recent_rows]
+        recent_cards = [card_dict_from_row(r, 0, 0, currency, cursor=cursor) for r in recent_rows]
 
         cursor.execute('''
             SELECT s.code, s.name, s.released_at, s.icon_svg_uri,
@@ -1197,7 +1191,7 @@ def view_cards_by_set(set_code):
         WHERE c.set_code = ?
         GROUP BY c.id
     ''', (set_code,))
-    cards = [card_dict_from_row(row, row[40], row[41], currency, cursor) for row in cursor.fetchall()]
+    cards = [card_dict_from_row(row, row[40], row[41], currency, cursor=cursor) for row in cursor.fetchall()]
     conn.close()
 
     sort_mode = request.args.get('sort', 'collector')
@@ -1745,7 +1739,7 @@ def view_collection():
             ORDER BY c.name, c.collector_number
         ''')
         for row in cursor.fetchall():
-            all_cards.append(card_dict_from_row(row, row[40], row[41], currency, cursor))
+            all_cards.append(card_dict_from_row(row, row[40], row[41], currency, cursor=cursor))
         total_collection_value = sum(c['line_total'] for c in all_cards)
 
     conn.close()
@@ -1784,7 +1778,7 @@ def view_collection_group(group_id):
         WHERE uc.group_id = ?
         GROUP BY c.id
     ''', (group_id,))
-    cards = [card_dict_from_row(row, row[40], row[41], currency, cursor) for row in cursor.fetchall()]
+    cards = [card_dict_from_row(row, row[40], row[41], currency, cursor=cursor) for row in cursor.fetchall()]
     conn.close()
 
     total_unique = len(cards)
@@ -2017,6 +2011,18 @@ def search_cards():
                     'price': price, 'price_foil': price_foil,
                     'line_total': (price or 0) * nf + (price_foil or 0) * f,
                 })
+            # Null-priced "A-" cards fall back to their normalized twin's price.
+            if any(r['price'] is None or r['price_foil'] is None for r in results):
+                fb_conn = sqlite3.connect(DATABASE)
+                fb_cur = fb_conn.cursor()
+                for r in results:
+                    if r['price'] is None:
+                        r['price'] = price_with_fallback(fb_cur, r['name'], None, False, currency)
+                    if r['price_foil'] is None:
+                        r['price_foil'] = price_with_fallback(fb_cur, r['name'], None, True, currency)
+                    r['line_total'] = ((r['price'] or 0) * r['qty_regular']
+                                       + (r['price_foil'] or 0) * r['qty_foil'])
+                fb_conn.close()
             engine = 'Elasticsearch'
         except Exception as exc:
             print(f'[search] ES query failed, falling back to SQLite: {exc}')
@@ -2075,7 +2081,7 @@ def search_cards():
             LIMIT ? OFFSET ?
         ''', params + [per_page, offset])
         rows = cursor.fetchall()
-        results = [card_dict_from_row(row, row[40], row[41], currency, cursor) for row in rows]
+        results = [card_dict_from_row(row, row[40], row[41], currency, cursor=cursor) for row in rows]
         conn.close()
 
     total_pages = max(1, (total_results + per_page - 1) // per_page) if total_results else 1
@@ -2438,17 +2444,20 @@ def get_deck_value(cursor, deck_id, currency='USD'):
 
 
 def get_best_prices_for_card_names(cursor, card_names, currency='USD'):
-    """Batch-resolve the non-foil price (in the given currency) for the best printing of each card name.
+    """Batch-resolve the non-foil price (in the given currency) for the best card of each name.
 
-    Avoids one query per card name: a single query pulls every candidate printing
-    for the requested names, and the best printing per name (prefer a printing with
-    image_uris, then most recently added) is picked in Python.
+    Names are normalized before lookup, so legacy "A-" deck names resolve to
+    the normalized card/twin. A card whose own prices are null falls back to
+    its twin's price. A single query pulls the candidates per chunk, ordered by
+    preferred card (one with image_uris, then most recently added).
     """
-    unique_names = list(dict.fromkeys(card_names))
+    unique_names = list(dict.fromkeys(
+        normalize_card_name(name) for name in card_names if name
+    ))
     if not unique_names:
         return {}
 
-    prices_by_name = {}
+    prices_by_normalized = {}
     CHUNK_SIZE = 500  # stay well under SQLite's default bound-parameter limit
     for i in range(0, len(unique_names), CHUNK_SIZE):
         chunk = unique_names[i:i + CHUNK_SIZE]
@@ -2461,16 +2470,17 @@ def get_best_prices_for_card_names(cursor, card_names, currency='USD'):
         ''', chunk)
 
         for name, prices, _no_image, _created_at in cursor.fetchall():
-            if name in prices_by_name:
-                continue  # already have the best printing for this name (first row per name)
-            if not prices:
-                continue
-            fake_card = [None] * 35
-            fake_card[34] = prices
-            price = get_card_price(fake_card, False, currency)
+            key = normalize_card_name(name)
+            if key in prices_by_normalized:
+                continue  # already have the best card for this name (first row per name)
+            price = price_with_fallback(cursor, key, prices, False, currency)
             if price:
-                prices_by_name[name] = price
-    return prices_by_name
+                prices_by_normalized[key] = price
+    return {
+        name: prices_by_normalized[normalize_card_name(name)]
+        for name in card_names
+        if normalize_card_name(name) in prices_by_normalized
+    }
 
 @app.route('/decks')
 def decks():
@@ -2497,6 +2507,7 @@ def decks():
         sideboard_by_deck = {}
         all_card_names = []
         for deck_id, card_name, quantity, is_sideboard in cursor.fetchall():
+            card_name = normalize_card_name(card_name)
             bucket = sideboard_by_deck if is_sideboard else main_by_deck
             bucket.setdefault(deck_id, []).append((card_name, quantity))
             all_card_names.append(card_name)
@@ -2504,7 +2515,7 @@ def decks():
         # Resolve every card's price once instead of once per deck per card
         prices_by_name = get_best_prices_for_card_names(cursor, all_card_names, get_currency())
 
-        # Copies owned per card name across the whole collection (any printing, both finishes)
+        # Copies owned per card name across the whole collection (any card, both finishes)
         cursor.execute('''
             SELECT c.name, COALESCE(SUM(uc.quantity), 0)
             FROM user_collection uc JOIN cards c ON c.id = uc.card_id
@@ -2512,14 +2523,23 @@ def decks():
         ''')
         owned_by_name = dict(cursor.fetchall())
 
-        # Distinct colors per deck (for the color pips next to each deck name)
+        # Distinct colors per deck (for the color pips next to each deck name),
+        # resolved by normalized name so legacy "A-" deck rows still pick up colors.
         colors_by_deck = {}
-        for deck_id, ci in cursor.execute(
-                'SELECT dc.deck_id, c.color_identity FROM deck_cards dc '
-                'JOIN cards c ON c.name = dc.card_name').fetchall():
-            for letter in (parse_optional(ci) or []):
-                if letter in COLOR_ORDER:
-                    colors_by_deck.setdefault(deck_id, set()).add(letter)
+        normalized_names = list(dict.fromkeys(all_card_names))
+        if normalized_names:
+            color_by_name = {}
+            for i in range(0, len(normalized_names), 500):
+                chunk = normalized_names[i:i + 500]
+                ph = ','.join('?' for _ in chunk)
+                for name, ci in cursor.execute(
+                        f'SELECT name, color_identity FROM cards WHERE name IN ({ph})', chunk):
+                    color_by_name.setdefault(name, ci)
+            for deck_id, rows in list(main_by_deck.items()) + list(sideboard_by_deck.items()):
+                for card_name, _quantity in rows:
+                    for letter in (parse_optional(color_by_name.get(card_name)) or []):
+                        if letter in COLOR_ORDER:
+                            colors_by_deck.setdefault(deck_id, set()).add(letter)
 
         deck_data = []
         for deck in decks:
@@ -3000,6 +3020,13 @@ def add_deck_to_collection(deck_id):
         if not card_totals:
             return jsonify({'success': False, 'message': 'This deck has no cards to add'})
 
+        # Legacy "A-" deck names resolve by normalized name; merge duplicates.
+        merged = {}
+        for raw_name, quantity in card_totals:
+            key = normalize_card_name(raw_name)
+            merged[key] = merged.get(key, 0) + quantity
+        card_totals = list(merged.items())
+
         missing_set = set(validate_cards_in_database([name for name, _ in card_totals]))
         if missing_set:
             missing_set = set(sync_missing_cards_from_scryfall(list(missing_set)))
@@ -3094,6 +3121,13 @@ def get_deck_card_rows(cursor, deck_id, currency='USD'):
     entries = cursor.fetchall()
     if not entries:
         return []
+    # Normalize legacy "A-" deck names and merge duplicates per name/zone.
+    totals = {}
+    for raw_name, quantity, is_sideboard in entries:
+        key = (normalize_card_name(raw_name), bool(is_sideboard))
+        totals[key] = totals.get(key, 0) + quantity
+    entries = [(name, quantity, is_sideboard)
+               for (name, is_sideboard), quantity in totals.items()]
     names = list(dict.fromkeys(n for n, _, _ in entries))
     placeholders = ','.join('?' for _ in names)
 
@@ -3285,10 +3319,17 @@ def group_deck_rows(rows, mode='type'):
 
 def deck_color_letters(cursor, deck_id):
     """Distinct WUBRG color letters across every card in a deck, in WUBRG order."""
+    rows = cursor.execute(
+        'SELECT card_name FROM deck_cards WHERE deck_id = ?', (deck_id,)
+    ).fetchall()
+    names = list(dict.fromkeys(normalize_card_name(name) for (name,) in rows if name))
+    if not names:
+        return ''
+    placeholders = ','.join('?' for _ in names)
     letters = set()
     for (ci,) in cursor.execute(
-            'SELECT c.color_identity FROM deck_cards dc JOIN cards c ON c.name = dc.card_name '
-            'WHERE dc.deck_id = ?', (deck_id,)).fetchall():
+            f'SELECT DISTINCT color_identity FROM cards WHERE name IN ({placeholders})',
+            names).fetchall():
         for c in (parse_optional(ci) or []):
             if c in COLOR_ORDER:
                 letters.add(c)
@@ -3359,46 +3400,92 @@ def sync_missing_cards_from_scryfall(card_names):
     return still_missing
 
 
+def _card_needs_a_prefix_fix(name, card_faces_json):
+    """True when the stored card name or any stored face name carries "A-"."""
+    if normalize_card_name(name or '') != (name or ''):
+        return True
+    if not card_faces_json:
+        return False
+    try:
+        faces = json.loads(card_faces_json)
+    except (json.JSONDecodeError, TypeError):
+        raw = str(card_faces_json)
+        return raw.lstrip().startswith('A-') or ' A-' in raw
+    if isinstance(faces, list):
+        return any(
+            isinstance(face, dict)
+            and normalize_card_name(face.get('name') or '') != (face.get('name') or '')
+            for face in faces
+        )
+    return False
+
+
 def backfill_a_prefix_cards():
     """Re-fetch stored cards whose names still carry the "A-" prefix by Scryfall id.
 
     Each affected row is re-fetched through get_card_from_scryfall and stored
     through the normalized single-card ingest path (store_single_card), which
-    corrects the name, card_faces and all card data. Legacy deck card names
-    referencing the old "A-" name are normalized too. Idempotent: a second run
-    finds nothing left to fetch or write.
+    corrects the name, card_faces and all card data while preserving the row's
+    original created_at. Legacy deck card names referencing the old "A-" name
+    are normalized too (merging duplicates). Idempotent: a second run finds
+    nothing left to fetch or write.
     """
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id FROM cards WHERE name LIKE 'A-%' OR card_faces LIKE '%\"name\": \"A-%'"
+        "SELECT id, created_at, name, card_faces FROM cards "
+        "WHERE name LIKE 'A-%' OR card_faces LIKE '%A-%'"
     )
-    card_ids = [row[0] for row in cursor.fetchall()]
-    cursor.execute("SELECT id, card_name FROM deck_cards WHERE card_name LIKE 'A-%'")
+    affected = [row for row in cursor.fetchall()
+                if _card_needs_a_prefix_fix(row[2], row[3])]
+    cursor.execute(
+        "SELECT id, deck_id, card_name, quantity, is_sideboard "
+        "FROM deck_cards WHERE card_name LIKE 'A-%'"
+    )
     deck_rows = cursor.fetchall()
     conn.close()
 
     updated = 0
     failed = []
-    for card_id in card_ids:
+    for card_id, created_at, _name, _faces in affected:
         card_data = get_card_from_scryfall(card_id)
         if not card_data:
             failed.append(card_id)
             continue
         store_single_card(card_data)
+        # INSERT OR REPLACE resets created_at; keep the original timestamp so
+        # the row is corrected in place without changing best-card tie-breaking.
+        if created_at:
+            conn = sqlite3.connect(DATABASE)
+            conn.execute('UPDATE cards SET created_at = ? WHERE id = ?', (created_at, card_id))
+            conn.commit()
+            conn.close()
         updated += 1
 
     deck_cards_updated = 0
     if deck_rows:
         conn = sqlite3.connect(DATABASE)
         cursor = conn.cursor()
-        for row_id, old_name in deck_rows:
+        for row_id, deck_id, old_name, quantity, is_sideboard in deck_rows:
             new_name = normalize_card_name(old_name)
-            if new_name != old_name:
+            if new_name == old_name:
+                continue
+            existing = cursor.execute(
+                'SELECT id FROM deck_cards WHERE deck_id = ? AND card_name = ? '
+                'AND is_sideboard = ? AND id != ?',
+                (deck_id, new_name, is_sideboard, row_id)
+            ).fetchone()
+            if existing:
+                cursor.execute(
+                    'UPDATE deck_cards SET quantity = quantity + ? WHERE id = ?',
+                    (quantity, existing[0])
+                )
+                cursor.execute('DELETE FROM deck_cards WHERE id = ?', (row_id,))
+            else:
                 cursor.execute(
                     'UPDATE deck_cards SET card_name = ? WHERE id = ?', (new_name, row_id)
                 )
-                deck_cards_updated += 1
+            deck_cards_updated += 1
         conn.commit()
         conn.close()
 

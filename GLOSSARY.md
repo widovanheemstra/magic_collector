@@ -14,6 +14,10 @@ _Avoid_: printing (the code's synonym — standardize on "card"), card name
 The shared face of a card, e.g. "Lightning Bolt". Decklists and search reference names, not cards.
 _Avoid_: card, face
 
+**Paper twin**:
+The non-Arena card sharing a normalized name with an Arena "A-" card; it supplies the price when the Arena card's own prices are null. Called its twin in code.
+_Avoid_: alternate, reprint
+
 **Set**:
 A release of cards (e.g. "9th Edition") with a set code, a block, and a release date.
 _Avoid_: expansion, product

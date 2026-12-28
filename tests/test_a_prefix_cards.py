@@ -166,7 +166,7 @@ def test_resolve_card_price_uses_own_price_else_normalized_twin():
 
 @pytest.fixture
 def arena_twin_world(client, seed, monkeypatch):
-    """Paper twin with prices plus an Arena "A-" printing ingested with null prices."""
+    """Paper twin with prices plus an Arena "A-" card ingested with null prices."""
     seed.set('war', 'War of the Spark')
     seed.set('m20', 'Core Set 2020')
     paper_id = seed.card(
@@ -405,4 +405,81 @@ def test_backfill_refetches_a_prefix_rows_by_scryfall_id_and_is_idempotent(
     second = app_module.backfill_a_prefix_cards()
     assert second['updated'] == 0
     assert second['failed'] == []
+    assert fetched == [legacy_id]
+
+
+def test_price_fallback_normalizes_twin_lookup_for_unbackfilled_a_row(client, seed):
+    seed.set('war', 'War of the Spark')
+    seed.set('m20', 'Core Set 2020')
+    seed.card(
+        'Karn, the Great Creator', set_code='war', collector_number='1',
+        prices={'usd': '4.89', 'eur': '3.66', 'usd_foil': '9.58', 'eur_foil': '9.70'},
+    )
+    legacy_id = seed.card(
+        'A-Karn, the Great Creator', set_code='m20', collector_number='A-1',
+        prices={'usd': None, 'eur': None, 'usd_foil': None, 'eur_foil': None, 'tix': None},
+    )
+    seed.quantity(legacy_id, 2)
+
+    # No backfill has run: the fallback lookup normalizes the name itself.
+    assert '$9.78' in client.get('/collection').get_data(as_text=True)
+
+
+def test_deck_value_and_rows_resolve_unbackfilled_a_prefix_deck_names(client, seed):
+    seed.set('war', 'War of the Spark')
+    seed.card(
+        'Karn, the Great Creator', set_code='war', collector_number='1',
+        prices={'usd': '4.89', 'eur': '3.66', 'usd_foil': '9.58', 'eur_foil': '9.70'},
+    )
+    deck_id = seed.deck('Legacy Name Deck', main=[('A-Karn, the Great Creator', 2)])
+
+    assert '$9.78' in client.get('/decks').get_data(as_text=True)
+    html = client.get(f'/deck/{deck_id}').get_data(as_text=True)
+    assert 'data-name="Karn, the Great Creator"' in html
+    assert 'A-Karn' not in html
+    assert '$9.78' in html
+
+
+def test_backfill_fixes_double_faced_rows_preserves_created_at_and_is_idempotent(
+        client, seed, db, monkeypatch):
+    seed.set('khm', 'Kaldheim')
+    legacy_id = seed.card(
+        'Alrund, God of the Cosmos // Hakka, Whispering Raven',
+        set_code='khm', collector_number='A-40',
+        card_faces=[
+            {'name': 'A-Alrund, God of the Cosmos', 'type_line': 'Legendary Creature — God',
+             'image_uris': {'normal': 'https://img/front.jpg'}},
+            {'name': 'A-Hakka, Whispering Raven', 'type_line': 'Creature — Bird',
+             'image_uris': {'normal': 'https://img/back.jpg'}},
+        ],
+        prices={'usd': None, 'eur': None, 'usd_foil': None, 'eur_foil': None, 'tix': None},
+    )
+    db.execute("UPDATE cards SET created_at = '2024-01-01 00:00:00' WHERE id = ?", (legacy_id,))
+    db.commit()
+
+    fetched = []
+
+    def fake_fetch(card_id):
+        fetched.append(card_id)
+        payload = _dfc_payload()
+        payload['id'] = card_id
+        return payload
+
+    monkeypatch.setattr(app_module, 'get_card_from_scryfall', fake_fetch)
+
+    first = app_module.backfill_a_prefix_cards()
+    assert first['updated'] == 1
+    assert fetched == [legacy_id]
+
+    row = db.execute(
+        'SELECT name, card_faces, created_at FROM cards WHERE id = ?', (legacy_id,)
+    ).fetchone()
+    assert row['name'] == 'Alrund, God of the Cosmos // Hakka, Whispering Raven'
+    assert [f['name'] for f in json.loads(row['card_faces'])] == [
+        'Alrund, God of the Cosmos', 'Hakka, Whispering Raven',
+    ]
+    assert row['created_at'] == '2024-01-01 00:00:00'
+
+    second = app_module.backfill_a_prefix_cards()
+    assert second['updated'] == 0
     assert fetched == [legacy_id]
