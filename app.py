@@ -3935,14 +3935,122 @@ def add_deck_to_collection(deck_id):
 
 @app.route('/deck/new')
 def deck_new():
-    """Create a new (empty) deck and open the builder."""
+    """Open an unsaved template deck in the builder (not stored until saved)."""
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
-    cursor.execute("INSERT INTO decks (name, description, format) VALUES ('Untitled deck', NULL, NULL)")
+    stored_formats = get_stored_deck_formats(cursor)
+    format_options = [(f, format_display_name(f)) for f in stored_formats]
+    all_sets = [
+        {'code': code, 'name': sname, 'owned': bool(owned_flag)}
+        for code, sname, owned_flag in cursor.execute(
+            'SELECT s.code, s.name, '
+            'EXISTS (SELECT 1 FROM cards c JOIN user_collection uc ON uc.card_id = c.id '
+            'WHERE c.set_code = s.code) AS owned '
+            'FROM sets s WHERE s.code IS NOT NULL ORDER BY s.name'
+        ).fetchall()
+    ]
+    conn.close()
+    deck_data = {
+        'id': None,
+        'name': 'Untitled deck',
+        'description': None,
+        'format': '',
+        'image_url': None,
+        'created_at': None,
+        'updated_at': None,
+        'main_cards': [],
+        'side_cards': [],
+        'main_total': 0,
+        'side_total': 0,
+        'total_cards': 0,
+        'unique_cards': 0,
+        'owned_copies': 0,
+        'missing_names': [],
+        'value': 0,
+        'colors': [],
+        'main_groups': [],
+        'side_groups': [],
+        'group_mode': 'type',
+        'group_label': DECK_GROUP_LABELS['type'],
+        'group_options': [(m, DECK_GROUP_LABELS[m]) for m in DECK_GROUP_MODES],
+        'curve': [],
+        'preview': None,
+        'checks': ['0 cards · 0 unique', 'Colorless deck', 'All cards owned'],
+        'warnings': [],
+        'format_options': format_options,
+        'pct': 0,
+        'is_new': True,
+    }
+    return render_template('deck_view.html', deck=deck_data,
+                           missing_cards=[], currency=get_currency(),
+                           all_sets=all_sets)
+
+
+@app.route('/api/deck/save_draft', methods=['POST'])
+def save_deck_draft():
+    """Persist the unsaved template deck and its card list."""
+    data = request.get_json(silent=True) or {}
+    name = (data.get('name') or '').strip() or 'Untitled deck'
+    description = (data.get('description') or '').strip()
+    format_name = (data.get('format') or '').strip()
+    image_url = (data.get('image_url') or '').strip() or None
+    cards = data.get('cards') or []
+
+    merged = {}
+    for entry in cards:
+        card_name = normalize_card_name((entry.get('name') or '').strip())
+        if not card_name:
+            continue
+        quantity = int(entry.get('quantity') or 0)
+        if quantity <= 0:
+            continue
+        key = (card_name, bool(entry.get('is_sideboard')))
+        merged[key] = merged.get(key, 0) + quantity
+
+    names = sorted({key[0] for key in merged})
+    missing = validate_cards_in_database(names)
+    if missing:
+        still_missing = sync_missing_cards_from_scryfall(missing)
+        missing_set = set(still_missing)
+        merged = {k: q for k, q in merged.items() if k[0] not in missing_set}
+        names = sorted({key[0] for key in merged})
+    else:
+        still_missing = []
+
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    cursor.execute(
+        'INSERT INTO decks (name, description, format, image_url) VALUES (?, ?, ?, ?)',
+        (name, description, format_name, image_url),
+    )
     deck_id = cursor.lastrowid
+    for (card_name, is_sideboard), quantity in merged.items():
+        cursor.execute(
+            'INSERT INTO deck_cards (deck_id, card_name, quantity, is_sideboard) '
+            'VALUES (?, ?, ?, ?)',
+            (deck_id, card_name, quantity, int(is_sideboard)),
+        )
+    # Use the first card's art as cover when no cover was supplied.
+    if not image_url and names:
+        cursor.execute(
+            "SELECT image_uris FROM cards WHERE name = ? "
+            "ORDER BY (image_uris IS NULL OR image_uris = ''), created_at DESC LIMIT 1",
+            (names[0],),
+        )
+        pick = cursor.fetchone()
+        if pick:
+            parsed = parse_optional(pick[0]) or {}
+            img = parsed.get('art_crop') or parsed.get('normal')
+            if img:
+                cursor.execute('UPDATE decks SET image_url = ? WHERE id = ?', (img, deck_id))
     conn.commit()
     conn.close()
-    return redirect(url_for('deck_view', deck_id=deck_id))
+    return jsonify({
+        'success': True,
+        'deck_id': deck_id,
+        'missing_cards': sorted(still_missing),
+        'name': name,
+    })
 
 @app.route('/api/deck/<int:deck_id>/rename', methods=['POST'])
 def deck_rename_api(deck_id):

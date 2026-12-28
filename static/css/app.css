@@ -1757,3 +1757,24 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 }
 .mc-home-sets a:hover { background: var(--sf); }
 .mc-home-set-name { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Leave-page guard popup ───────────────────────────────────────────── */
+.mc-leave-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.mc-leave-modal[hidden] { display: none; }
+.mc-leave-box {
+  width: min(420px, calc(100vw - 32px));
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--ln);
+  padding: 20px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+.mc-leave-box p { margin: 0 0 16px; font-size: 14px; line-height: 1.5; }
+.mc-leave-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }

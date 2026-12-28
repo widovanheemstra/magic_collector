@@ -68,10 +68,10 @@ def test_deck_builder_menu_item_opens_create_deck_flow(client, home_html):
     href = _href_before_label(home_html, 'Deck Builder')
     assert href == '/deck/new'
     resp = client.get(href)
-    assert resp.status_code == 302
-    builder = client.get(resp.headers['Location'])
-    assert builder.status_code == 200
-    assert _active_section(builder.get_data(as_text=True)) == 'Deck Builder'
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'Untitled deck' in html
+    assert _active_section(html) == 'Deck Builder'
 
 
 def test_active_section_highlighting_matches_sections(client, sample_data):

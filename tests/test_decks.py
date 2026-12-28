@@ -276,3 +276,51 @@ def test_deck_advanced_search_uses_the_reusable_component(client, seed, sample_d
     assert 'data-search-reset' in form
     assert '<script src="/static/js/advanced-search.js"></script>' in html
     assert 'mc-set-options-static' not in html
+
+
+def test_deck_new_is_an_unsaved_template_not_in_database(client, seed, db):
+    seed.card('Ember Bolt', set_code='tst')
+    resp = client.get('/deck/new')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'Untitled deck' in html
+    assert 'id="saveDeckBtn"' in html
+    assert 'Not saved' in html
+    assert db.execute('SELECT COUNT(*) FROM decks').fetchone()[0] == 0
+
+
+def test_save_draft_endpoint_persists_new_deck_and_cards(client, seed, db):
+    seed.card('Ember Bolt', set_code='tst')
+    seed.card('Tide Caller', set_code='tst')
+    resp = client.post('/api/deck/save_draft', json={
+        'name': 'Fresh Burn',
+        'description': 'From template',
+        'format': 'standard',
+        'cards': [
+            {'name': 'Ember Bolt', 'quantity': 4, 'is_sideboard': False},
+            {'name': 'Tide Caller', 'quantity': 2, 'is_sideboard': True},
+        ],
+    })
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data['success'] is True
+    deck_id = data['deck_id']
+    deck = db.execute('SELECT name, format FROM decks WHERE id = ?', (deck_id,)).fetchone()
+    assert deck['name'] == 'Fresh Burn'
+    assert deck['format'] == 'standard'
+    cards = db.execute(
+        'SELECT card_name, quantity, is_sideboard FROM deck_cards WHERE deck_id = ? ORDER BY card_name',
+        (deck_id,),
+    ).fetchall()
+    assert [(r['card_name'], r['quantity'], r['is_sideboard']) for r in cards] == [
+        ('Ember Bolt', 4, 0), ('Tide Caller', 2, 1),
+    ]
+
+
+def test_deck_builder_registers_leave_guard_with_save_cancel_neglect(client, sample_data):
+    html = client.get('/deck/new').get_data(as_text=True)
+    assert 'window.mcNavigationGuard' in html
+    assert 'Save deck' in html
+    assert 'Neglect' in html
+    assert 'beforeunload' in html
+    assert 'mc-leave-modal' in html

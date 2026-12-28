@@ -227,6 +227,7 @@
 
             function navigate(url, push) {
                 if (push === undefined) push = true;
+                window.mcNavigationGuard = null;
                 document.querySelectorAll('.modal.show').forEach(function(el) {
                     var m = bootstrap.Modal.getInstance(el);
                     if (m) m.hide();
@@ -267,8 +268,77 @@
                     .catch(function() { window.location.href = url; });
             }
 
-            window.spaNavigate = navigate;
+            /* Leave-page guard: deck builder pages register a guard when they
+             * have unsaved work. Intercept navigation and offer Save / Cancel /
+             * Neglect before proceeding. */
+            var guardAction = null;
+            var leaveModal = document.createElement('div');
+            leaveModal.className = 'mc-leave-modal';
+            leaveModal.hidden = true;
+            leaveModal.innerHTML =
+                '<div class="mc-leave-box" role="dialog" aria-modal="true" aria-labelledby="mcLeaveMsg">' +
+                    '<p id="mcLeaveMsg" data-k="msg"></p>' +
+                    '<div class="mc-leave-actions">' +
+                        '<button type="button" class="mc-btn mc-btn-primary" data-k="save">Save deck</button>' +
+                        '<button type="button" class="mc-btn mc-btn-secondary" data-k="cancel">Cancel</button>' +
+                        '<button type="button" class="mc-btn mc-btn-danger" data-k="discard">Neglect</button>' +
+                    '</div>' +
+                '</div>';
+            document.body.appendChild(leaveModal);
+
+            function runGuarded(action) {
+                var guard = window.mcNavigationGuard;
+                if (!guard || !guard.isDirty()) { action(); return; }
+                guardAction = action;
+                leaveModal.querySelector('[data-k="msg"]').textContent =
+                    guard.message ? guard.message() : 'Save your changes before leaving?';
+                leaveModal.hidden = false;
+            }
+
+            leaveModal.addEventListener('click', function(e) {
+                var btn = e.target.closest('button[data-k]');
+                if (!btn) return;
+                var act = btn.getAttribute('data-k');
+                var guard = window.mcNavigationGuard;
+                if (act === 'cancel') {
+                    leaveModal.hidden = true;
+                    guardAction = null;
+                    return;
+                }
+                if (act === 'discard') {
+                    leaveModal.hidden = true;
+                    if (guard && guard.discard) guard.discard();
+                    var proceed = guardAction;
+                    guardAction = null;
+                    if (proceed) proceed();
+                    return;
+                }
+                if (act === 'save') {
+                    if (!guard || !guard.save) { leaveModal.hidden = true; return; }
+                    btn.disabled = true;
+                    Promise.resolve(guard.save()).then(function(ok) {
+                        btn.disabled = false;
+                        if (!ok) return;
+                        leaveModal.hidden = true;
+                        var proceed = guardAction;
+                        guardAction = null;
+                        if (proceed) proceed();
+                    }).catch(function() { btn.disabled = false; });
+                }
+            });
+
+            window.spaNavigate = function(url, push) {
+                runGuarded(function() { navigate(url, push); });
+            };
             syncSidebar(window.location.pathname);
+
+            window.addEventListener('beforeunload', function(e) {
+                var guard = window.mcNavigationGuard;
+                if (guard && guard.isDirty()) {
+                    e.preventDefault();
+                    e.returnValue = '';
+                }
+            });
 
             document.addEventListener('click', function(e) {
                 var a = e.target.closest('a[href]');
@@ -284,7 +354,7 @@
                     var resolved = window.spaResolveHref(href, window.location);
                     if (resolved === null) return;
                     e.preventDefault();
-                    navigate(resolved);
+                    runGuarded(function() { navigate(resolved); });
                 } catch(err) { /* invalid URL, let browser handle */ }
             });
 
