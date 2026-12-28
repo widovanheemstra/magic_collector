@@ -154,20 +154,32 @@ class Seed:
             ).fetchone()[0]
 
     def quantity(self, card_id, quantity, is_foil=False, group_id=None):
-        """Add `quantity` copies of a card to a binder (foil/non-foil split).
+        """Add `quantity` copies of a card to the pool (foil/non-foil split).
 
-        Defaults to My Collection when no group is given.
+        My Collection is the default target. When `group_id` names a custom
+        binder, the row also becomes a member of that binder — ownership itself
+        is still recorded once in the pool.
         """
-        if group_id is None:
-            group_id = self.my_collection()
         with closing(connect()) as conn:
+            if group_id is None:
+                group_id = conn.execute(
+                    "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
+                ).fetchone()['id']
             conn.execute(
-                'INSERT INTO user_collection (group_id, card_id, quantity, is_foil) '
-                'VALUES (?, ?, ?, ?) '
-                'ON CONFLICT(group_id, card_id, is_foil) '
+                'INSERT INTO user_collection (card_id, quantity, is_foil) '
+                'VALUES (?, ?, ?) '
+                'ON CONFLICT(card_id, is_foil) '
                 'DO UPDATE SET quantity = quantity + excluded.quantity',
-                (group_id, card_id, quantity, int(is_foil)),
+                (card_id, quantity, int(is_foil)),
             )
+            group_row = conn.execute(
+                'SELECT set_code, name FROM collection_groups WHERE id = ?', (group_id,)
+            ).fetchone()
+            if group_row and group_row['set_code'] is None and group_row['name'] != 'My Collection':
+                conn.execute(
+                    'INSERT OR IGNORE INTO binder_cards (group_id, card_id) VALUES (?, ?)',
+                    (group_id, card_id),
+                )
             conn.commit()
 
     def deck(self, name, main=(), sideboard=(), format='standard', description=''):

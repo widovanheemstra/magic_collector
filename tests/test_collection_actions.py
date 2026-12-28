@@ -9,9 +9,9 @@ def test_add_to_collection_increments_quantity_in_my_collection(client, db, samp
     # Ember Bolt started with 3 non-foil copies; 2 more make 5.
     assert payload['non_foil_qty'] == 5
 
-    # Database state: the copies landed in My Collection.
+    # Database state: the copies landed in the single pool.
     row = db.execute(
-        'SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = 0 AND group_id = ?',
-        (card_id, sample_data.my_collection_id),
+        'SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = 0',
+        (card_id,),
     ).fetchone()
     assert row['quantity'] == 5

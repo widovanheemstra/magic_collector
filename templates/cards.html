@@ -100,7 +100,7 @@ function addSetToCollection(setCode, btn) {
     fetch('/add_set_to_collection/' + setCode, { method: 'POST' })
         .then(r => r.json())
         .then(d => {
-            if (d.success && d.group_id) (window.spaNavigate || (u => { window.location.href = u; }))('/collection/' + d.group_id);
+            if (d.success) window.location.reload();
             else alert(d.message || 'Failed');
         })
         .catch(e => { alert('Error: ' + e.message); btn.disabled = false; btn.innerHTML = original; renderLucideIcons(); });

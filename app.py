@@ -96,17 +96,11 @@ def get_sidebar_context():
     conn = sqlite3.connect(DATABASE)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
-    cursor.execute('''
-        SELECT g.id, g.name, g.image_url,
-               COALESCE(SUM(uc.quantity), 0) AS card_count,
-               COUNT(DISTINCT uc.card_id) AS unique_count
-        FROM collection_groups g
-        LEFT JOIN user_collection uc ON uc.group_id = g.id
-        WHERE g.set_code IS NULL
-        GROUP BY g.id
-        ORDER BY g.name COLLATE NOCASE
-    ''')
-    rows = cursor.fetchall()
+
+    default_row = cursor.execute(
+        "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
+    ).fetchone()
+    default_group_id = default_row['id'] if default_row else None
 
     cursor.execute('SELECT COALESCE(SUM(quantity), 0) FROM user_collection')
     total_cards = cursor.fetchone()[0]
@@ -114,22 +108,42 @@ def get_sidebar_context():
     total_unique = cursor.fetchone()[0]
     cursor.execute('SELECT COUNT(*) FROM decks')
     deck_count = cursor.fetchone()[0]
-    conn.close()
+
+    cursor.execute('''
+        SELECT g.id, g.name, g.image_url
+        FROM collection_groups g
+        WHERE g.set_code IS NULL
+        ORDER BY g.name COLLATE NOCASE
+    ''')
+    rows = cursor.fetchall()
+
+    def binder_counts(binder_id):
+        if binder_id == default_group_id:
+            return total_cards, total_unique
+        cursor.execute('''
+            SELECT COALESCE(SUM(uc.quantity), 0), COUNT(DISTINCT bc.card_id)
+            FROM binder_cards bc
+            JOIN user_collection uc ON uc.card_id = bc.card_id
+            WHERE bc.group_id = ?
+        ''', (binder_id,))
+        return cursor.fetchone()
 
     binders = []
     default_binder = None
     for r in rows:
+        card_count, unique_count = binder_counts(r['id'])
         item = {
             'id': r['id'],
             'name': r['name'],
             'image_url': r['image_url'],
-            'card_count': r['card_count'],
-            'unique_count': r['unique_count'],
+            'card_count': card_count,
+            'unique_count': unique_count,
         }
         if r['name'] == 'My Collection':
             default_binder = item
         else:
             binders.append(item)
+    conn.close()
 
     active_binder_id = None
     if request.endpoint == 'view_collection_group':
@@ -533,7 +547,7 @@ def init_db():
         )
     ''')
     
-    # Create user_collection table
+    # Create user_collection table (the single pool of owned cards).
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS user_collection (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -593,8 +607,8 @@ def init_db():
         # Column already exists, ignore
         pass
 
-    # Collection groups: every user_collection row belongs to exactly one group.
-    # A group is either pinned to a set (set_code non-null, unique) or custom (set_code null).
+    # Collection groups: binders (set_code null). My Collection is the default
+    # binder; set groups are no longer storage.
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS collection_groups (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -616,32 +630,59 @@ def init_db():
         cursor.execute("INSERT INTO collection_groups (name) VALUES ('My Collection')")
         default_group_id = cursor.lastrowid
 
-    # Migrate user_collection to include group_id with a new uniqueness constraint.
-    # SQLite cannot ALTER constraints, so rebuild the table when group_id is missing.
+    # Binder membership: binders reference pool cards, never their own quantities.
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS binder_cards (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            card_id TEXT NOT NULL,
+            added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (group_id) REFERENCES collection_groups (id) ON DELETE CASCADE,
+            FOREIGN KEY (card_id) REFERENCES cards (id),
+            UNIQUE(group_id, card_id)
+        )
+    ''')
+
+    # One-time migration from the legacy grouped schema (user_collection had
+    # group_id): fold every binder and set-group quantity row into the pool,
+    # summing duplicates per card and finish. Idempotent: after the rebuild the
+    # table has no group_id, so a second run does nothing.
     cursor.execute("PRAGMA table_info(user_collection)")
     uc_cols = [r[1] for r in cursor.fetchall()]
-    if 'group_id' not in uc_cols:
+    if 'group_id' in uc_cols:
+        # Preserve custom-binder membership (not the pool, not set groups).
         cursor.execute('''
-            CREATE TABLE user_collection_new (
+            INSERT OR IGNORE INTO binder_cards (group_id, card_id, added_at)
+            SELECT uc.group_id, uc.card_id, MIN(uc.added_at)
+            FROM user_collection uc
+            JOIN collection_groups g ON g.id = uc.group_id
+            WHERE g.set_code IS NULL AND g.id != ? AND uc.card_id IS NOT NULL
+            GROUP BY uc.group_id, uc.card_id
+        ''', (default_group_id,))
+        cursor.execute('''
+            CREATE TABLE user_collection_pool (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                group_id INTEGER NOT NULL,
                 card_id TEXT,
                 quantity INTEGER DEFAULT 1,
                 is_foil BOOLEAN DEFAULT FALSE,
                 added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (card_id) REFERENCES cards (id),
-                FOREIGN KEY (group_id) REFERENCES collection_groups (id) ON DELETE CASCADE,
-                UNIQUE(group_id, card_id, is_foil)
+                UNIQUE(card_id, is_foil)
             )
         ''')
-        cursor.execute(
-            'INSERT INTO user_collection_new (id, group_id, card_id, quantity, is_foil, added_at, updated_at) '
-            'SELECT id, ?, card_id, quantity, is_foil, added_at, updated_at FROM user_collection',
-            (default_group_id,)
-        )
+        cursor.execute('''
+            INSERT INTO user_collection_pool (card_id, quantity, is_foil, added_at, updated_at)
+            SELECT card_id, SUM(quantity), is_foil, MIN(added_at), MAX(updated_at)
+            FROM user_collection
+            WHERE card_id IS NOT NULL
+            GROUP BY card_id, is_foil
+            HAVING SUM(quantity) > 0
+        ''')
         cursor.execute('DROP TABLE user_collection')
-        cursor.execute('ALTER TABLE user_collection_new RENAME TO user_collection')
+        cursor.execute('ALTER TABLE user_collection_pool RENAME TO user_collection')
+        # Set groups stopped being storage; their rows now live in the pool.
+        cursor.execute('DELETE FROM collection_groups WHERE set_code IS NOT NULL')
 
     # Key/value app settings (display currency, theme, default group, sync state).
     cursor.execute('''
@@ -655,8 +696,10 @@ def init_db():
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_cards_name ON cards (name)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_cards_set_id ON cards (set_id)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_deck_cards_deck_id ON deck_cards (deck_id)')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_user_collection_group_id ON user_collection (group_id)')
+    cursor.execute('DROP INDEX IF EXISTS idx_user_collection_group_id')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_user_collection_card_id ON user_collection (card_id)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_binder_cards_group_id ON binder_cards (group_id)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_binder_cards_card_id ON binder_cards (card_id)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_card_legalities_history_card_id ON card_legalities_history (card_id)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_card_prices_history_card_id ON card_prices_history (card_id)')
 
@@ -778,60 +821,62 @@ def get_default_group_id():
     conn.close()
     return row[0] if row else None
 
-def get_or_create_set_group(set_code):
-    """Get or create the collection group pinned to a set. Returns (group_id, created)."""
-    conn = sqlite3.connect(DATABASE)
-    cursor = conn.cursor()
-    cursor.execute('SELECT id FROM collection_groups WHERE set_code = ?', (set_code,))
-    row = cursor.fetchone()
-    if row:
-        conn.close()
-        return row[0], False
-    cursor.execute('SELECT name, icon_svg_uri FROM sets WHERE code = ?', (set_code,))
-    set_row = cursor.fetchone()
-    name = set_row[0] if set_row else set_code.upper()
-    icon = set_row[1] if set_row else None
-    cursor.execute(
-        'INSERT INTO collection_groups (name, image_url, set_code) VALUES (?, ?, ?)',
-        (name, icon, set_code)
-    )
-    group_id = cursor.lastrowid
-    conn.commit()
-    conn.close()
-    return group_id, True
-
-def get_collection_quantity(card_id, is_foil=False, group_id=None):
-    """Total quantity of a card across all groups, or scoped to one group."""
-    conn = sqlite3.connect(DATABASE)
-    cursor = conn.cursor()
+def _is_custom_binder(cursor, group_id):
+    """True when group_id is a custom binder (not My Collection, not a set group)."""
     if group_id is None:
+        return False
+    row = cursor.execute(
+        "SELECT set_code IS NULL AND name != 'My Collection' "
+        'FROM collection_groups WHERE id = ?',
+        (group_id,),
+    ).fetchone()
+    return bool(row and row[0])
+
+
+def _touch_group(cursor, group_id):
+    if group_id is None:
+        row = cursor.execute(
+            "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
+        ).fetchone()
+        group_id = row[0] if row else None
+    if group_id is not None:
         cursor.execute(
-            'SELECT COALESCE(SUM(quantity), 0) FROM user_collection WHERE card_id = ? AND is_foil = ?',
-            (card_id, is_foil)
+            'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            (group_id,),
         )
-    else:
-        cursor.execute(
-            'SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = ? AND group_id = ?',
-            (card_id, is_foil, group_id)
-        )
+
+
+def add_binder_membership(cursor, group_id, card_id):
+    """Record that a card belongs to a binder. Ownership stays in the pool."""
+    if not _is_custom_binder(cursor, group_id):
+        return
+    cursor.execute(
+        'INSERT OR IGNORE INTO binder_cards (group_id, card_id) VALUES (?, ?)',
+        (group_id, card_id),
+    )
+
+
+def get_collection_quantity(card_id, is_foil=False):
+    """Pool quantity of a card for one finish."""
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    cursor.execute(
+        'SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = ?',
+        (card_id, is_foil),
+    )
     result = cursor.fetchone()
     conn.close()
     return (result[0] if result else 0) or 0
 
-def get_collection_totals(card_id, group_id=None):
-    """Both foil and non-foil quantities for a card (summed across groups by default)."""
+
+def get_collection_totals(card_id):
+    """Both foil and non-foil pool quantities for a card."""
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
-    if group_id is None:
-        cursor.execute(
-            'SELECT is_foil, COALESCE(SUM(quantity), 0) FROM user_collection WHERE card_id = ? GROUP BY is_foil',
-            (card_id,)
-        )
-    else:
-        cursor.execute(
-            'SELECT is_foil, quantity FROM user_collection WHERE card_id = ? AND group_id = ?',
-            (card_id, group_id)
-        )
+    cursor.execute(
+        'SELECT is_foil, quantity FROM user_collection WHERE card_id = ?',
+        (card_id,),
+    )
     results = cursor.fetchall()
     conn.close()
 
@@ -844,85 +889,77 @@ def get_collection_totals(card_id, group_id=None):
             non_foil = quantity
     return non_foil, foil
 
+
 def add_to_collection(card_id, quantity, is_foil=False, group_id=None):
-    """Increment a card's quantity in a group (default: 'My Collection')."""
-    if group_id is None:
-        group_id = get_default_group_id()
+    """Increment a card's quantity in the pool.
+
+    When group_id names a custom binder, also add the card to that binder's
+    membership; ownership itself is always recorded once in the pool.
+    """
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
     cursor.execute(
-        'SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = ? AND group_id = ?',
-        (card_id, is_foil, group_id)
+        'SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = ?',
+        (card_id, is_foil),
     )
     existing = cursor.fetchone()
     if existing:
-        new_quantity = existing[0] + quantity
         cursor.execute(
             'UPDATE user_collection SET quantity = ?, updated_at = CURRENT_TIMESTAMP '
-            'WHERE card_id = ? AND is_foil = ? AND group_id = ?',
-            (new_quantity, card_id, is_foil, group_id)
+            'WHERE card_id = ? AND is_foil = ?',
+            (existing[0] + quantity, card_id, is_foil),
         )
     else:
         cursor.execute(
-            'INSERT INTO user_collection (group_id, card_id, quantity, is_foil) VALUES (?, ?, ?, ?)',
-            (group_id, card_id, quantity, is_foil)
+            'INSERT INTO user_collection (card_id, quantity, is_foil) VALUES (?, ?, ?)',
+            (card_id, quantity, is_foil),
         )
-    # Mark the binder as recently changed so recency-based ordering stays honest.
-    cursor.execute(
-        'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-        (group_id,)
-    )
+    add_binder_membership(cursor, group_id, card_id)
+    _touch_group(cursor, group_id)
     conn.commit()
     conn.close()
     return True
 
-def ensure_in_collection(card_id, is_foil, group_id, min_quantity=1):
+
+def ensure_in_collection(card_id, is_foil=False, min_quantity=1):
     """Insert at min_quantity only if absent. Used for idempotent 'add full set'."""
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
     cursor.execute(
-        'INSERT OR IGNORE INTO user_collection (group_id, card_id, quantity, is_foil) VALUES (?, ?, ?, ?)',
-        (group_id, card_id, min_quantity, is_foil)
+        'INSERT OR IGNORE INTO user_collection (card_id, quantity, is_foil) VALUES (?, ?, ?)',
+        (card_id, min_quantity, is_foil),
     )
     inserted = cursor.rowcount > 0
     if inserted:
-        cursor.execute(
-            'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-            (group_id,)
-        )
+        _touch_group(cursor, None)
     conn.commit()
     conn.close()
     return inserted
 
+
 def update_collection_quantity(card_id, quantity, is_foil=False, group_id=None):
-    """Set the exact quantity of a card in a group; quantity<=0 removes the row."""
-    if group_id is None:
-        group_id = get_default_group_id()
+    """Set the exact pool quantity of a card; quantity<=0 removes the row."""
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
     if quantity <= 0:
         cursor.execute(
-            'DELETE FROM user_collection WHERE card_id = ? AND is_foil = ? AND group_id = ?',
-            (card_id, is_foil, group_id)
+            'DELETE FROM user_collection WHERE card_id = ? AND is_foil = ?',
+            (card_id, is_foil),
         )
-        cursor.execute(
-            'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-            (group_id,)
-        )
+        add_binder_membership(cursor, group_id, card_id)
+        _touch_group(cursor, group_id)
         conn.commit()
         conn.close()
         return 0
     cursor.execute(
-        'INSERT INTO user_collection (group_id, card_id, quantity, is_foil, updated_at) '
-        'VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) '
-        'ON CONFLICT(group_id, card_id, is_foil) DO UPDATE SET '
+        'INSERT INTO user_collection (card_id, quantity, is_foil, updated_at) '
+        'VALUES (?, ?, ?, CURRENT_TIMESTAMP) '
+        'ON CONFLICT(card_id, is_foil) DO UPDATE SET '
         'quantity = excluded.quantity, updated_at = CURRENT_TIMESTAMP',
-        (group_id, card_id, quantity, is_foil)
+        (card_id, quantity, is_foil),
     )
-    cursor.execute(
-        'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-        (group_id,)
-    )
+    add_binder_membership(cursor, group_id, card_id)
+    _touch_group(cursor, group_id)
     conn.commit()
     conn.close()
     return quantity
@@ -1247,23 +1284,15 @@ def view_card_detail(card_id):
 
     currency = get_currency()
 
-    # Per-group ownership for this exact printing (both finishes per group).
+    # Ownership lives in the single pool; binders are membership views.
     groups_owned = []
-    if card:
-        cursor.execute('''
-            SELECT g.id, g.name, uc.is_foil, uc.quantity
-            FROM user_collection uc JOIN collection_groups g ON g.id = uc.group_id
-            WHERE uc.card_id = ?
-            ORDER BY g.name COLLATE NOCASE
-        ''', (card_id,))
-        grouped = {}
-        for g_id, g_name, is_foil, qty in cursor.fetchall():
-            entry = grouped.setdefault(g_id, {'group_id': g_id, 'group_name': g_name, 'regular': 0, 'foil': 0})
-            if is_foil:
-                entry['foil'] = qty
-            else:
-                entry['regular'] = qty
-        groups_owned = list(grouped.values())
+    if card and (non_foil_qty or foil_qty):
+        groups_owned.append({
+            'group_id': get_default_group_id(),
+            'group_name': 'My Collection',
+            'regular': non_foil_qty,
+            'foil': foil_qty,
+        })
 
     # All binder groups (custom groups + the default group) for the "Add to" select.
     cursor.execute('''
@@ -1476,16 +1505,14 @@ def update_collection_quantity_route():
     try:
         new_quantity = update_collection_quantity(card_id, quantity, is_foil, group_id=group_id)
         non_foil_qty, foil_qty = get_collection_totals(card_id)
-        group_nf = get_collection_quantity(card_id, False, group_id)
-        group_foil = get_collection_quantity(card_id, True, group_id)
         return jsonify({
-            'success': True, 
+            'success': True,
             'message': f'Updated {"foil" if is_foil else "non-foil"} quantity to {new_quantity}',
             'new_quantity': new_quantity,
             'non_foil_qty': non_foil_qty,
             'foil_qty': foil_qty,
-            'group_non_foil_qty': group_nf,
-            'group_foil_qty': group_foil,
+            'group_non_foil_qty': non_foil_qty,
+            'group_foil_qty': foil_qty,
         })
     except Exception as e:
         return jsonify({'success': False, 'message': f'Error updating collection: {str(e)}'})
@@ -1655,7 +1682,8 @@ def update_collection_prices():
 @app.route('/collection')
 def view_collection():
     """Collection overview: binders (custom groups), the By-set table, and an
-    'All cards' flat grid (toggle via ?view=cards)."""
+    'All cards' flat grid (toggle via ?view=cards). Counts and values come
+    from the single pool only."""
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
     currency = get_currency()
@@ -1663,50 +1691,65 @@ def view_collection():
     if view_mode not in ('groups', 'cards'):
         view_mode = 'groups'
 
-    # Header stats across the whole collection.
+    default_group_id = get_default_group_id()
+
+    # Header stats across the single pool.
     cursor.execute('SELECT COALESCE(SUM(quantity), 0) FROM user_collection')
     total_cards = cursor.fetchone()[0]
     cursor.execute('SELECT COUNT(DISTINCT c.name) FROM user_collection uc JOIN cards c ON c.id = uc.card_id')
     total_unique = cursor.fetchone()[0]
 
-    def group_value(group_id):
-        cursor.execute('''
-            SELECT c.name, c.prices, uc.quantity, uc.is_foil
-            FROM user_collection uc JOIN cards c ON c.id = uc.card_id
-            WHERE uc.group_id = ?
-        ''', (group_id,))
+    def rows_value(rows):
         value = 0.0
-        for card_name, prices_json, qty, is_foil in cursor.fetchall():
+        for card_name, prices_json, qty, is_foil in rows:
             price = price_with_fallback(cursor, card_name, prices_json, bool(is_foil), currency)
             if price and qty:
                 value += price * qty
         return value
 
+    cursor.execute('''
+        SELECT c.name, c.prices, uc.quantity, uc.is_foil
+        FROM user_collection uc JOIN cards c ON c.id = uc.card_id
+    ''')
+    pool_value = rows_value(cursor.fetchall())
+
     binders = []
     set_rows = []
     all_cards = []
-    total_collection_value = 0
+    total_collection_value = pool_value
 
     if view_mode == 'groups':
         cursor.execute('''
-            SELECT g.id, g.name, g.image_url,
-                   COALESCE(SUM(uc.quantity), 0) AS total_qty,
-                   COUNT(DISTINCT uc.card_id) AS unique_count
+            SELECT g.id, g.name, g.image_url
             FROM collection_groups g
-            LEFT JOIN user_collection uc ON uc.group_id = g.id
             WHERE g.set_code IS NULL
-            GROUP BY g.id
             ORDER BY g.updated_at DESC
         ''')
-        for g_id, name, image_url, total_qty, unique_count in cursor.fetchall():
-            value = group_value(g_id) if total_qty else 0
-            total_collection_value += value
+        for g_id, name, image_url in cursor.fetchall():
+            if g_id == default_group_id:
+                total_qty, unique_count, value = total_cards, total_unique, pool_value
+            else:
+                cursor.execute('''
+                    SELECT COALESCE(SUM(uc.quantity), 0), COUNT(DISTINCT bc.card_id)
+                    FROM binder_cards bc
+                    JOIN user_collection uc ON uc.card_id = bc.card_id
+                    WHERE bc.group_id = ?
+                ''', (g_id,))
+                total_qty, unique_count = cursor.fetchone()
+                cursor.execute('''
+                    SELECT c.name, c.prices, uc.quantity, uc.is_foil
+                    FROM binder_cards bc
+                    JOIN user_collection uc ON uc.card_id = bc.card_id
+                    JOIN cards c ON c.id = uc.card_id
+                    WHERE bc.group_id = ?
+                ''', (g_id,))
+                value = rows_value(cursor.fetchall())
             binders.append({
                 'id': g_id, 'name': name, 'image_url': image_url,
                 'unique_count': unique_count, 'total_qty': total_qty, 'value': value,
             })
 
-        # By-set table: cards owned from each set across all groups.
+        # By-set table: sets covered, derived from the pool only.
         cursor.execute('''
             SELECT c.set_code, s.name, s.icon_svg_uri, s.released_at, s.card_count,
                    COUNT(DISTINCT c.id) AS owned_unique,
@@ -1723,12 +1766,7 @@ def view_collection():
                 FROM user_collection uc JOIN cards c ON c.id = uc.card_id
                 WHERE c.set_code = ?
             ''', (code,))
-            value = 0.0
-            for card_name, prices_json, qty, is_foil in cursor.fetchall():
-                price = price_with_fallback(cursor, card_name, prices_json, bool(is_foil), currency)
-                if price and qty:
-                    value += price * qty
-            total_collection_value += value
+            value = rows_value(cursor.fetchall())
             set_rows.append({
                 'code': code, 'name': name, 'icon_svg_uri': icon,
                 'released_at': released, 'card_count': card_count,
@@ -1748,7 +1786,6 @@ def view_collection():
         total_collection_value = sum(c['line_total'] for c in all_cards)
 
     conn.close()
-    default_group_id = get_default_group_id()
     show_all_binders = request.args.get('binders') == 'all'
     return render_template('collection.html',
                            binders=binders, binders_all=show_all_binders,
@@ -1775,14 +1812,30 @@ def view_collection_group(group_id):
         return redirect(url_for('view_collection'))
 
     currency = get_currency()
-    cursor.execute('''
-        SELECT c.*,
-               COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity ELSE 0 END), 0) AS qty_regular,
-               COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity ELSE 0 END), 0) AS qty_foil
-        FROM user_collection uc JOIN cards c ON uc.card_id = c.id
-        WHERE uc.group_id = ?
-        GROUP BY c.id
-    ''', (group_id,))
+    default_group_id = get_default_group_id()
+    is_default = g_row[0] == default_group_id
+    if is_default:
+        # My Collection is the pool itself.
+        cursor.execute('''
+            SELECT c.*,
+                   COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity ELSE 0 END), 0) AS qty_regular,
+                   COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity ELSE 0 END), 0) AS qty_foil
+            FROM user_collection uc JOIN cards c ON uc.card_id = c.id
+            GROUP BY c.id
+        ''')
+    else:
+        # A binder is a view over the pool: membership selects cards, the pool
+        # supplies the quantities.
+        cursor.execute('''
+            SELECT c.*,
+                   COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity ELSE 0 END), 0) AS qty_regular,
+                   COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity ELSE 0 END), 0) AS qty_foil
+            FROM binder_cards bc
+            JOIN user_collection uc ON uc.card_id = bc.card_id
+            JOIN cards c ON uc.card_id = c.id
+            WHERE bc.group_id = ?
+            GROUP BY c.id
+        ''', (group_id,))
     cards = [card_dict_from_row(row, row[40], row[41], currency, cursor=cursor) for row in cursor.fetchall()]
     conn.close()
 
@@ -1804,7 +1857,7 @@ def view_collection_group(group_id):
         'name': g_row[1],
         'image_url': g_row[2] or g_row[4],
         'set_code': g_row[3],
-        'is_default': g_row[0] == get_default_group_id(),
+        'is_default': is_default,
     }
     return render_template('group_detail.html',
                             group=group,
@@ -1820,17 +1873,27 @@ def make_deck_from_group(group_id):
     """Create a deck pre-filled with the binder's cards (by card name, quantities summed)."""
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
+    default_group_id = get_default_group_id()
     cursor.execute('SELECT name FROM collection_groups WHERE id = ?', (group_id,))
     g = cursor.fetchone()
     if not g:
         conn.close()
         return redirect(url_for('view_collection'))
-    cursor.execute('''
-        SELECT c.name, SUM(uc.quantity) AS total, MAX(c.image_uris) AS image_uris
-        FROM user_collection uc JOIN cards c ON c.id = uc.card_id
-        WHERE uc.group_id = ?
-        GROUP BY c.name
-    ''', (group_id,))
+    if group_id == default_group_id:
+        cursor.execute('''
+            SELECT c.name, SUM(uc.quantity) AS total, MAX(c.image_uris) AS image_uris
+            FROM user_collection uc JOIN cards c ON c.id = uc.card_id
+            GROUP BY c.name
+        ''')
+    else:
+        cursor.execute('''
+            SELECT c.name, SUM(uc.quantity) AS total, MAX(c.image_uris) AS image_uris
+            FROM binder_cards bc
+            JOIN user_collection uc ON uc.card_id = bc.card_id
+            JOIN cards c ON c.id = uc.card_id
+            WHERE bc.group_id = ?
+            GROUP BY c.name
+        ''', (group_id,))
     rows = cursor.fetchall()
     if not rows:
         conn.close()
@@ -2268,8 +2331,6 @@ def add_set_to_collection(set_code):
                 return jsonify({'success': False, 'message': f'No cards available for set {set_code} from Scryfall'})
             store_cards(cards_data, set_code)
 
-        group_id, _created = get_or_create_set_group(set_code)
-
         conn = sqlite3.connect(DATABASE)
         cursor = conn.cursor()
         cursor.execute('SELECT id FROM cards WHERE set_code = ?', (set_code,))
@@ -2278,15 +2339,14 @@ def add_set_to_collection(set_code):
 
         added = 0
         for card_id in card_ids:
-            if ensure_in_collection(card_id, is_foil=foil_only, group_id=group_id, min_quantity=1):
+            if ensure_in_collection(card_id, is_foil=foil_only, min_quantity=1):
                 added += 1
 
         return jsonify({
             'success': True,
-            'group_id': group_id,
             'added': added,
             'already_present': len(card_ids) - added,
-            'message': f'Added {added} new card(s) to "{set_row[0]}" group; {len(card_ids) - added} already present.'
+            'message': f'Added {added} new card(s) to My Collection; {len(card_ids) - added} already present.'
         })
     except Exception as e:
         return jsonify({'success': False, 'message': f'Error adding set to collection: {str(e)}'})
@@ -2354,13 +2414,13 @@ def update_collection_group(group_id):
 
 @app.route('/collection_groups/<int:group_id>/delete', methods=['POST'])
 def delete_collection_group(group_id):
-    """Delete a group and all of its collection rows. The default group is protected."""
+    """Delete a binder and its membership. Pool ownership is never changed."""
     default_id = get_default_group_id()
     if group_id == default_id:
         return jsonify({'success': False, 'message': 'The default "My Collection" group cannot be deleted.'}), 400
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
-    cursor.execute('DELETE FROM user_collection WHERE group_id = ?', (group_id,))
+    cursor.execute('DELETE FROM binder_cards WHERE group_id = ?', (group_id,))
     cursor.execute('DELETE FROM collection_groups WHERE id = ?', (group_id,))
     conn.commit()
     conn.close()
@@ -2405,8 +2465,8 @@ def get_database_stats():
         cursor.execute('SELECT COUNT(*) FROM sets')
         total_sets = cursor.fetchone()[0]
         
-        # Get cards in collection count
-        cursor.execute('SELECT COUNT(*) FROM user_collection')
+        # Get cards in collection count (copies across the pool)
+        cursor.execute('SELECT COALESCE(SUM(quantity), 0) FROM user_collection')
         collection_cards = cursor.fetchone()[0]
         
         # Get total decks count
@@ -3046,6 +3106,7 @@ def add_deck_to_collection(deck_id):
         else:
             cursor.execute('INSERT INTO collection_groups (name) VALUES (?)', (group_name,))
             group_id = cursor.lastrowid
+            conn.commit()
 
         added = 0
         for card_name, quantity in card_totals:
@@ -3061,28 +3122,9 @@ def add_deck_to_collection(deck_id):
                 missing_set.add(card_name)
                 continue
             card_id = card_row[0]
-
-            cursor.execute(
-                'SELECT id FROM user_collection WHERE group_id = ? AND card_id = ? AND is_foil = FALSE',
-                (group_id, card_id)
-            )
-            existing = cursor.fetchone()
-            if existing:
-                cursor.execute(
-                    'UPDATE user_collection SET quantity = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-                    (quantity, existing[0])
-                )
-            else:
-                cursor.execute(
-                    'INSERT INTO user_collection (group_id, card_id, quantity, is_foil) VALUES (?, ?, ?, FALSE)',
-                    (group_id, card_id, quantity)
-                )
+            # Ownership always goes to the pool; the "Deck:" group is membership.
+            add_to_collection(card_id, quantity, is_foil=False, group_id=group_id)
             added += 1
-
-        cursor.execute(
-            'UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-            (group_id,)
-        )
 
         conn.commit()
         conn.close()
@@ -3678,13 +3720,7 @@ def bulk_add_route():
         is_foil = bool(item.get('is_foil', False))
         if not card_id or qty <= 0:
             continue
-        conn = sqlite3.connect(DATABASE)
-        row = conn.execute(
-            'SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = ? AND group_id = ?',
-            (card_id, is_foil, group_id)).fetchone()
-        conn.close()
-        current = row[0] if row else 0
-        update_collection_quantity(card_id, current + qty, is_foil, group_id)
+        add_to_collection(card_id, qty, is_foil, group_id=group_id)
         added += 1
     return jsonify({'success': True, 'added': added,
                     'message': f'Added {added} card{"s" if added != 1 else ""}'})

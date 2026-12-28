@@ -184,8 +184,10 @@ The application uses SQLite with the following tables:
 - **sets**: Stores set information (id, code, name, type, release date, card count, etc.)
 - **cards**: Stores comprehensive card information (name, mana cost, type, rarity, oracle text, image URLs, prices, legalities, etc.)
 
-### Collection Management
-- **user_collection**: Tracks personal card collection (card_id, quantity, foil status, timestamps)
+### Single-pool collection schema
+- **user_collection**: The single pool of owned cards — one row per card and finish (`card_id`, `quantity`, `is_foil`, timestamps). My Collection is the only place ownership quantities live.
+- **collection_groups**: Binders (custom selections). My Collection is the default binder; set groups are no longer stored.
+- **binder_cards**: Binder membership (`group_id`, `card_id`). A binder references pool cards and never owns copy quantities, so a card in several binders is counted once.
 - **card_legalities_history**: Historical tracking of card legalities across formats
 - **card_prices_history**: Historical tracking of card prices over time
 
@@ -312,6 +314,14 @@ The Elasticsearch index includes:
 - **Index Not Found**: Run `create_elk_index.py` before loading data
 
 ## Maintenance Scripts
+
+**Back up the database before the first single-pool migration.** An existing `magic_collector.db` from before the single-pool change is rewritten in place the first time `init_db()` runs (on `uv run app.py`). Copy it first:
+
+```bash
+cp magic_collector.db magic_collector.db.bak
+```
+
+The migration folds every binder and set-group quantity row into My Collection, summing duplicates per card and finish, and is safe to run again. If no existing database is present, this backup step can be skipped.
 
 Backfill stored "A-" card names (Arena rebalanced cards such as `A-Sorin, Imperious Bloodlord`) from Scryfall by id through the normalized ingest path; when Scryfall no longer serves a card (404), the stored row is normalized in place with its data and images kept. Also normalizes legacy deck card names. Re-run `load_bulk_cards_to_elk.py` afterwards if you use the Elasticsearch index. Safe to run more than once:
 
