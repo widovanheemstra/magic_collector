@@ -1361,9 +1361,29 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 240px;
+  gap: 4px;
+  width: 440px;
   max-width: 100%;
 }
+.mc-set-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.mc-set-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid var(--ln);
+  background: var(--tint);
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.mc-set-tag-more { color: var(--mu); background: transparent; }
 .mc-set-filter-input { min-height: 0 !important; padding: 5px 8px !important; font-size: 13px !important; }
 .mc-set-options {
   display: none;

@@ -596,14 +596,28 @@ def test_structured_fields_replace_the_general_search_box(client, sample_data):
     assert 'Search</button>' in actions
 
 
-def test_set_filter_collapsed_summary_shows_two_names_then_plus_count(client, sample_data):
+def test_selected_sets_show_as_short_tags_with_overflow_marker(client, seed, sample_data):
     single = client.get('/search', query_string={'set': 'tst'}).get_data(as_text=True)
-    assert 'placeholder="Test Set"' in single
+    assert 'mc-set-tags' in single
+    assert '<span class="mc-set-tag" title="Test Set">Test Set</span>' in single
 
-    two = client.get('/search', query_string=[('set', 'tst'), ('set', 'xyz')]).get_data(as_text=True)
-    assert 'placeholder="Test Set, Other Set"' in two
+    # Long set names are shortened to ~12 characters with "..".
+    seed.set('lng', 'A Very Long Set Name Here')
+    long_name = client.get('/search', query_string={'set': 'lng'}).get_data(as_text=True)
+    assert '>A Very Long ..</span>' in long_name
+    assert 'title="A Very Long Set Name Here"' in long_name
 
-    for code, name in (('aaa', 'Alpha Set'), ('bbb', 'Beta Set'), ('ccc', 'Gamma Set')):
-        sample_data  # sample_data holds sets tst/xyz; add three more sets in the test below
-    html = client.get('/search', query_string=[('set', 'tst'), ('set', 'xyz'), ('set', 'zzz')]).get_data(as_text=True)
-    assert 'placeholder="Test Set, Other Set +1"' in html
+    # Four tags are shown; more selected sets add a trailing ".." tag.
+    for code, name in (('s3', 'Set Three'), ('s4', 'Set Four'), ('s5', 'Set Five')):
+        seed.set(code, name)
+    four = client.get('/search', query_string=[
+        ('set', 'tst'), ('set', 'xyz'), ('set', 's3'), ('set', 's4'),
+    ]).get_data(as_text=True)
+    assert four.count('class="mc-set-tag"') == 4
+    assert 'mc-set-tag-more' not in four
+
+    five = client.get('/search', query_string=[
+        ('set', 'tst'), ('set', 'xyz'), ('set', 's3'), ('set', 's4'), ('set', 's5'),
+    ]).get_data(as_text=True)
+    assert five.count('class="mc-set-tag"') == 4
+    assert '<span class="mc-set-tag mc-set-tag-more" title="More sets selected">..</span>' in five

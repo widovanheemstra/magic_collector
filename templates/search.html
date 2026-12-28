@@ -26,9 +26,18 @@
             </label>
 
             <div class="mc-set-picker">
+                {% if selected_set_tags %}
+                <div class="mc-set-tags" aria-label="Selected sets">
+                    {% for tag in selected_set_tags %}
+                    <span class="mc-set-tag" title="{{ tag.name }}">{{ tag.label }}</span>
+                    {% endfor %}
+                    {% if selected_tags_overflow %}
+                    <span class="mc-set-tag mc-set-tag-more" title="More sets selected">..</span>
+                    {% endif %}
+                </div>
+                {% endif %}
                 <input type="text" id="setFilterInput" class="mc-input mc-set-filter-input"
-                       data-set-filter placeholder="{{ selected_sets_summary or 'Filter sets…' }}"
-                       title="{{ selected_sets_summary or 'Filter sets…' }}"
+                       data-set-filter placeholder="Filter sets…"
                        aria-label="Filter sets" autocomplete="off">
                 <div class="mc-set-options">
                     {% for s in all_sets %}

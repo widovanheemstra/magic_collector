@@ -61,3 +61,10 @@ def test_search_fields_use_the_general_search_box_styling(app_css):
     assert 'border: 1px solid var(--ln)' in fields
     actions = _css_rule(app_css, '.mc-search-actions')
     assert 'justify-content: flex-end' in actions
+
+
+def test_set_picker_is_wider_and_renders_tags(app_css):
+    picker = _css_rule(app_css, '.mc-set-picker')
+    assert 'width: 440px' in picker
+    tags = _css_rule(app_css, '.mc-set-tags')
+    assert 'display: flex' in tags and 'flex-wrap: wrap' in tags

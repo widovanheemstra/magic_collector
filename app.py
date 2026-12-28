@@ -2419,15 +2419,19 @@ def search_cards():
         all_sets = [s for s in all_sets if s['owned']]
     conn.close()
 
-    # Collapsed set-picker summary: show at least two selected set names and
-    # a "+N" marker when more are selected.
-    selected_set_names = [set_names.get(code, code) for code in sets]
-    if len(selected_set_names) <= 2:
-        selected_sets_summary = ', '.join(selected_set_names)
-    else:
-        selected_sets_summary = (
-            f"{', '.join(selected_set_names[:2])} +{len(selected_set_names) - 2}"
-        )
+    # Selected sets render as tags above the filter input: names are shortened
+    # to roughly 12 characters with "..", and when more tags are selected than
+    # fit a trailing ".." tag signals the overflow.
+    def _set_tag_label(name):
+        return name if len(name) <= 12 else name[:12] + '..'
+
+    selected_set_tags = [
+        {'code': code, 'name': set_names.get(code, code),
+         'label': _set_tag_label(set_names.get(code, code))}
+        for code in sets
+    ]
+    selected_tags_shown = selected_set_tags[:4]
+    selected_tags_overflow = len(selected_set_tags) > len(selected_tags_shown)
 
     # Selection scope: a stable key per query/filter combination (page excluded)
     # so a selection survives pagination but a new search starts fresh.
@@ -2442,7 +2446,8 @@ def search_cards():
                            engine=engine, all_sets=all_sets,
                            filters=filters_qs,
                            selected_sets=sets,
-                           selected_sets_summary=selected_sets_summary,
+                           selected_set_tags=selected_tags_shown,
+                           selected_tags_overflow=selected_tags_overflow,
                            selected_rarities=rarities,
                            selected_colors=colors, color_mode=color_mode,
                            card_name=card_name, card_text=card_text,
