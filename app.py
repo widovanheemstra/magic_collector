@@ -1863,7 +1863,7 @@ def search_cards():
     reachable and by SQLite otherwise. The `owned` filter forces SQLite because it
     only applies to cards already in the local collection."""
     query = request.args.get('q', '').strip()
-    set_code = (request.args.get('set') or '').strip().upper()
+    set_code = (request.args.get('set') or '').strip().lower()
     rarity = (request.args.get('rarity') or '').strip().lower()
     cmc_raw = (request.args.get('cmc') or '').strip()
     price_min_raw = (request.args.get('price_min') or '').strip()
@@ -2007,10 +2007,12 @@ def search_cards():
         if owned:
             conds.append('EXISTS (SELECT 1 FROM user_collection x WHERE x.card_id = c.id)')
         if price_min is not None:
-            conds.append(f"json_extract(c.prices, '$.{price_key}') >= ?")
+            # Prices are stored as JSON strings; CAST so the numeric bound
+            # compares numerically (text sorts above every number in SQLite).
+            conds.append(f"CAST(json_extract(c.prices, '$.{price_key}') AS REAL) >= ?")
             params.append(price_min)
         if price_max is not None:
-            conds.append(f"json_extract(c.prices, '$.{price_key}') <= ?")
+            conds.append(f"CAST(json_extract(c.prices, '$.{price_key}') AS REAL) <= ?")
             params.append(price_max)
 
         where = ('WHERE ' + ' AND '.join(conds)) if conds else ''
