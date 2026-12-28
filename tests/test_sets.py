@@ -23,12 +23,17 @@ def test_unknown_set_redirects_to_sets_list(client):
 
 
 def test_owned_toggle_links_are_query_only_so_the_router_keeps_the_set_path(client, sample_data):
-    resp = client.get('/cards/tst')
-    html = resp.get_data(as_text=True)
+    html = client.get('/cards/tst').get_data(as_text=True)
     # Query-only hrefs: static/js/spa-href.js resolves them against the
-    # current page path (/cards/tst), not the origin.
-    assert 'href="?sort=collector&owned=1"' in html  # Owned toggle
-    assert 'href="?sort=collector"' in html          # All toggle drops owned
+    # current page path (/cards/tst), not the origin. Link text identifies
+    # each toggle (the Collector sort link also has href="?sort=collector").
+    assert 'href="?sort=collector">All</a>' in html
+    assert 'href="?sort=collector&owned=1">Owned</a>' in html
+
+    # With owned applied, All drops the flag and Owned keeps it.
+    owned_html = client.get('/cards/tst', query_string={'owned': '1'}).get_data(as_text=True)
+    assert 'href="?sort=collector">All</a>' in owned_html
+    assert 'href="?sort=collector&owned=1">Owned</a>' in owned_html
 
 
 def test_owned_filter_shows_only_owned_cards(client, seed, sample_data):
