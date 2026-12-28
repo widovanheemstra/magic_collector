@@ -4,11 +4,26 @@
 
 **Blocked by:** 01 (Test harness)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Name normalization strips the "A-" prefix from the stored name at every ingest path (single-card store, set bulk store, and both bulk loader scripts), including each face of double-faced cards
-- [ ] A one-time backfill re-fetches the affected existing rows by Scryfall id and stores corrected names and data
-- [ ] A card whose own prices are null falls back to its normalized twin's price in collection value, deck value, and display
-- [ ] The add-card process verifies/normalizes names as cards are stored, with a test per ingest path
-- [ ] Name-based lookups (quick-find, deck value, deck validation, autocomplete) find a formerly "A-" card by its normalized name
-- [ ] The backfill is safe to run twice (idempotent)
+- [x] Name normalization strips the "A-" prefix from the stored name at every ingest path (single-card store, set bulk store, and both bulk loader scripts), including each face of double-faced cards
+- [x] A one-time backfill re-fetches the affected existing rows by Scryfall id and stores corrected names and data
+- [x] A card whose own prices are null falls back to its normalized twin's price in collection value, deck value, and display
+- [x] The add-card process verifies/normalizes names as cards are stored, with a test per ingest path
+- [x] Name-based lookups (quick-find, deck value, deck validation, autocomplete) find a formerly "A-" card by its normalized name
+- [x] The backfill is safe to run twice (idempotent)
+
+## Comments
+
+### 2026-12-28 — completed
+
+- Commits: `bef7ed6` (implementation + tests + docs), `dd1014e` (review fixes: lookup normalization before backfill, ES display fallback, in-place/DFC/dedupe backfill, seam + pricing docs, glossary).
+- `uv run pytest` → **40 passed**; real `magic_collector.db` untouched (read-only inspection showed 20 stored "A-" cards, all priced-null and owned, each with a priced paper twin).
+- Shared helper `card_names.py` (`normalize_card_name`, `normalize_card_faces`) imported by `app.py`, `load_bulk_cards.py` and `load_bulk_cards_to_elk.py`; applied in `store_single_card`, `store_cards`, `load_bulk_cards.store_cards` and `load_bulk_cards_to_elk.prepare_card_document`.
+- Entered names normalized in deck add (`/deck/<id>/cards`), pasted decklist (`parse_decklist_text`/`/update_deck`), `/add_deck`, bulk-add resolver, quick-find (`/api/card_by_name`), autocomplete (`/api/card_names`) and deck validation; legacy "A-" deck names are resolved by normalized name (values, rows, colors, add-to-collection) even before backfill runs.
+- Price fallback: `resolve_card_price` (pure) + `price_with_fallback` (queries the normalized paper twin only when own price is null); wired into homepage/collection/binder/set values, tiles, search results (SQLite and ES display), card detail price strip and other cards, deck add search and deck values.
+- Backfill: `uv run backfill_a_prefix_cards.py` (calls `app.backfill_a_prefix_cards()`): re-fetches affected cards by Scryfall id, normalizes names/faces, preserves `created_at`, merges duplicate legacy deck rows, reports failed ids for retry, no-op on second run.
+- Review fixes included tests for unbackfilled fallback, legacy deck names, and DFC backfill with `created_at` preservation.
+- To apply on the real database: back up `magic_collector.db`, run `uv run backfill_a_prefix_cards.py`, then re-run `uv run load_bulk_cards_to_elk.py` if the Elasticsearch index is in use.
+- Known limitation (carry forward to ticket 07): the SQLite/ES search *price-range filters* still match only a card's own stored prices, so a null-priced "A-" card is excluded when a price range is set even though its displayed price uses the twin.
+- Unblocks: none new (no ticket lists 03 as a blocker); 04, 07, 09 remain the open unblocked tickets.
