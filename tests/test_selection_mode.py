@@ -222,11 +222,44 @@ def test_selection_duplicate_ids_are_deduped_and_unknown_ids_rejected(client, sa
 
     for url in ('/api/selection/collection/preview',
                 '/api/selection/collection/add',
+                '/api/selection/collection/delete',
                 '/api/selection/binder',
                 '/api/selection/deck',
                 '/api/selection/export'):
         resp = client.post(url, json={'card_ids': ['missing-card']})
         assert resp.status_code == 400, url
+
+
+def test_selection_delete_removes_owned_cards_completely(client, db, seed, sample_data):
+    ember = sample_data.card_ids['ember']
+    tide = sample_data.card_ids['tide']
+    favorites = sample_data.binder_ids['favorites']
+    unowned = seed.card('Unowned Card', set_code='tst', collector_number='99')
+
+    resp = client.post('/api/selection/collection/delete', json={
+        'card_ids': [ember, tide, unowned],
+    })
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data['success'] is True
+    assert data['removed'] == 2
+
+    # Both finishes and all binder memberships are gone.
+    assert _pool_rows(ember) == {}
+    assert _pool_rows(tide) == {}
+    assert db.execute(
+        'SELECT COUNT(*) FROM binder_cards WHERE card_id IN (?, ?)', (ember, tide)
+    ).fetchone()[0] == 0
+    # The unowned card had nothing to remove.
+    assert _pool_rows(unowned) == {}
+
+
+def test_selection_delete_rejects_selection_without_owned_cards(client, seed, sample_data):
+    unowned = seed.card('Unowned Card', set_code='tst', collector_number='99')
+
+    resp = client.post('/api/selection/collection/delete', json={'card_ids': [unowned]})
+    assert resp.status_code == 400
+    assert resp.get_json()['success'] is False
 
 
 def test_selection_export_downloads_arena_text_named_for_the_set(client, sample_data):
@@ -255,6 +288,7 @@ def test_selection_options_list_binders_excluding_my_collection_and_decks(client
 def test_selection_routes_reject_empty_selection(client):
     for url in ('/api/selection/collection/preview',
                 '/api/selection/collection/add',
+                '/api/selection/collection/delete',
                 '/api/selection/binder',
                 '/api/selection/deck',
                 '/api/selection/export'):
@@ -277,6 +311,7 @@ def test_search_results_render_the_shared_selection_widget(client, sample_data):
     assert 'data-selection-action="collection"' in html
     assert 'data-selection-action="binder"' in html
     assert 'data-selection-action="deck"' in html
+    assert 'data-selection-action="collection-delete"' in html
     assert 'data-selection-action="export"' in html
     assert 'data-selection-all' in html
     assert 'id="searchResults"' in html

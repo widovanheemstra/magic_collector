@@ -252,7 +252,10 @@ function cardStepQty(groupId, finish, delta) {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ card_id: CARD_ID, quantity: newQty, is_foil: finish, group_id: groupId })
     }).then(r => r.json()).then(d => {
-        if (!d.success) { qtyEl.textContent = oldQty; updateOwnedTotal(); }
+        if (!d.success) { qtyEl.textContent = oldQty; updateOwnedTotal(); return; }
+        if ((d.non_foil_qty || 0) + (d.foil_qty || 0) === 0) {
+            window.location.reload();
+        }
     }).catch(() => { qtyEl.textContent = oldQty; updateOwnedTotal(); });
 }
 

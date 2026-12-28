@@ -255,7 +255,31 @@ def test_update_quantity_from_binder_edits_pool(client, db, sample_data):
         'SELECT 1 FROM binder_cards WHERE group_id = ? AND card_id = ?',
         (favorites, steel),
     ).fetchone() is None
-    # Reducing a member's quantity to zero removes the pool row, not membership.
+    # A card with both finishes still keeps its binder membership when one
+    # finish reaches zero; only clearing the last copies removes everything.
+    ember = sample_data.card_ids['ember']
+    favorites = sample_data.binder_ids['favorites']
+    client.post(
+        f'/collection_groups/{favorites}/cards/add', json={'card_id': ember}
+    )
+    client.post('/update_collection_quantity', json={
+        'card_id': ember, 'quantity': 0, 'is_foil': False, 'group_id': favorites,
+    })
+    assert _pool_rows(ember) == {True: 1}
+    assert db.execute(
+        'SELECT 1 FROM binder_cards WHERE group_id = ? AND card_id = ?',
+        (favorites, ember),
+    ).fetchone() is not None
+    client.post('/update_collection_quantity', json={
+        'card_id': ember, 'quantity': 0, 'is_foil': True, 'group_id': favorites,
+    })
+    assert _pool_rows(ember) == {}
+    assert db.execute(
+        'SELECT 1 FROM binder_cards WHERE group_id = ? AND card_id = ?',
+        (favorites, ember),
+    ).fetchone() is None
+    # Reducing a member's last copies to zero removes the card completely,
+    # including its binder memberships.
     client.post('/update_collection_quantity', json={
         'card_id': tide, 'quantity': 0, 'is_foil': False, 'group_id': favorites,
     })
@@ -263,7 +287,7 @@ def test_update_quantity_from_binder_edits_pool(client, db, sample_data):
     assert db.execute(
         'SELECT 1 FROM binder_cards WHERE group_id = ? AND card_id = ?',
         (favorites, tide),
-    ).fetchone() is not None
+    ).fetchone() is None
 
 
 def test_add_to_collection_from_card_detail_with_binder_increments_pool(client, db, sample_data):

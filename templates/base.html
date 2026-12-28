@@ -403,6 +403,12 @@
             document.addEventListener('mouseover', function(e) {
                 var t = hoverCard(e);
                 if (!t || !t.getAttribute('data-preview-src')) return;
+                // Selection mode turns tile clicks into selection toggles, so
+                // the preview popup would only get in the way.
+                if (t.closest('.mc-selection-on')) {
+                    pop.style.display = 'none';
+                    return;
+                }
                 // Mouseover also fires when moving between children of the
                 // same card; only (re)fill when actually arriving at a card.
                 if (e.relatedTarget && hoverCard({ target: e.relatedTarget }) === t) return;

@@ -39,6 +39,7 @@
             <button type="button" class="mc-btn mc-btn-primary" data-selection-action="collection">Add to collection</button>
             <button type="button" class="mc-btn mc-btn-secondary" data-selection-action="binder">Add to binder</button>
             <button type="button" class="mc-btn mc-btn-secondary" data-selection-action="deck">Add to deck</button>
+            <button type="button" class="mc-btn mc-btn-danger" data-selection-action="collection-delete">Delete from collection</button>
             <button type="button" class="mc-btn mc-btn-secondary" data-selection-action="export">Export</button>
         </div>
     </div>
@@ -180,6 +181,10 @@
 
     function syncUi() {
         container.classList.toggle('mc-selection-on', mode);
+        if (mode) {
+            const pop = document.querySelector('.mc-hover-pop');
+            if (pop) pop.style.display = 'none';
+        }
         if (bar) bar.hidden = !mode;
         if (toggleLabel) toggleLabel.textContent = mode ? 'Done selecting' : 'Select cards';
         if (toggleBtn) toggleBtn.classList.toggle('mc-btn-primary', mode);
@@ -288,6 +293,16 @@
             window.location.reload();
         }).catch(function() { btn.disabled = false; alert('Failed to add cards'); });
     });
+
+    /* ── Delete from collection ────────────────────────────────────── */
+    function deleteFromCollection() {
+        if (!window.confirm('Delete all selected owned cards from your collection, including every copy and binder membership?')) return;
+        postJson('/api/selection/collection/delete', { card_ids: selectedIds() }).then(function(d) {
+            if (!d.success) { alert(d.message || 'Failed'); return; }
+            clearSelection();
+            window.location.reload();
+        }).catch(function() { alert('Failed to delete cards from collection'); });
+    }
 
     /* ── Picker options for binder / deck ──────────────────────────── */
     function fillPicker(select, options, emptyLabel) {
@@ -402,6 +417,7 @@
             if (!selected.size) return;
             const action = btn.dataset.selectionAction;
             if (action === 'collection') openCollectionConfirm();
+            else if (action === 'collection-delete') deleteFromCollection();
             else if (action === 'binder') openBinderPicker();
             else if (action === 'deck') openDeckPicker();
             else if (action === 'export') exportSelection();

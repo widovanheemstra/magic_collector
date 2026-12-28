@@ -1049,11 +1049,24 @@ def ensure_in_collection(card_id, is_foil=False, min_quantity=1):
     return inserted
 
 
+def delete_card_completely(cursor, card_id):
+    """Remove a card's entire ownership and every binder membership."""
+    group_ids = [row[0] for row in cursor.execute(
+        'SELECT DISTINCT group_id FROM binder_cards WHERE card_id = ?', (card_id,)
+    ).fetchall()]
+    cursor.execute('DELETE FROM user_collection WHERE card_id = ?', (card_id,))
+    cursor.execute('DELETE FROM binder_cards WHERE card_id = ?', (card_id,))
+    for group_id in group_ids:
+        _touch_group(cursor, group_id)
+    _touch_group(cursor, None)
+
+
 def update_collection_quantity(card_id, quantity, is_foil=False, group_id=None):
     """Set the exact pool quantity of a card; quantity<=0 removes the row.
 
     Quantity edits change ownership only and never add or remove binder
-    membership (a binder's "remove" action handles membership separately).
+    membership, except when the card has no copies left in either finish:
+    then it is completely removed from the collection, including binders.
     """
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
@@ -1062,7 +1075,13 @@ def update_collection_quantity(card_id, quantity, is_foil=False, group_id=None):
             'DELETE FROM user_collection WHERE card_id = ? AND is_foil = ?',
             (card_id, is_foil),
         )
-        _touch_group(cursor, group_id)
+        remaining = cursor.execute(
+            'SELECT 1 FROM user_collection WHERE card_id = ? LIMIT 1', (card_id,)
+        ).fetchone()
+        if remaining is None:
+            delete_card_completely(cursor, card_id)
+        else:
+            _touch_group(cursor, group_id)
         conn.commit()
         conn.close()
         return 0
@@ -2820,6 +2839,36 @@ def selection_collection_add():
     return jsonify({
         'success': True, 'added': len(cards),
         'message': f'Added {len(cards)} card(s) to My Collection',
+    })
+
+
+@app.route('/api/selection/collection/delete', methods=['POST'])
+def selection_collection_delete():
+    """Completely remove selected owned cards from My Collection and binders."""
+    data = request.get_json(silent=True) or {}
+    card_ids = _selection_card_ids(data)
+    if not card_ids:
+        return jsonify({'success': False, 'message': 'No cards selected'}), 400
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    cards = _selection_cards(cursor, card_ids)
+    if not cards:
+        conn.close()
+        return jsonify({'success': False, 'message': 'No valid cards selected'}), 400
+    owned = _selection_owned(cursor, [card_id for card_id, _name in cards])
+    if not owned:
+        conn.close()
+        return jsonify({
+            'success': False,
+            'message': 'Selected cards are not in My Collection',
+        }), 400
+    for card_id in owned:
+        delete_card_completely(cursor, card_id)
+    conn.commit()
+    conn.close()
+    return jsonify({
+        'success': True, 'removed': len(owned),
+        'message': f'Removed {len(owned)} card(s) from My Collection',
     })
 
 
