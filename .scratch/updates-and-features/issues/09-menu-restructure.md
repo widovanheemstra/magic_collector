@@ -4,10 +4,10 @@
 
 **Blocked by:** 01 (Test harness)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Desktop sidebar sections appear in the spec order; quick-find stays directly below the title; Add cards button and footer are unchanged
-- [ ] Mobile tab bar follows the same section order
-- [ ] Deck Builder menu item opens the create-new-deck flow
-- [ ] Active-section highlighting (including after SPA navigation) matches the new order and prefixes
-- [ ] A rendered-navigation test asserts the section order, so a future reorder fails loudly
+- [x] Desktop sidebar sections appear in the spec order; quick-find stays directly below the title; Add cards button and footer are unchanged
+- [x] Mobile tab bar follows the same section order
+- [x] Deck Builder menu item opens the create-new-deck flow
+- [x] Active-section highlighting (including after SPA navigation) matches the new order and prefixes
+- [x] A rendered-navigation test asserts the section order, so a future reorder fails loudly

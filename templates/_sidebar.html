@@ -17,6 +17,11 @@
            href="{{ url_for('index') }}">
             <i data-lucide="house" width="16" height="16"></i><span>Home</span>
         </a>
+        <a class="mc-nav-item {% if nav_active == 'sets' %}is-active{% endif %}"
+           data-spa-exact="/sets" data-spa-prefix="/cards/"
+           href="{{ url_for('view_sets') }}">
+            <i data-lucide="copy" width="16" height="16"></i><span>Sets</span>
+        </a>
         <div class="mc-nav-group">
             <a class="mc-nav-item {% if nav_active == 'collection' and not active_binder_id %}is-active{% endif %}"
                data-spa-exact="/collection"
@@ -48,10 +53,10 @@
             <i data-lucide="layers" width="16" height="16"></i><span>Decks</span>
             <span class="mc-nav-count">{{ sidebar_deck_count }}</span>
         </a>
-        <a class="mc-nav-item {% if nav_active == 'sets' %}is-active{% endif %}"
-           data-spa-exact="/sets" data-spa-prefix="/cards/"
-           href="{{ url_for('view_sets') }}">
-            <i data-lucide="copy" width="16" height="16"></i><span>Sets</span>
+        <a class="mc-nav-item {% if nav_active == 'deck_builder' %}is-active{% endif %}"
+           data-spa-exact="/deck/new"
+           href="{{ url_for('deck_new') }}">
+            <i data-lucide="hammer" width="16" height="16"></i><span>Deck Builder</span>
         </a>
         <a class="mc-nav-item {% if nav_active == 'search' %}is-active{% endif %}" data-spa-exact="/search"
            href="{{ url_for('search_cards') }}">

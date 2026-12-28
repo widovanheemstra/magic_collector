@@ -498,7 +498,7 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 
   .mc-tabbar {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(7, 1fr);
     position: fixed;
     left: 0;
     right: 0;
@@ -517,7 +517,9 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
     height: 44px;
     color: var(--mu);
     text-decoration: none;
-    font-size: 10.5px;
+    font-size: 9px;
+    line-height: 1.1;
+    text-align: center;
     min-height: 44px;
     border: 0;
     background: none;

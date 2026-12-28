@@ -82,7 +82,7 @@ NAV_ACTIVE_BY_ENDPOINT = {
     'decks': 'decks',
     'deck_view': 'decks',
     'deck_edit': 'decks',
-    'deck_new': 'decks',
+    'deck_new': 'deck_builder',
     'view_sets': 'sets',
     'view_cards_by_set': 'sets',
     'search_cards': 'search',
