@@ -790,6 +790,46 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 }
 .mc-step-remove:hover { background: rgba(255, 255, 255, .15); }
 
+/* ── Selection mode (set overview / search results) ─────────────────── */
+.mc-selection-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.mc-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  flex-grow: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--ln);
+  background: var(--bg-2, rgba(0, 0, 0, .03));
+}
+.mc-selection-bar[hidden] { display: none; }
+.mc-selection-count { font-weight: 600; }
+.mc-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.mc-select-check {
+  display: none;
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  accent-color: #0d6efd;
+  cursor: pointer;
+}
+.mc-selection-on [data-card-id] .mc-select-check { display: block; }
+.mc-selection-scroll { max-height: 320px; overflow-y: auto; }
+
 .mc-stepper-inline {
   display: inline-flex;
   gap: 4px;

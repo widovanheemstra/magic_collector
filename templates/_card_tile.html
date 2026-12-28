@@ -8,6 +8,7 @@
 {% set pv_set = ((card.set_name or card.set_code) ~ ' · ' ~ card.set_code) if card.set_code else '' %}
 
 <div class="mc-card-tile" data-card-id="{{ card.id }}"
+     data-card-name="{{ card.name }}"
      data-price-nf="{{ '%.2f'|format(card.price or 0) }}"
      data-price-f="{{ '%.2f'|format(card.price_foil or 0) }}"
      data-filter-name="{{ card.name|lower }}">

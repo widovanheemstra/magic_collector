@@ -52,6 +52,11 @@
     </div>
 </div>
 
+{% set selection_scope = 'set-' ~ set_info.code %}
+{% set selection_set_code = set_info.code %}
+{% set selection_container = '#cardsGrid' %}
+{% include "_selection_mode.html" %}
+
 <div class="mc-grid mc-grid-cards" id="cardsGrid" style="--cols:7;">
     {% for card in cards %}
     {% set link_url = url_for('view_card_detail', card_id=card.id, from='set', set_code=set_info.code) %}

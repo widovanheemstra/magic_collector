@@ -2462,6 +2462,208 @@ def create_collection_group():
     conn.close()
     return redirect(url_for('view_collection_group', group_id=group_id))
 
+def _selection_card_ids(data):
+    """Validated list of card ids from a selection action payload."""
+    raw = data.get('card_ids') or []
+    if not isinstance(raw, list):
+        return []
+    return [str(card_id) for card_id in raw if card_id]
+
+
+def _selection_cards(cursor, card_ids):
+    """Resolve card ids to (id, name) rows, keeping the input order."""
+    if not card_ids:
+        return []
+    placeholders = ','.join('?' for _ in card_ids)
+    rows = cursor.execute(
+        f'SELECT id, name FROM cards WHERE id IN ({placeholders})', card_ids
+    ).fetchall()
+    by_id = {row[0]: row[1] for row in rows}
+    return [(card_id, by_id[card_id]) for card_id in card_ids if card_id in by_id]
+
+
+@app.route('/api/selection/options')
+def selection_options():
+    """Existing binders and decks for the reusable selection-mode pickers."""
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    default_id = get_default_group_id()
+    binders = [
+        {'id': row[0], 'name': row[1]}
+        for row in cursor.execute('''
+            SELECT id, name FROM collection_groups
+            WHERE set_code IS NULL AND id != ?
+            ORDER BY name COLLATE NOCASE
+        ''', (default_id,))
+    ]
+    decks = [
+        {'id': row[0], 'name': row[1]}
+        for row in cursor.execute('SELECT id, name FROM decks ORDER BY name COLLATE NOCASE')
+    ]
+    conn.close()
+    return jsonify({'success': True, 'binders': binders, 'decks': decks})
+
+
+@app.route('/api/selection/collection/preview', methods=['POST'])
+def selection_collection_preview():
+    """Before/after My Collection quantities for the batch add confirmation."""
+    data = request.get_json(silent=True) or {}
+    card_ids = _selection_card_ids(data)
+    if not card_ids:
+        return jsonify({'success': False, 'message': 'No cards selected'}), 400
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    items = []
+    for card_id, name in _selection_cards(cursor, card_ids):
+        before = get_collection_quantity(card_id, False)
+        items.append({
+            'card_id': card_id, 'name': name,
+            'before': before, 'after': before + 1,
+        })
+    conn.close()
+    return jsonify({'success': True, 'count': len(items), 'items': items})
+
+
+@app.route('/api/selection/collection/add', methods=['POST'])
+def selection_collection_add():
+    """Add 1 non-foil copy of each selected card to My Collection (the pool)."""
+    data = request.get_json(silent=True) or {}
+    card_ids = _selection_card_ids(data)
+    if not card_ids:
+        return jsonify({'success': False, 'message': 'No cards selected'}), 400
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    cards = _selection_cards(cursor, card_ids)
+    for card_id, _name in cards:
+        _add_to_collection_cursor(cursor, card_id, 1, is_foil=False, group_id=None)
+    conn.commit()
+    conn.close()
+    return jsonify({
+        'success': True, 'added': len(cards),
+        'message': f'Added {len(cards)} card(s) to My Collection',
+    })
+
+
+@app.route('/api/selection/binder', methods=['POST'])
+def selection_add_to_binder():
+    """Add the selection to an existing binder or create a new binder with it."""
+    data = request.get_json(silent=True) or {}
+    card_ids = _selection_card_ids(data)
+    if not card_ids:
+        return jsonify({'success': False, 'message': 'No cards selected'}), 400
+    new_name = (data.get('new_name') or '').strip()
+    binder_id = data.get('binder_id')
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    if new_name:
+        cursor.execute('INSERT INTO collection_groups (name) VALUES (?)', (new_name,))
+        binder_id = cursor.lastrowid
+    else:
+        try:
+            binder_id = int(binder_id)
+        except (TypeError, ValueError):
+            conn.close()
+            return jsonify({'success': False, 'message': 'Choose a binder or enter a new name'}), 400
+        if not _is_custom_binder(cursor, binder_id):
+            conn.close()
+            return jsonify({'success': False, 'message': 'Binder not found'}), 400
+    cards = _selection_cards(cursor, card_ids)
+    for card_id, _name in cards:
+        add_binder_membership(cursor, binder_id, card_id)
+    _touch_group(cursor, binder_id)
+    conn.commit()
+    conn.close()
+    return jsonify({
+        'success': True, 'binder_id': binder_id, 'added': len(cards),
+        'message': f'Added {len(cards)} card(s) to binder',
+    })
+
+
+@app.route('/api/selection/deck', methods=['POST'])
+def selection_add_to_deck():
+    """Add the selection to an existing deck or create a new deck prefilled with it."""
+    data = request.get_json(silent=True) or {}
+    card_ids = _selection_card_ids(data)
+    if not card_ids:
+        return jsonify({'success': False, 'message': 'No cards selected'}), 400
+    new_name = (data.get('new_name') or '').strip()
+    deck_id = data.get('deck_id')
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    if new_name:
+        cursor.execute(
+            'INSERT INTO decks (name, description, format) VALUES (?, ?, ?)',
+            (new_name, None, None),
+        )
+        deck_id = cursor.lastrowid
+    else:
+        try:
+            deck_id = int(deck_id)
+        except (TypeError, ValueError):
+            conn.close()
+            return jsonify({'success': False, 'message': 'Choose a deck or enter a new name'}), 400
+        if not cursor.execute('SELECT 1 FROM decks WHERE id = ?', (deck_id,)).fetchone():
+            conn.close()
+            return jsonify({'success': False, 'message': 'Deck not found'}), 400
+    cards = _selection_cards(cursor, card_ids)
+    for _card_id, card_name in cards:
+        row = cursor.execute(
+            'SELECT quantity FROM deck_cards WHERE deck_id = ? AND card_name = ? '
+            'AND is_sideboard = FALSE', (deck_id, card_name)
+        ).fetchone()
+        if row:
+            cursor.execute(
+                'UPDATE deck_cards SET quantity = ? WHERE deck_id = ? AND card_name = ? '
+                'AND is_sideboard = FALSE', (row[0] + 1, deck_id, card_name)
+            )
+        else:
+            cursor.execute(
+                'INSERT INTO deck_cards (deck_id, card_name, quantity, is_sideboard) '
+                'VALUES (?, ?, 1, FALSE)', (deck_id, card_name)
+            )
+    if not cursor.execute('SELECT image_url FROM decks WHERE id = ?', (deck_id,)).fetchone()[0]:
+        for _card_id, card_name in cards:
+            pick = cursor.execute(
+                'SELECT image_uris FROM cards WHERE name = ? '
+                'ORDER BY (image_uris IS NULL OR image_uris = ""), created_at DESC LIMIT 1',
+                (card_name,),
+            ).fetchone()
+            img = None
+            if pick:
+                parsed = parse_optional(pick[0]) or {}
+                img = parsed.get('art_crop') or parsed.get('normal')
+            if img:
+                cursor.execute('UPDATE decks SET image_url = ? WHERE id = ?', (img, deck_id))
+                break
+    cursor.execute('UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', (deck_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({
+        'success': True, 'deck_id': deck_id, 'added': len(cards),
+        'message': f'Added {len(cards)} card(s) to deck',
+    })
+
+
+@app.route('/api/selection/export', methods=['POST'])
+def selection_export():
+    """Download the selection as an Arena-format text file (1 copy per card)."""
+    data = request.get_json(silent=True) or request.form
+    card_ids = _selection_card_ids(data)
+    if not card_ids:
+        return jsonify({'success': False, 'message': 'No cards selected'}), 400
+    set_code = re.sub(r'[^a-zA-Z0-9_-]+', '', str(data.get('set_code') or '')).lower()
+    filename = f'{set_code}-selection.txt' if set_code else 'selection.txt'
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    cards = _selection_cards(cursor, card_ids)
+    conn.close()
+    lines = ''.join(f'1 {name}\n' for _card_id, name in cards)
+    return Response(
+        lines, mimetype='text/plain',
+        headers={'Content-Disposition': f'attachment; filename="{filename}"'},
+    )
+
+
 @app.route('/collection_groups/<int:group_id>/cards/add', methods=['POST'])
 def add_card_to_collection_group(group_id):
     """Hand-pick an owned pool card into a binder (membership only)."""

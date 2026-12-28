@@ -1,0 +1,392 @@
+{#
+  Reusable selection-mode partial (checkbox overlay + action bar + modals).
+
+  Interface — a page opts in by including this partial once and setting:
+
+    selection_scope      unique string for sessionStorage persistence (e.g. "set-tst")
+    selection_set_code   optional set code; export downloads "<code>-selection.txt"
+    selection_container  optional CSS selector for the grid (default "#cardsGrid")
+
+  Items to select must match `[data-card-id]` inside the container and expose a
+  card name via `data-card-name` or a `.mc-card-name` child. The partial injects
+  the checkbox overlay and restores/tracks selection per scope. It uses the
+  shared JSON endpoints: /api/selection/options, /api/selection/collection/{preview,add},
+  /api/selection/binder, /api/selection/deck, /api/selection/export.
+#}
+{% set sel_scope = selection_scope|default('page') %}
+{% set sel_set_code = selection_set_code|default('') %}
+{% set sel_container = selection_container|default('#cardsGrid') %}
+
+<div class="mc-selection-head">
+    <button type="button" class="mc-btn mc-btn-secondary" data-selection-toggle>
+        <i data-lucide="check-square" width="15" height="15"></i>
+        <span data-selection-toggle-label>Select cards</span>
+    </button>
+    <div class="mc-selection-bar" data-selection-bar hidden>
+        <label class="mc-check mb-0">
+            <input type="checkbox" class="form-check-input" data-selection-all>
+            <span>Select all</span>
+        </label>
+        <span class="mc-selection-count" data-selection-count>0 selected</span>
+        <div class="mc-selection-actions">
+            <button type="button" class="mc-btn mc-btn-primary" data-selection-action="collection">Add to collection</button>
+            <button type="button" class="mc-btn mc-btn-secondary" data-selection-action="binder">Add to binder</button>
+            <button type="button" class="mc-btn mc-btn-secondary" data-selection-action="deck">Add to deck</button>
+            <button type="button" class="mc-btn mc-btn-secondary" data-selection-action="export">Export</button>
+        </div>
+    </div>
+</div>
+
+{# Confirmation: add to collection with before/after quantities #}
+<div class="modal fade" id="selectionCollectionModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-0">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title">Add to My Collection</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mc-muted mb-2" id="selectionCollectionSummary"></p>
+        <div class="mc-selection-scroll">
+          <table class="mc-table">
+            <thead><tr><th>Card</th><th class="text-end">Before</th><th class="text-end">After</th></tr></thead>
+            <tbody id="selectionCollectionRows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="mc-btn mc-btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="mc-btn mc-btn-primary" id="selectionCollectionConfirm">Add cards</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# Add to binder: existing picker or inline create #}
+<div class="modal fade" id="selectionBinderModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-0">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title">Add to binder</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <label class="mc-label d-block mb-1" for="selectionBinderSelect">Binder</label>
+        <select id="selectionBinderSelect" class="mc-select w-100 mb-3"></select>
+        <label class="mc-label d-block mb-1" for="selectionNewBinderName">New binder name</label>
+        <input type="text" id="selectionNewBinderName" class="mc-input w-100" placeholder="Only when creating a new binder">
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="mc-btn mc-btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="mc-btn mc-btn-primary" id="selectionBinderConfirm">Add to binder</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# Add to deck: existing picker or inline create #}
+<div class="modal fade" id="selectionDeckModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-0">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title">Add to deck</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <label class="mc-label d-block mb-1" for="selectionDeckSelect">Deck</label>
+        <select id="selectionDeckSelect" class="mc-select w-100 mb-3"></select>
+        <label class="mc-label d-block mb-1" for="selectionNewDeckName">New deck name</label>
+        <input type="text" id="selectionNewDeckName" class="mc-input w-100" placeholder="Only when creating a new deck">
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="mc-btn mc-btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="mc-btn mc-btn-primary" id="selectionDeckConfirm">Add to deck</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+    const CONFIG = {
+        scope: {{ sel_scope|tojson }},
+        setCode: {{ sel_set_code|tojson }},
+        container: {{ sel_container|tojson }}
+    };
+    const STORAGE_KEY = 'mc-selection:' + CONFIG.scope;
+    const content = document.getElementById('spaContent') || document;
+    const container = content.querySelector(CONFIG.container);
+    if (!container) return;
+
+    const items = Array.from(container.querySelectorAll('[data-card-id]'));
+    const selected = new Set();
+    let mode = false;
+
+    const toggleBtn = content.querySelector('[data-selection-toggle]');
+    const toggleLabel = content.querySelector('[data-selection-toggle-label]');
+    const bar = content.querySelector('[data-selection-bar]');
+    const selectAll = content.querySelector('[data-selection-all]');
+    const countEl = content.querySelector('[data-selection-count]');
+
+    function cardNameOf(item) {
+        if (item.dataset.cardName) return item.dataset.cardName;
+        const el = item.querySelector('.mc-card-name');
+        return el ? el.textContent.trim() : item.dataset.cardId;
+    }
+
+    function ensureCheckbox(item) {
+        let cb = item.querySelector('input[data-selection-check]');
+        if (cb) return cb;
+        cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'mc-select-check';
+        cb.setAttribute('data-selection-check', '');
+        cb.setAttribute('aria-label', 'Select ' + cardNameOf(item));
+        cb.addEventListener('click', function(e) { e.stopPropagation(); });
+        cb.addEventListener('change', function() {
+            if (cb.checked) selected.add(item.dataset.cardId);
+            else selected.delete(item.dataset.cardId);
+            syncUi();
+        });
+        (item.querySelector('.mc-card-frame') || item).prepend(cb);
+        return cb;
+    }
+
+    items.forEach(ensureCheckbox);
+
+    function save() {
+        if (!mode) { sessionStorage.removeItem(STORAGE_KEY); return; }
+        try {
+            sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ mode: true, ids: Array.from(selected) }));
+        } catch (e) { /* storage unavailable */ }
+    }
+
+    function syncUi() {
+        container.classList.toggle('mc-selection-on', mode);
+        if (bar) bar.hidden = !mode;
+        if (toggleLabel) toggleLabel.textContent = mode ? 'Done selecting' : 'Select cards';
+        if (toggleBtn) toggleBtn.classList.toggle('mc-btn-primary', mode);
+        items.forEach(function(item) {
+            const cb = item.querySelector('input[data-selection-check]');
+            if (cb) cb.checked = selected.has(item.dataset.cardId);
+        });
+        if (selectAll) {
+            const ids = items.map(function(item) { return item.dataset.cardId; });
+            const picked = ids.filter(function(id) { return selected.has(id); }).length;
+            selectAll.checked = ids.length > 0 && picked === ids.length;
+            selectAll.indeterminate = picked > 0 && picked < ids.length;
+        }
+        if (countEl) countEl.textContent = selected.size + ' selected';
+        content.querySelectorAll('[data-selection-action]').forEach(function(btn) {
+            btn.disabled = selected.size === 0;
+        });
+    }
+
+    function restore() {
+        let saved = null;
+        try { saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null'); } catch (e) { saved = null; }
+        if (saved && saved.mode) {
+            mode = true;
+            (saved.ids || []).forEach(function(id) { selected.add(id); });
+        }
+    }
+
+    function clearSelection() {
+        selected.clear();
+        mode = false;
+        save();
+        syncUi();
+    }
+
+    function selectedIds() { return Array.from(selected); }
+
+    toggleBtn.addEventListener('click', function() {
+        if (mode) {
+            clearSelection();
+            return;
+        }
+        mode = true;
+        save();
+        syncUi();
+    });
+
+    if (selectAll) {
+        selectAll.addEventListener('change', function() {
+            items.forEach(function(item) {
+                if (selectAll.checked) selected.add(item.dataset.cardId);
+                else selected.delete(item.dataset.cardId);
+            });
+            save();
+            syncUi();
+        });
+    }
+
+    function postJson(url, payload) {
+        return fetch(url, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        }).then(function(r) { return r.json(); });
+    }
+
+    function showModal(id) {
+        bootstrap.Modal.getOrCreateInstance(document.getElementById(id)).show();
+    }
+    function hideModal(id) {
+        const m = bootstrap.Modal.getInstance(document.getElementById(id));
+        if (m) m.hide();
+    }
+
+    /* ── Add to collection ─────────────────────────────────────────── */
+    function openCollectionConfirm() {
+        postJson('/api/selection/collection/preview', { card_ids: selectedIds() }).then(function(d) {
+            if (!d.success) { alert(d.message || 'Preview failed'); return; }
+            document.getElementById('selectionCollectionSummary').textContent =
+                d.count + ' card' + (d.count === 1 ? '' : 's') + ' will be added to My Collection as non-foil.';
+            const tbody = document.getElementById('selectionCollectionRows');
+            tbody.innerHTML = '';
+            d.items.forEach(function(item) {
+                const tr = document.createElement('tr');
+                [item.name, String(item.before), String(item.after)].forEach(function(value, idx) {
+                    const td = document.createElement('td');
+                    if (idx) td.className = 'text-end';
+                    td.textContent = value;
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+            showModal('selectionCollectionModal');
+        }).catch(function() { alert('Could not preview the selection'); });
+    }
+    document.getElementById('selectionCollectionConfirm').addEventListener('click', function() {
+        const btn = this;
+        btn.disabled = true;
+        postJson('/api/selection/collection/add', { card_ids: selectedIds() }).then(function(d) {
+            btn.disabled = false;
+            if (!d.success) { alert(d.message || 'Failed'); return; }
+            hideModal('selectionCollectionModal');
+            clearSelection();
+            window.location.reload();
+        }).catch(function() { btn.disabled = false; alert('Failed to add cards'); });
+    });
+
+    /* ── Picker options for binder / deck ──────────────────────────── */
+    function fillPicker(select, options, emptyLabel) {
+        select.innerHTML = '';
+        const create = document.createElement('option');
+        create.value = '';
+        create.textContent = emptyLabel;
+        select.appendChild(create);
+        options.forEach(function(opt) {
+            const o = document.createElement('option');
+            o.value = opt.id;
+            o.textContent = opt.name;
+            select.appendChild(o);
+        });
+    }
+    let optionsPromise = null;
+    function loadOptions() {
+        if (!optionsPromise) {
+            optionsPromise = fetch('/api/selection/options').then(function(r) { return r.json(); });
+        }
+        return optionsPromise;
+    }
+
+    /* ── Add to binder ─────────────────────────────────────────────── */
+    function openBinderPicker() {
+        loadOptions().then(function(d) {
+            fillPicker(document.getElementById('selectionBinderSelect'), d.binders || [], 'Create new binder…');
+            document.getElementById('selectionNewBinderName').value = '';
+            showModal('selectionBinderModal');
+        }).catch(function() { alert('Could not load binders'); });
+    }
+    document.getElementById('selectionBinderSelect').addEventListener('change', function() {
+        if (this.value) document.getElementById('selectionNewBinderName').value = '';
+    });
+    document.getElementById('selectionBinderConfirm').addEventListener('click', function() {
+        const btn = this;
+        const binderId = document.getElementById('selectionBinderSelect').value;
+        const newName = document.getElementById('selectionNewBinderName').value.trim();
+        const payload = { card_ids: selectedIds() };
+        if (newName) payload.new_name = newName;
+        else payload.binder_id = binderId;
+        btn.disabled = true;
+        postJson('/api/selection/binder', payload).then(function(d) {
+            btn.disabled = false;
+            if (!d.success) { alert(d.message || 'Failed'); return; }
+            hideModal('selectionBinderModal');
+            clearSelection();
+            window.location.reload();
+        }).catch(function() { btn.disabled = false; alert('Failed to add to binder'); });
+    });
+
+    /* ── Add to deck ───────────────────────────────────────────────── */
+    function openDeckPicker() {
+        loadOptions().then(function(d) {
+            fillPicker(document.getElementById('selectionDeckSelect'), d.decks || [], 'Create new deck…');
+            document.getElementById('selectionNewDeckName').value = '';
+            showModal('selectionDeckModal');
+        }).catch(function() { alert('Could not load decks'); });
+    }
+    document.getElementById('selectionDeckSelect').addEventListener('change', function() {
+        if (this.value) document.getElementById('selectionNewDeckName').value = '';
+    });
+    document.getElementById('selectionDeckConfirm').addEventListener('click', function() {
+        const btn = this;
+        const deckId = document.getElementById('selectionDeckSelect').value;
+        const newName = document.getElementById('selectionNewDeckName').value.trim();
+        const creating = !!newName || !deckId;
+        const payload = { card_ids: selectedIds() };
+        if (newName) payload.new_name = newName;
+        else payload.deck_id = deckId;
+        btn.disabled = true;
+        postJson('/api/selection/deck', payload).then(function(d) {
+            btn.disabled = false;
+            if (!d.success) { alert(d.message || 'Failed'); return; }
+            hideModal('selectionDeckModal');
+            clearSelection();
+            if (creating && d.deck_id) {
+                const url = '/deck/' + d.deck_id;
+                if (window.spaNavigate) window.spaNavigate(url); else window.location.href = url;
+            } else {
+                window.location.reload();
+            }
+        }).catch(function() { btn.disabled = false; alert('Failed to add to deck'); });
+    });
+
+    /* ── Export ────────────────────────────────────────────────────── */
+    function exportSelection() {
+        const payload = { card_ids: selectedIds(), set_code: CONFIG.setCode };
+        fetch('/api/selection/export', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        }).then(function(r) {
+            if (!r.ok) throw new Error(r.status);
+            return r.blob();
+        }).then(function(blob) {
+            const a = document.createElement('a');
+            const url = URL.createObjectURL(blob);
+            a.href = url;
+            a.download = (CONFIG.setCode ? CONFIG.setCode + '-' : '') + 'selection.txt';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+        }).catch(function() { alert('Export failed'); });
+    }
+
+    content.querySelectorAll('[data-selection-action]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (!selected.size) return;
+            const action = btn.dataset.selectionAction;
+            if (action === 'collection') openCollectionConfirm();
+            else if (action === 'binder') openBinderPicker();
+            else if (action === 'deck') openDeckPicker();
+            else if (action === 'export') exportSelection();
+        });
+    });
+
+    restore();
+    syncUi();
+})();
+</script>

@@ -4,13 +4,25 @@
 
 **Blocked by:** 04 (Single-pool migration & storage)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Selection mode toggles on/off on the set overview; checkboxes appear on cards with select-all
-- [ ] The selection survives page interactions within the overview and clears when the mode is turned off
-- [ ] Add to collection: confirmation shows how many cards will be added and before/after quantities; owned cards increment by 1; result lands in My Collection as non-foil
-- [ ] Add to binder: picker of existing binders + "create new binder" (inline name); the new binder's first members are the selection
-- [ ] Add to deck: picker of existing decks + "create new deck" prefilled with the selection
-- [ ] Export: downloads `<set>-selection.txt` (or similar) with one `quantity card name` line per selected card
-- [ ] The widget is a reusable partial with a documented interface (how a page opts in and supplies callbacks/endpoints)
-- [ ] Each action has a test asserting the resulting database state from an external-observable perspective
+- [x] Selection mode toggles on/off on the set overview; checkboxes appear on cards with select-all
+- [x] The selection survives page interactions within the overview and clears when the mode is turned off
+- [x] Add to collection: confirmation shows how many cards will be added and before/after quantities; owned cards increment by 1; result lands in My Collection as non-foil
+- [x] Add to binder: picker of existing binders + "create new binder" (inline name); the new binder's first members are the selection
+- [x] Add to deck: picker of existing decks + "create new deck" prefilled with the selection
+- [x] Export: downloads `<set>-selection.txt` (or similar) with one `quantity card name` line per selected card
+- [x] The widget is a reusable partial with a documented interface (how a page opts in and supplies callbacks/endpoints)
+- [x] Each action has a test asserting the resulting database state from an external-observable perspective
+
+
+## Comments
+
+### 2026-12-28 — completed
+
+- Reusable partial `templates/_selection_mode.html`: checkbox overlay, toggle button, select-all/action bar, confirmation and picker modals. Documented opt-in interface in the partial header: page sets `selection_scope`, `selection_set_code`, optional `selection_container` (default `#cardsGrid`), includes the partial, and items expose `data-card-id` + `data-card-name` (or `.mc-card-name`). Selection/mode persist per scope in `sessionStorage` and clear when toggled off.
+- Set overview (`cards.html` / `_card_tile.html`) includes the partial and adds `data-card-name` to tiles. Selection survives sort/owned/filter SPA reloads via `sessionStorage`; DOM-bound toggle/persistence needs the user's one-time browser check (per repo JS seam rules).
+- Shared endpoints: `GET /api/selection/options` (binders excluding My Collection + decks), `POST /api/selection/collection/preview` (count + before/after non-foil qty), `POST /api/selection/collection/add` (increments pool by 1 non-foil per card), `POST /api/selection/binder` (existing picker or inline `new_name`, membership only), `POST /api/selection/deck` (existing deck merge or new deck prefilled with selection), `POST /api/selection/export` (`<set>-selection.txt`, `1 <card name>` lines).
+- Tests: `tests/test_selection_mode.py` (11 tests) cover rendered selection controls/config, preview before/after, add-to-collection pool state, unowned add, binder existing/new membership + unchanged pool, deck existing/new DB state, export filename/body, options, empty-selection rejection.
+- `uv run pytest` → **77 passed**.
+- Unblocks: 08 still needs 07.
