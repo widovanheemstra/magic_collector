@@ -1204,7 +1204,7 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 }
 .mc-db-row-actions { display: none; gap: 2px; }
 .mc-db-row:hover .mc-db-row-actions { display: flex; }
-.mc-db-row-actions .mc-adv-results {
+.mc-adv-results {
   display: grid;
   grid-template-columns: repeat(auto-fill, 222px);
   justify-content: start;
