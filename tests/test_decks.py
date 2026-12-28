@@ -321,6 +321,6 @@ def test_deck_builder_registers_leave_guard_with_save_cancel_neglect(client, sam
     html = client.get('/deck/new').get_data(as_text=True)
     assert 'window.mcNavigationGuard' in html
     assert 'Save deck' in html
-    assert 'Neglect' in html
+    assert '>Drop</button>' in html
     assert 'beforeunload' in html
     assert 'mc-leave-modal' in html

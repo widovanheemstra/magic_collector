@@ -91,6 +91,7 @@ def test_spa_sidebar_sync_attributes_match_new_section_prefixes(home_html):
         label = re.search(r'<span>([^<]+)</span>', sidebar[sidebar.index(anchor):]).group(1)
         by_label[label] = anchor
     assert 'data-spa-exact="/decks"' in by_label['Decks']
-    assert 'data-spa-prefix="/deck"' in by_label['Deck Builder']
+    assert 'data-spa-prefix="/deck/"' in by_label['Deck Builder']
+    assert 'data-spa-exact="/decks"' in by_label['Decks']
     assert 'data-spa-exact="/sets"' in by_label['Sets']
     assert 'data-spa-exact="/search"' in by_label['Advanced search']
