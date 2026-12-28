@@ -704,6 +704,11 @@ def get_card_from_scryfall(card_id):
         response = requests.get(f'https://api.scryfall.com/cards/{card_id}', headers=SCRYFALL_HEADERS, timeout=30)
         response.raise_for_status()
         return response.json()
+    except requests.HTTPError as e:
+        # Removed cards (e.g. Arena "A-" cards) return 404; callers fall back gracefully.
+        if getattr(e.response, 'status_code', None) != 404:
+            print(f"Error fetching card {card_id} from Scryfall: {e}")
+        return None
     except requests.RequestException as e:
         print(f"Error fetching card {card_id} from Scryfall: {e}")
         return None
@@ -3426,9 +3431,12 @@ def backfill_a_prefix_cards():
     Each affected row is re-fetched through get_card_from_scryfall and stored
     through the normalized single-card ingest path (store_single_card), which
     corrects the name, card_faces and all card data while preserving the row's
-    original created_at. Legacy deck card names referencing the old "A-" name
-    are normalized too (merging duplicates). Idempotent: a second run finds
-    nothing left to fetch or write.
+    original created_at. When Scryfall no longer serves the card (Arena "A-"
+    cards answer 404), the stored row is repaired in place: its name and face
+    names are normalized and all stored data (images, text, timestamps) kept.
+    Legacy deck card names referencing the old "A-" name are normalized too
+    (merging duplicates). Idempotent: a second run finds nothing left to fetch
+    or write.
     """
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
@@ -3445,22 +3453,49 @@ def backfill_a_prefix_cards():
     deck_rows = cursor.fetchall()
     conn.close()
 
-    updated = 0
+    refetched = 0
+    repaired = 0
     failed = []
-    for card_id, created_at, _name, _faces in affected:
+    for card_id, created_at, name, faces_json in affected:
         card_data = get_card_from_scryfall(card_id)
-        if not card_data:
-            failed.append(card_id)
+        if card_data:
+            store_single_card(card_data)
+            # INSERT OR REPLACE resets created_at; keep the original timestamp so
+            # the row is corrected in place without changing best-card tie-breaking.
+            if created_at:
+                conn = sqlite3.connect(DATABASE)
+                conn.execute('UPDATE cards SET created_at = ? WHERE id = ?', (created_at, card_id))
+                conn.commit()
+                conn.close()
+            refetched += 1
             continue
-        store_single_card(card_data)
-        # INSERT OR REPLACE resets created_at; keep the original timestamp so
-        # the row is corrected in place without changing best-card tie-breaking.
-        if created_at:
-            conn = sqlite3.connect(DATABASE)
-            conn.execute('UPDATE cards SET created_at = ? WHERE id = ?', (created_at, card_id))
+
+        # Scryfall has no record of this card: normalize the stored row in place.
+        new_name = normalize_card_name(name or '')
+        new_faces = faces_json
+        if faces_json:
+            try:
+                faces = json.loads(faces_json)
+            except (json.JSONDecodeError, TypeError):
+                faces = None
+            if isinstance(faces, list):
+                new_faces = json.dumps(normalize_card_faces(faces))
+            else:
+                new_faces = normalize_card_name(faces_json)
+        conn = sqlite3.connect(DATABASE)
+        try:
+            conn.execute(
+                'UPDATE cards SET name = ?, card_faces = ? WHERE id = ?',
+                (new_name, new_faces, card_id)
+            )
             conn.commit()
+            repaired += 1
+        except sqlite3.Error:
+            failed.append(card_id)
+        finally:
             conn.close()
-        updated += 1
+
+    updated = refetched + repaired
 
     deck_cards_updated = 0
     if deck_rows:
@@ -3489,7 +3524,8 @@ def backfill_a_prefix_cards():
         conn.commit()
         conn.close()
 
-    return {'updated': updated, 'failed': failed, 'deck_cards_updated': deck_cards_updated}
+    return {'updated': updated, 'refetched': refetched, 'repaired': repaired,
+            'failed': failed, 'deck_cards_updated': deck_cards_updated}
 
 
 def parse_decklist_text(text):

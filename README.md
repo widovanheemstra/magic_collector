@@ -313,7 +313,7 @@ The Elasticsearch index includes:
 
 ## Maintenance Scripts
 
-Backfill stored "A-" card names (Arena rebalanced cards such as `A-Sorin, Imperious Bloodlord`) from Scryfall by id through the normalized ingest path; also normalizes legacy deck card names. Re-run `load_bulk_cards_to_elk.py` afterwards if you use the Elasticsearch index. Safe to run more than once:
+Backfill stored "A-" card names (Arena rebalanced cards such as `A-Sorin, Imperious Bloodlord`) from Scryfall by id through the normalized ingest path; when Scryfall no longer serves a card (404), the stored row is normalized in place with its data and images kept. Also normalizes legacy deck card names. Re-run `load_bulk_cards_to_elk.py` afterwards if you use the Elasticsearch index. Safe to run more than once:
 
 ```bash
 uv run backfill_a_prefix_cards.py

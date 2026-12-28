@@ -440,6 +440,69 @@ def test_deck_value_and_rows_resolve_unbackfilled_a_prefix_deck_names(client, se
     assert '$9.78' in html
 
 
+def test_backfill_repairs_cards_scryfall_no_longer_serves_in_place(
+        client, seed, db, monkeypatch):
+    seed.set('m20', 'Core Set 2020')
+    seed.set('khm', 'Kaldheim')
+    plain_id = seed.card(
+        'A-Sorin, Imperious Bloodlord', set_code='m20', collector_number='A-115',
+        oracle_text='Stored arena text', image_uris={'normal': 'https://img/a-sorin-stored.jpg'},
+        prices={'usd': None, 'eur': None, 'usd_foil': None, 'eur_foil': None, 'tix': None},
+    )
+    dfc_id = seed.card(
+        'Alrund, God of the Cosmos // Hakka, Whispering Raven',
+        set_code='khm', collector_number='A-40',
+        card_faces=[
+            {'name': 'A-Alrund, God of the Cosmos', 'type_line': 'Legendary Creature — God'},
+            {'name': 'A-Hakka, Whispering Raven', 'type_line': 'Creature — Bird'},
+        ],
+        prices={'usd': None, 'eur': None, 'usd_foil': None, 'eur_foil': None, 'tix': None},
+    )
+    db.execute("UPDATE cards SET created_at = '2024-01-01 00:00:00' WHERE id IN (?, ?)",
+               (plain_id, dfc_id))
+    db.commit()
+
+    fetched = []
+
+    def fake_fetch(card_id):
+        fetched.append(card_id)
+        return None  # Scryfall answers 404: Arena cards are no longer served
+
+    monkeypatch.setattr(app_module, 'get_card_from_scryfall', fake_fetch)
+
+    first = app_module.backfill_a_prefix_cards()
+    assert first['updated'] == 2
+    assert first['refetched'] == 0
+    assert first['repaired'] == 2
+    assert first['failed'] == []
+
+    plain = db.execute(
+        'SELECT name, oracle_text, image_uris, created_at FROM cards WHERE id = ?', (plain_id,)
+    ).fetchone()
+    assert plain['name'] == 'Sorin, Imperious Bloodlord'
+    assert plain['oracle_text'] == 'Stored arena text'
+    assert 'a-sorin-stored.jpg' in plain['image_uris']
+    assert plain['created_at'] == '2024-01-01 00:00:00'
+
+    dfc = db.execute(
+        'SELECT card_faces FROM cards WHERE id = ?', (dfc_id,)
+    ).fetchone()
+    assert [f['name'] for f in json.loads(dfc['card_faces'])] == [
+        'Alrund, God of the Cosmos', 'Hakka, Whispering Raven',
+    ]
+
+    detail = client.get('/api/card_by_name', query_string={
+        'name': 'Sorin, Imperious Bloodlord',
+    }).get_json()['card']
+    assert detail['name'] == 'Sorin, Imperious Bloodlord'
+
+    # Second run finds nothing left to fix and makes no further Scryfall calls.
+    second = app_module.backfill_a_prefix_cards()
+    assert second['updated'] == 0
+    assert second['repaired'] == 0
+    assert fetched == [plain_id, dfc_id]
+
+
 def test_backfill_fixes_double_faced_rows_preserves_created_at_and_is_idempotent(
         client, seed, db, monkeypatch):
     seed.set('khm', 'Kaldheim')

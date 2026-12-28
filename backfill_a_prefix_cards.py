@@ -10,7 +10,9 @@ from app import backfill_a_prefix_cards
 
 if __name__ == '__main__':
     result = backfill_a_prefix_cards()
-    print(f"Backfilled {result['updated']} card(s) by Scryfall id; "
+    print(f"Backfilled {result['updated']} card(s): "
+          f"{result['refetched']} refreshed from Scryfall, "
+          f"{result['repaired']} repaired in place from stored data; "
           f"{len(result['failed'])} failed; "
           f"{result['deck_cards_updated']} legacy deck card name(s) normalized.")
     if result['failed']:
