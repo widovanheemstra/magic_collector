@@ -173,6 +173,19 @@
             <p class="mc-muted small">You don't own this printing yet.</p>
             {% endif %}
 
+            {% if binder_picks %}
+            <div class="mc-add-to mt-3 mc-hair-t pt-3">
+                <span class="mc-label d-block mb-2">Binders</span>
+                {% for b in binder_picks %}
+                <label class="mc-check d-block mb-1" for="binderPick{{ b.id }}">
+                    <input type="checkbox" id="binderPick{{ b.id }}" class="form-check-input mc-binder-pick"
+                           data-group-id="{{ b.id }}" {% if b.member %}checked{% endif %}>
+                    {{ b.name }}
+                </label>
+                {% endfor %}
+                <div class="form-text">Picking a card only adds it to the binder view; your quantity in My Collection is unchanged.</div>
+            </div>
+            {% endif %}
             {% if add_groups %}
             <div class="mc-add-to mt-3 mc-hair-t pt-3">
                 <span class="mc-label d-block mb-2">Add a copy</span>
@@ -279,6 +292,19 @@ if (addCopyBtn) {
         });
     });
 }
+
+document.querySelectorAll('.mc-binder-pick').forEach(function(box) {
+    box.addEventListener('change', function() {
+        const groupId = box.dataset.groupId;
+        const action = box.checked ? 'add' : 'remove';
+        fetch('/collection_groups/' + groupId + '/cards/' + action, {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ card_id: CARD_ID })
+        }).then(r => r.json()).then(d => {
+            if (!d.success) { box.checked = !box.checked; alert(d.message); }
+        }).catch(() => { box.checked = !box.checked; });
+    });
+});
 })();
 </script>
 {% endif %}

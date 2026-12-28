@@ -779,6 +779,16 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   text-align: center;
 }
 .mc-step-open:hover { background: rgba(255, 255, 255, .15); color: #fff; }
+.mc-step-remove {
+  margin-top: 2px;
+  background: transparent;
+  border: 0;
+  color: #f5b8b8;
+  font-size: 12px;
+  padding: 4px 6px;
+  text-align: center;
+}
+.mc-step-remove:hover { background: rgba(255, 255, 255, .15); }
 
 .mc-stepper-inline {
   display: inline-flex;

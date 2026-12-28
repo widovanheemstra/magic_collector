@@ -74,6 +74,7 @@
     {% for card in cards %}
     {% set link_url = url_for('view_card_detail', card_id=card.id, from='collection', group_id=group.id) %}
     {% set show_steppers = True %}
+    {% set show_remove_from_binder = not group.is_default %}
     {% include "_card_tile.html" %}
     {% endfor %}
 </div>
@@ -105,6 +106,11 @@
                     <img src="{{ img }}" alt="" class="mc-img-thumb mc-img-thumb-md">
                     {% endif %}
                     <a href="{{ url_for('view_card_detail', card_id=card.id, from='collection', group_id=group.id) }}" class="mc-card-name">{{ card.name }}</a>
+                    {% if not group.is_default %}
+                    <button type="button" class="mc-icobtn" data-remove-binder-card="{{ card.id }}" title="Remove from binder" aria-label="Remove from binder">
+                        <i data-lucide="x" width="13" height="13"></i>
+                    </button>
+                    {% endif %}
                 </div>
             </td>
             <td class="mc-muted">{{ card.type_line }}</td>
@@ -306,6 +312,24 @@ document.querySelectorAll('.mc-step-btn').forEach(function(btn) {
         e.stopPropagation();
         const row = btn.closest('[data-card-id]');
         stepQty(row.dataset.cardId, parseInt(btn.dataset.finish), parseInt(btn.dataset.delta));
+    });
+});
+
+/* Remove from binder: membership only. Ownership stays in My Collection. */
+document.querySelectorAll('[data-remove-binder-card]').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const cardId = btn.dataset.removeBinderCard;
+        fetch('/collection_groups/{{ group.id }}/cards/remove', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ card_id: cardId })
+        }).then(r => r.json()).then(d => {
+            if (!d.success) { alert(d.message); return; }
+            const wrap = btn.closest('[data-card-id], tr');
+            if (wrap) wrap.remove();
+            recalcFoot();
+        }).catch(() => alert('Could not remove from binder'));
     });
 });
 

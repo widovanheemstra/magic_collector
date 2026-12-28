@@ -860,6 +860,17 @@ def add_binder_membership(cursor, group_id, card_id):
     )
 
 
+def remove_binder_membership(cursor, group_id, card_id):
+    """Remove a card from a binder without touching ownership in the pool."""
+    if not _is_custom_binder(cursor, group_id):
+        return
+    cursor.execute(
+        'DELETE FROM binder_cards WHERE group_id = ? AND card_id = ?',
+        (group_id, card_id),
+    )
+    _touch_group(cursor, group_id)
+
+
 def get_collection_quantity(card_id, is_foil=False):
     """Pool quantity of a card for one finish."""
     conn = sqlite3.connect(DATABASE)
@@ -1360,6 +1371,24 @@ def view_card_detail(card_id):
     ''')
     add_groups = [{'id': g_id, 'name': g_name} for g_id, g_name in cursor.fetchall()]
 
+    # Custom binders this owned printing can be hand-picked into (membership
+    # only — picking a card never changes its pool quantity).
+    binder_picks = []
+    if card and (non_foil_qty or foil_qty):
+        default_id = get_default_group_id()
+        cursor.execute('''
+            SELECT g.id, g.name,
+                   EXISTS(SELECT 1 FROM binder_cards bc
+                          WHERE bc.group_id = g.id AND bc.card_id = ?) AS member
+            FROM collection_groups g
+            WHERE g.set_code IS NULL AND g.id != ?
+            ORDER BY g.name COLLATE NOCASE
+        ''', (card_id, default_id))
+        binder_picks = [
+            {'id': g_id, 'name': g_name, 'member': bool(member)}
+            for g_id, g_name, member in cursor.fetchall()
+        ]
+
     # Decks that use this card name (any printing), with main/side totals.
     decks_used = []
     if card:
@@ -1520,6 +1549,7 @@ def view_card_detail(card_id):
                            card_faces_data=card_faces_data,
                            other_printings=other_printings,
                            groups_owned=groups_owned, add_groups=add_groups,
+                           binder_picks=binder_picks,
                            decks_used=decks_used,
                            legal_formats=legal_formats, non_legal_formats=non_legal_formats,
                            prices_strip=prices_strip, scryfall_uri=scryfall_uri,
@@ -2432,6 +2462,50 @@ def create_collection_group():
             conn.commit()
     conn.close()
     return redirect(url_for('view_collection_group', group_id=group_id))
+
+@app.route('/collection_groups/<int:group_id>/cards/add', methods=['POST'])
+def add_card_to_collection_group(group_id):
+    """Hand-pick an owned pool card into a binder (membership only)."""
+    data = request.get_json(silent=True) or request.form
+    card_id = data.get('card_id')
+    if not card_id:
+        return jsonify({'success': False, 'message': 'Invalid card ID'}), 400
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    if not _is_custom_binder(cursor, group_id):
+        conn.close()
+        return jsonify({'success': False, 'message': 'Not a custom binder'}), 400
+    owned = cursor.execute(
+        'SELECT COALESCE(SUM(quantity), 0) FROM user_collection WHERE card_id = ?',
+        (card_id,),
+    ).fetchone()[0]
+    if not owned:
+        conn.close()
+        return jsonify({'success': False, 'message': 'Card is not in My Collection'}), 400
+    add_binder_membership(cursor, group_id, card_id)
+    _touch_group(cursor, group_id)
+    conn.commit()
+    conn.close()
+    return jsonify({'success': True, 'message': 'Added to binder'})
+
+
+@app.route('/collection_groups/<int:group_id>/cards/remove', methods=['POST'])
+def remove_card_from_collection_group(group_id):
+    """Remove a card from a binder. Membership only; pool ownership is kept."""
+    data = request.get_json(silent=True) or request.form
+    card_id = data.get('card_id')
+    if not card_id:
+        return jsonify({'success': False, 'message': 'Invalid card ID'}), 400
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    if not _is_custom_binder(cursor, group_id):
+        conn.close()
+        return jsonify({'success': False, 'message': 'Not a custom binder'}), 400
+    remove_binder_membership(cursor, group_id, card_id)
+    conn.commit()
+    conn.close()
+    return jsonify({'success': True, 'message': 'Removed from binder'})
+
 
 @app.route('/collection_groups/<int:group_id>/update', methods=['POST'])
 def update_collection_group(group_id):

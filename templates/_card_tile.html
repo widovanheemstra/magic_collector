@@ -49,6 +49,9 @@
                 <button type="button" class="mc-step-btn" tabindex="-1" data-finish="1" data-delta="1" aria-label="Increase foil copies">+</button>
                 <span class="mc-step-label">★ Foil</span>
             </div>
+            {% if show_remove_from_binder and group %}
+            <button type="button" class="mc-step-remove" data-remove-binder-card="{{ card.id }}">Remove from binder</button>
+            {% endif %}
             <a class="mc-step-open" href="{{ link_url }}">Open card →</a>
         </div>
         {% endif %}
