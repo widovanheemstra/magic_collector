@@ -2108,14 +2108,20 @@ def search_cards():
             if token and token not in sets:
                 sets.append(token)
 
-    rarity = (request.args.get('rarity') or '').strip().lower()
+    rarities = []
+    for raw in request.args.getlist('rarity'):
+        for token in re.split(r'[,\s]+', raw.strip().lower()):
+            if token in RARITY_ORDER and token not in rarities:
+                rarities.append(token)
     cmc_raw = (request.args.get('cmc') or '').strip()
     price_min_raw = (request.args.get('price_min') or '').strip()
     price_max_raw = (request.args.get('price_max') or '').strip()
     owned = request.args.get('owned') == '1'
 
     color_mode = (request.args.get('color_mode') or 'exact').strip().lower()
-    if color_mode not in ('exact', 'commander'):
+    if color_mode in ('commander', 'any'):
+        color_mode = 'commander'
+    elif color_mode != 'exact':
         color_mode = 'exact'
 
     raw_colors = request.args.getlist('colors')
@@ -2162,7 +2168,7 @@ def search_cards():
         if abilities:
             base['abilities'] = abilities
         base.update({
-            'q': query, 'set': ','.join(sets), 'rarity': rarity,
+            'q': query, 'set': ','.join(sets), 'rarity': ','.join(rarities),
             'colors': ','.join(colors), 'cmc': cmc_raw,
             'price_min': price_min_raw, 'price_max': price_max_raw,
             'owned': '1' if owned else '',
@@ -2190,8 +2196,11 @@ def search_cards():
                     must.append({'term': {'set_code': sets[0]}})
                 else:
                     must.append({'terms': {'set_code': sets}})
-            if rarity:
-                must.append({'term': {'rarity': rarity}})
+            if rarities:
+                if len(rarities) == 1:
+                    must.append({'term': {'rarity': rarities[0]}})
+                else:
+                    must.append({'terms': {'rarity': rarities}})
             if cmc is not None:
                 must.append({'term': {'cmc': cmc}})
             if card_name:
@@ -2323,9 +2332,10 @@ def search_cards():
             placeholders = ','.join('?' for _ in sets)
             conds.append(f'c.set_code IN ({placeholders})')
             params += sets
-        if rarity:
-            conds.append('c.rarity = ?')
-            params.append(rarity)
+        if rarities:
+            placeholders = ','.join('?' for _ in rarities)
+            conds.append(f'c.rarity IN ({placeholders})')
+            params += rarities
         if cmc is not None:
             conds.append('c.cmc = ?')
             params.append(cmc)
@@ -2412,7 +2422,7 @@ def search_cards():
                            page=page, per_page=per_page, total_pages=total_pages,
                            engine=engine, all_sets=all_sets,
                            filters=filters_qs,
-                           selected_sets=sets, selected_rarity=rarity,
+                           selected_sets=sets, selected_rarities=rarities,
                            selected_colors=colors, color_mode=color_mode,
                            card_name=card_name, card_text=card_text,
                            card_type=card_type, abilities=abilities,

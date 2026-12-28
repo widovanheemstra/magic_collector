@@ -39,3 +39,16 @@ def test_color_pips_show_a_clear_selected_state(app_css):
 def test_search_filters_script_is_loaded(client):
     html = client.get('/').get_data(as_text=True)
     assert '<script src="/static/js/search-filters.js"></script>' in html
+
+
+def test_set_picker_options_are_an_overlay_shown_on_focus(app_css):
+    options = _css_rule(app_css, '.mc-set-options')
+    assert 'display: none' in options
+    assert 'position: absolute' in options
+    focus = _css_rule(app_css, '.mc-set-picker:focus-within .mc-set-options')
+    assert 'display: flex' in focus
+
+
+def test_owned_checkbox_stacks_above_the_set_picker_and_switch_stacks_under_pips(app_css):
+    assert 'flex-direction: column' in _css_rule(app_css, '.mc-set-owned-group')
+    assert 'flex-direction: column' in _css_rule(app_css, '.mc-color-group')

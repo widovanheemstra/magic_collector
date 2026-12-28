@@ -41,3 +41,11 @@
 - Fixed set-picker usability: Enter in the type-to-filter input no longer submits the search; checking "My collection only" unchecks non-owned sets before reloading the owned-only set list.
 - For an existing Elasticsearch index, re-run `create_elk_index.py` (new fields) and `load_bulk_cards_to_elk.py`; SQLite refreshes cards to fill `card_keywords`.
 - `uv run pytest` → **100 passed**.
+
+### 2026-12-28 — UI refinements
+
+- Moved "My collection only" above the set picker in a stacked `.mc-set-owned-group`.
+- Set picker list is now a focus-triggered dropdown overlay under the textbox (shown with `:focus-within`, absolute-positioned over content below; all sets when empty, filtered while typing).
+- Replaced the color-mode segmented control with an Exact/Any switch toggle placed under the six color pips (Any maps to the Commander-identity subset mode; `color_mode=commander` still accepted, plus `any` alias).
+- Replaced the rarity dropdown with an always-visible multi-select checkbox list; multiple rarity params (or comma-separated codes) are ORed on SQLite and Elasticsearch and preserved in pagination.
+- `uv run pytest` → **103 passed**.

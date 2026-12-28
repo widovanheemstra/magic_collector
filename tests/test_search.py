@@ -106,6 +106,27 @@ def test_search_rarity_and_mana_value_filters_still_work(client, sample_data):
     assert '1 result · via SQLite' in cmc_two
 
 
+def test_rarity_is_a_visible_multi_select_checkbox_list(client, sample_data):
+    html = client.get('/search').get_data(as_text=True)
+    assert '<select name="rarity"' not in html
+    for rarity in ('common', 'uncommon', 'rare', 'mythic'):
+        assert f'name="rarity" value="{rarity}"' in html
+
+    multi = client.get('/search', query_string=[
+        ('rarity', 'common'), ('rarity', 'rare'),
+    ]).get_data(as_text=True)
+    assert 'Ember Bolt' in multi
+    assert 'Steel Guardian' in multi
+    assert 'Tide Caller' not in multi
+    assert '2 results · via SQLite' in multi
+    assert 'name="rarity" value="common" checked' in multi
+    assert 'name="rarity" value="rare" checked' in multi
+    assert 'name="rarity" value="mythic" checked' not in multi
+
+    comma = client.get('/search', query_string={'rarity': 'common,rare'}).get_data(as_text=True)
+    assert '2 results · via SQLite' in comma
+
+
 # --- Colors: pips, colorless, multi-select, exact vs Commander modes --------
 
 def test_color_pips_are_multiselect_with_a_selected_state_and_colorless(client, sample_data):
@@ -179,11 +200,19 @@ def test_colorless_pip_matches_only_cards_with_empty_color_identity(client, samp
     assert '1 result · via SQLite' in commander
 
 
-def test_color_mode_toggle_is_rendered_with_selected_state(client, sample_data):
+def test_color_mode_toggle_is_a_switch_under_the_pips(client, sample_data):
     html = client.get('/search', query_string={'color_mode': 'commander'}).get_data(as_text=True)
-    assert 'name="color_mode" value="exact"' in html
+    assert 'role="switch"' in html
     assert 'name="color_mode" value="commander" checked' in html
-    assert 'Commander colors' in html
+    assert '>Exact<' in html
+    assert '>Any<' in html
+    assert 'Commander colors' not in html
+    assert html.index('mc-color-picker') < html.index('mc-switch')
+    assert html.index('mc-color-group') < html.index('mc-color-picker') < html.index('mc-switch')
+
+    exact = client.get('/search').get_data(as_text=True)
+    assert 'name="color_mode" value="commander"' in exact
+    assert 'name="color_mode" value="commander" checked' not in exact
 
 
 # --- Owned filter, set list and multi-set picker ----------------------------
@@ -195,6 +224,7 @@ def test_owned_filter_is_first_and_limits_set_list_to_owned_sets(client, seed, s
     html = client.get('/search').get_data(as_text=True)
     assert html.index('name="owned"') < html.index('mc-set-picker')
     assert html.index('name="owned"') < html.index('name="set"')
+    assert 'mc-set-owned-group' in html
     assert 'Unused Set (zzz)' in html
     assert 'data-set-filter' in html
     assert 'id="setFilterInput"' in html

@@ -25,52 +25,58 @@
     </div>
 
     <div class="mc-search-filters">
-        <label class="mc-check">
-            <input type="checkbox" name="owned" value="1" {% if owned %}checked{% endif %}>
-            My collection only
-        </label>
+        <div class="mc-set-owned-group">
+            <label class="mc-check">
+                <input type="checkbox" name="owned" value="1" {% if owned %}checked{% endif %}>
+                My collection only
+            </label>
 
-        <div class="mc-set-picker">
-            <input type="text" id="setFilterInput" class="mc-input mc-set-filter-input"
-                   data-set-filter placeholder="Filter sets…" aria-label="Filter sets" autocomplete="off">
-            <div class="mc-set-options">
-                {% for s in all_sets %}
-                <label class="mc-check mc-set-option" data-set-option
-                       data-set-text="{{ (s.name ~ ' ' ~ s.code)|lower }}"
-                       data-set-owned="{{ '1' if s.owned else '0' }}">
-                    <input type="checkbox" name="set" value="{{ s.code }}" {% if s.code in selected_sets %}checked{% endif %}>
-                    <span>{{ s.name }} ({{ s.code }})</span>
+            <div class="mc-set-picker">
+                <input type="text" id="setFilterInput" class="mc-input mc-set-filter-input"
+                       data-set-filter placeholder="Filter sets…" aria-label="Filter sets" autocomplete="off">
+                <div class="mc-set-options">
+                    {% for s in all_sets %}
+                    <label class="mc-check mc-set-option" data-set-option
+                           data-set-text="{{ (s.name ~ ' ' ~ s.code)|lower }}"
+                           data-set-owned="{{ '1' if s.owned else '0' }}">
+                        <input type="checkbox" name="set" value="{{ s.code }}" {% if s.code in selected_sets %}checked{% endif %}>
+                        <span>{{ s.name }} ({{ s.code }})</span>
+                    </label>
+                    {% else %}
+                    <span class="mc-muted">No sets{% if owned %} in your collection{% endif %}</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="mc-rarity-picker" role="group" aria-label="Rarity">
+            <span class="mc-filter-label">Rarity</span>
+            <div class="mc-rarity-options">
+                {% for r in ['common', 'uncommon', 'rare', 'mythic'] %}
+                <label class="mc-check">
+                    <input type="checkbox" name="rarity" value="{{ r }}" {% if r in selected_rarities %}checked{% endif %}>
+                    <span>{{ r }}</span>
                 </label>
-                {% else %}
-                <span class="mc-muted">No sets{% if owned %} in your collection{% endif %}</span>
                 {% endfor %}
             </div>
         </div>
 
-        <select name="rarity" class="mc-select">
-            <option value="">Any rarity</option>
-            {% for r in ['common', 'uncommon', 'rare', 'mythic'] %}
-            <option value="{{ r }}" {% if selected_rarity == r %}selected{% endif %}>{{ r }}</option>
-            {% endfor %}
-        </select>
+        <div class="mc-color-group">
+            <div class="mc-color-picker" role="group" aria-label="Colors">
+                {% for c in ['W', 'U', 'B', 'R', 'G', 'C'] %}
+                <label class="mc-check" title="{{ 'Colorless' if c == 'C' else c }}">
+                    <input type="checkbox" name="colors" value="{{ c }}" {% if c in selected_colors %}checked{% endif %}>
+                    <span class="mc-mana">{{ ('{' ~ c ~ '}')|mana_symbols }}</span>
+                </label>
+                {% endfor %}
+            </div>
 
-        <div class="mc-color-picker" role="group" aria-label="Colors">
-            {% for c in ['W', 'U', 'B', 'R', 'G', 'C'] %}
-            <label class="mc-check" title="{{ 'Colorless' if c == 'C' else c }}">
-                <input type="checkbox" name="colors" value="{{ c }}" {% if c in selected_colors %}checked{% endif %}>
-                <span class="mc-mana">{{ ('{' ~ c ~ '}')|mana_symbols }}</span>
-            </label>
-            {% endfor %}
-        </div>
-
-        <div class="mc-seg" role="group" aria-label="Color mode">
-            <label class="mc-seg-opt{% if color_mode == 'exact' %} is-active{% endif %}" title="Card must have every selected color">
-                <input type="radio" name="color_mode" value="exact" {% if color_mode == 'exact' %}checked{% endif %}>
-                <span>Colors</span>
-            </label>
-            <label class="mc-seg-opt{% if color_mode == 'commander' %} is-active{% endif %}" title="Card identity fits within the selection">
-                <input type="radio" name="color_mode" value="commander" {% if color_mode == 'commander' %}checked{% endif %}>
-                <span>Commander colors</span>
+            <label class="mc-switch" title="Exact: card must have every selected color. Any: card identity fits within the selection.">
+                <span class="mc-switch-opt">Exact</span>
+                <input type="checkbox" name="color_mode" value="commander" {% if color_mode == 'commander' %}checked{% endif %}
+                       role="switch" aria-label="Color mode: Exact or Any">
+                <span class="mc-switch-track" aria-hidden="true"><span class="mc-switch-thumb"></span></span>
+                <span class="mc-switch-opt">Any</span>
             </label>
         </div>
 
