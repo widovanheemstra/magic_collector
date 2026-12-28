@@ -180,3 +180,59 @@ def test_deck_pages_still_show_format(client, sample_data):
     detail_html = client.get(f'/deck/{sample_data.deck_id}').get_data(as_text=True)
     meta = re.search(r'<span class="mc-db-meta">(.*?)</span>', detail_html, flags=re.S).group(1)
     assert 'standard' in meta
+
+
+def test_deck_title_is_click_to_edit_and_rename_endpoint_saves(client, seed, db):
+    deck_id = seed.deck('Untitled deck', main=[], format='')
+    html = client.get(f'/deck/{deck_id}').get_data(as_text=True)
+    assert 'id="deckTitle"' in html
+    assert 'role="button"' in html
+    assert '/rename' in html
+
+    resp = client.post(f'/api/deck/{deck_id}/rename', json={'name': '  Mono Red Burn  '})
+    assert resp.status_code == 200
+    assert resp.get_json() == {'success': True, 'name': 'Mono Red Burn'}
+    row = db.execute('SELECT name FROM decks WHERE id = ?', (deck_id,)).fetchone()
+    assert row['name'] == 'Mono Red Burn'
+    assert 'Mono Red Burn' in client.get(f'/deck/{deck_id}').get_data(as_text=True)
+
+    blank = client.post(f'/api/deck/{deck_id}/rename', json={'name': '   '})
+    assert blank.status_code == 400
+    assert blank.get_json()['success'] is False
+    assert db.execute('SELECT name FROM decks WHERE id = ?', (deck_id,)).fetchone()['name'] == 'Mono Red Burn'
+
+    missing = client.post('/api/deck/99999/rename', json={'name': 'Nope'})
+    assert missing.status_code == 404
+
+
+def test_deck_builder_embeds_advanced_search_ui(client, seed, sample_data):
+    html = client.get(f'/deck/{sample_data.deck_id}').get_data(as_text=True)
+    assert 'id="openDeckAdvancedSearch"' in html
+    assert 'Advanced search' in html
+    assert 'id="deckAdvancedForm"' in html
+    for field in ('name="name"', 'name="text"', 'name="type"', 'name="abilities"',
+                  'name="colors"', 'name="rarity"', 'name="cmc"',
+                  'name="price_min"', 'name="price_max"', 'name="set"'):
+        assert field in html
+    assert '/api/deck_advanced_search' in html
+
+
+def test_deck_advanced_search_api_filters_and_returns_addable_cards(client, seed, sample_data):
+    resp = client.get('/api/deck_advanced_search', query_string={'type': 'Creature'})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    names = [r['name'] for r in data['results']]
+    assert 'Tide Caller' in names
+    assert 'Steel Guardian' in names
+    assert 'Ember Bolt' not in names
+    for result in data['results']:
+        assert set(result) >= {'name', 'mana_cost', 'type_line', 'own', 'price', 'image'}
+
+    red = client.get('/api/deck_advanced_search', query_string={
+        'colors': 'R', 'rarity': 'common', 'owned': '1',
+    }).get_json()
+    assert [r['name'] for r in red['results']] == ['Ember Bolt']
+    assert red['results'][0]['own'] == 4
+
+    # The endpoint must not mutate the deck.
+    assert client.get(f'/deck/{sample_data.deck_id}').status_code == 200

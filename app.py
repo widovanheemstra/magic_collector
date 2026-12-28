@@ -2086,43 +2086,43 @@ def es_search_backend():
     return _ES_STATE['client'], _ES_STATE['index']
 
 
-@app.route('/search')
-def search_cards():
-    """Advanced search: free text + structured fields + filters, powered by
-    Elasticsearch when it is reachable and by SQLite otherwise. The `owned`
-    filter forces SQLite because it only applies to cards already in the local
-    collection."""
-    query = request.args.get('q', '').strip()
-    card_name = (request.args.get('name') or '').strip()
-    card_text = (request.args.get('text') or '').strip()
-    card_type = (request.args.get('type') or '').strip()
-    abilities = (request.args.get('abilities') or '').strip()
+def run_card_search(args, per_page=60):
+    """Run the advanced card search for a request-args-like mapping.
+
+    Returns the parsed filters, results and paging info shared by the /search
+    page and the deck builder's advanced-search panel.
+    """
+    query = args.get('q', '').strip()
+    card_name = (args.get('name') or '').strip()
+    card_text = (args.get('text') or '').strip()
+    card_type = (args.get('type') or '').strip()
+    abilities = (args.get('abilities') or '').strip()
 
     sets = []
-    for raw in request.args.getlist('set'):
+    for raw in args.getlist('set'):
         for token in re.split(r'[,\s]+', raw.strip().lower()):
             if token and token not in sets:
                 sets.append(token)
 
     rarities = []
-    for raw in request.args.getlist('rarity'):
+    for raw in args.getlist('rarity'):
         for token in re.split(r'[,\s]+', raw.strip().lower()):
             if token in RARITY_ORDER and token not in rarities:
                 rarities.append(token)
-    cmc_raw = (request.args.get('cmc') or '').strip()
-    price_min_raw = (request.args.get('price_min') or '').strip()
-    price_max_raw = (request.args.get('price_max') or '').strip()
-    owned = request.args.get('owned') == '1'
+    cmc_raw = (args.get('cmc') or '').strip()
+    price_min_raw = (args.get('price_min') or '').strip()
+    price_max_raw = (args.get('price_max') or '').strip()
+    owned = args.get('owned') == '1'
 
-    color_mode = (request.args.get('color_mode') or 'exact').strip().lower()
+    color_mode = (args.get('color_mode') or 'exact').strip().lower()
     if color_mode in ('commander', 'any'):
         color_mode = 'commander'
     elif color_mode != 'exact':
         color_mode = 'exact'
 
-    raw_colors = request.args.getlist('colors')
-    if not raw_colors and request.args.get('colors'):
-        raw_colors = request.args['colors'].replace(',', ' ').split()
+    raw_colors = args.getlist('colors')
+    if not raw_colors and args.get('colors'):
+        raw_colors = args['colors'].replace(',', ' ').split()
     colors = []
     for raw in raw_colors:
         for token in re.split(r'[,\s]+', raw.strip()):
@@ -2132,7 +2132,7 @@ def search_cards():
             if code in VALID_COLOR_CODES and code not in colors:
                 colors.append(code)
 
-    page = max(1, request.args.get('page', 1, type=int))
+    page = max(1, args.get('page', 1, type=int))
     per_page = 60
 
     try:
@@ -2394,6 +2394,46 @@ def search_cards():
 
     total_pages = max(1, (total_results + per_page - 1) // per_page) if total_results else 1
     page = min(page, total_pages)
+    return {
+        'query': query, 'card_name': card_name, 'card_text': card_text,
+        'card_type': card_type, 'abilities': abilities, 'sets': sets,
+        'rarities': rarities, 'colors': colors, 'color_mode': color_mode,
+        'cmc_raw': cmc_raw, 'price_min_raw': price_min_raw,
+        'price_max_raw': price_max_raw, 'owned': owned, 'page': page,
+        'per_page': per_page, 'total_pages': total_pages,
+        'total_results': total_results, 'results': results, 'engine': engine,
+        'filters_qs': filters_qs,
+    }
+
+
+@app.route('/search')
+def search_cards():
+    """Advanced search: free text + structured fields + filters, powered by
+    Elasticsearch when it is reachable and by SQLite otherwise. The `owned`
+    filter forces SQLite because it only applies to cards already in the local
+    collection."""
+    res = run_card_search(request.args)
+    query = res['query']
+    card_name = res['card_name']
+    card_text = res['card_text']
+    card_type = res['card_type']
+    abilities = res['abilities']
+    sets = res['sets']
+    rarities = res['rarities']
+    colors = res['colors']
+    color_mode = res['color_mode']
+    cmc_raw = res['cmc_raw']
+    price_min_raw = res['price_min_raw']
+    price_max_raw = res['price_max_raw']
+    owned = res['owned']
+    page = res['page']
+    per_page = res['per_page']
+    total_pages = res['total_pages']
+    total_results = res['total_results']
+    results = res['results']
+    engine = res['engine']
+    filters_qs = res['filters_qs']
+
 
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
@@ -3702,9 +3742,16 @@ def deck_view(deck_id):
             'format_options': format_options,
             'pct': (owned_copies / required * 100) if required else 0,
         }
+        all_sets = [
+            {'code': code, 'name': sname}
+            for code, sname in cursor.execute(
+                'SELECT code, name FROM sets WHERE code IS NOT NULL ORDER BY name'
+            ).fetchall()
+        ]
         conn.close()
         return render_template('deck_view.html', deck=deck_data,
-                               missing_cards=highlight_missing, currency=currency)
+                               missing_cards=highlight_missing, currency=currency,
+                               all_sets=all_sets)
 
     except Exception as e:
         return f"Error loading deck: {str(e)}", 500
@@ -3893,6 +3940,60 @@ def deck_new():
     conn.commit()
     conn.close()
     return redirect(url_for('deck_view', deck_id=deck_id))
+
+@app.route('/api/deck/<int:deck_id>/rename', methods=['POST'])
+def deck_rename_api(deck_id):
+    """Rename a deck (used by the click-to-edit title on the deck builder)."""
+    data = request.get_json(silent=True) or {}
+    name = (data.get('name') or '').strip()
+    if not name:
+        return jsonify({'success': False, 'message': 'Deck name is required'}), 400
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    cursor.execute('SELECT id FROM decks WHERE id = ?', (deck_id,))
+    if not cursor.fetchone():
+        conn.close()
+        return jsonify({'success': False, 'message': 'Deck not found'}), 404
+    cursor.execute(
+        'UPDATE decks SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        (name, deck_id),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({'success': True, 'name': name})
+
+
+@app.route('/api/deck_advanced_search')
+def deck_advanced_search_api():
+    """Advanced card search results for the deck builder's search panel."""
+    res = run_card_search(request.args, per_page=60)
+    results = []
+    for r in res['results']:
+        img = r.get('image_uris') or {}
+        if not isinstance(img, dict):
+            img = {}
+        image = img.get('small') or img.get('normal')
+        if not image:
+            for face in (r.get('card_faces') or []):
+                face_img = (face or {}).get('image_uris') or {}
+                image = face_img.get('small') or face_img.get('normal')
+                if image:
+                    break
+        own = (r.get('qty_regular') or 0) + (r.get('qty_foil') or 0)
+        results.append({
+            'name': r.get('name') or '',
+            'mana_cost': r.get('mana_cost') or '',
+            'type_line': r.get('type_line') or '',
+            'own': own,
+            'price': r.get('price'),
+            'image': image,
+        })
+    return jsonify({
+        'results': results,
+        'total_results': res['total_results'],
+        'engine': res['engine'],
+    })
+
 
 @app.route('/deck/<int:deck_id>/edit')
 def deck_edit(deck_id):

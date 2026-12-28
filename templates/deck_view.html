@@ -11,7 +11,8 @@
             <span>{{ deck.name }}</span>
         </nav>
         <div class="mc-db-title-row">
-            <h1 class="mc-db-title">{{ deck.name }}</h1>
+            <h1 class="mc-db-title" id="deckTitle" role="button" tabindex="0"
+                title="Click to rename">{{ deck.name }}</h1>
             {% for letter in deck.colors %}
             <img class="mc-mana mc-mana-sm" src="https://svgs.scryfall.io/card-symbols/{{ letter }}.svg"
                  alt="{{ letter }}" width="15" height="15">
@@ -63,6 +64,10 @@
             <button type="button" class="mc-seg-opt" data-scope="owned_only">Owned only</button>
             <button type="button" class="mc-seg-opt" data-scope="all">All</button>
         </div>
+        <button type="button" class="mc-btn mc-btn-secondary" id="openDeckAdvancedSearch"
+                data-bs-toggle="modal" data-bs-target="#deckAdvancedSearchModal">
+            <i data-lucide="sliders-horizontal" width="14" height="14"></i> Advanced search
+        </button>
         <div class="mc-db-results" id="deckAddResults"></div>
         <p class="mc-db-add-hint">Or paste a list into the deck to add many at once.</p>
     </aside>
@@ -327,6 +332,96 @@
   </div>
 </div>
 
+
+{# ── Advanced search modal ────────────────────────────────────────────── #}
+<div class="modal fade" id="deckAdvancedSearchModal" tabindex="-1">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content rounded-0">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title">Advanced search</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="deckAdvancedForm" class="mc-search-form">
+          <div class="mc-search-fields">
+            <input type="text" name="name" class="mc-input" placeholder="Card name" aria-label="Card name" autocomplete="off">
+            <input type="text" name="text" class="mc-input" placeholder="Card text (e.g. {T}: Add {R})" aria-label="Card text" autocomplete="off">
+            <input type="text" name="type" class="mc-input" placeholder="Card type (e.g. Creature, Instant)" aria-label="Card type" autocomplete="off">
+            <input type="text" name="abilities" class="mc-input" placeholder="Ability (e.g. Flying, Vigilance)" aria-label="Abilities" autocomplete="off">
+          </div>
+          <div class="mc-search-filters">
+            <div class="mc-set-owned-group">
+              <label class="mc-check">
+                <input type="checkbox" name="owned" value="1">
+                My collection only
+              </label>
+              <div class="mc-set-picker">
+                <input type="text" class="mc-input mc-set-filter-input"
+                       data-deck-set-filter placeholder="Filter sets…"
+                       aria-label="Filter sets" autocomplete="off">
+                <div class="mc-set-options mc-set-options-static">
+                  {% for s in all_sets %}
+                  <label class="mc-check mc-set-option" data-deck-set-option
+                         data-set-text="{{ (s.name ~ ' ' ~ s.code)|lower }}">
+                    <input type="checkbox" name="set" value="{{ s.code }}">
+                    <span>{{ s.name }} ({{ s.code }})</span>
+                  </label>
+                  {% else %}
+                  <span class="mc-muted">No sets</span>
+                  {% endfor %}
+                </div>
+              </div>
+            </div>
+            <div class="mc-rarity-picker" role="group" aria-label="Rarity">
+              <span class="mc-filter-label">Rarity</span>
+              <div class="mc-rarity-options">
+                {% for r in ['common', 'uncommon', 'rare', 'mythic'] %}
+                <label class="mc-check">
+                  <input type="checkbox" name="rarity" value="{{ r }}">
+                  <span>{{ r }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="mc-color-group">
+              <div class="mc-color-picker" role="group" aria-label="Colors">
+                {% for c in ['W', 'U', 'B', 'R', 'G', 'C'] %}
+                <label class="mc-check" title="{{ 'Colorless' if c == 'C' else c }}">
+                  <input type="checkbox" name="colors" value="{{ c }}">
+                  <span class="mc-mana">{{ ('{' ~ c ~ '}')|mana_symbols }}</span>
+                </label>
+                {% endfor %}
+              </div>
+              <label class="mc-switch" title="Exact: card must have every selected color. Any: card identity fits within the selection.">
+                <span class="mc-switch-opt">Exact</span>
+                <input type="checkbox" name="color_mode" value="commander"
+                       role="switch" aria-label="Color mode: Exact or Any">
+                <span class="mc-switch-track" aria-hidden="true"><span class="mc-switch-thumb"></span></span>
+                <span class="mc-switch-opt">Any</span>
+              </label>
+            </div>
+            <label class="mc-label-pair">
+              <span>CMC</span>
+              <input type="number" name="cmc" class="mc-input mc-w-cmc" min="0" step="1" placeholder="Any">
+            </label>
+            <label class="mc-label-pair">
+              <span>Price</span>
+              <input type="number" name="price_min" class="mc-input mc-w-num" min="0" step="0.01" placeholder="min {{ currency_symbol }}0">
+              <span class="mc-muted">–</span>
+              <input type="number" name="price_max" class="mc-input mc-w-num" min="0" step="0.01" placeholder="max {{ currency_symbol }}">
+            </label>
+          </div>
+          <div class="mc-search-actions">
+            <button type="submit" class="mc-btn mc-btn-primary">Search</button>
+          </div>
+        </form>
+        <p class="mc-muted small mb-1" id="deckAdvancedMeta"></p>
+        <div class="mc-db-results" id="deckAdvancedResults"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 /* Wrapped in an IIFE: the SPA router re-runs this script on every in-app
  * navigation, but top-level const/let live in the shared global lexical
@@ -335,7 +430,7 @@
  * page (steppers, move, remove, add-search, tabs) without a handler. */
 (function() {
 const DECK_ID = {{ deck.id }};
-const DECK_NAME = {{ deck.name|tojson }};
+let DECK_NAME = {{ deck.name|tojson }};
 const CURR_SYM = '{{ currency_symbol }}';
 
 /* Autocomplete options for the add-search, same source as the sidebar. */
@@ -429,9 +524,8 @@ function manaPips(cost) {
         return '<img class="mc-mana" src="https://svgs.scryfall.io/card-symbols/' + sym + '.svg" alt="' + esc(s) + '" width="13" height="13">';
     }).join('');
 }
-function renderAddResults(list) {
-    if (!list.length) { addResultsBox.innerHTML = '<p class="mc-db-results-empty">No matches.</p>'; return; }
-    addResultsBox.innerHTML = list.map(r => {
+function resultsHtml(list) {
+    return list.map(r => {
         const own = r.own ? 'Have ' + r.own : 'Missing';
         const img = r.image
             ? '<img class="mc-db-result-img" src="' + esc(r.image) + '" alt="" loading="lazy">'
@@ -451,6 +545,10 @@ function renderAddResults(list) {
         '</div>';
     }).join('');
 }
+function renderAddResults(list) {
+    if (!list.length) { addResultsBox.innerHTML = '<p class="mc-db-results-empty">No matches.</p>'; return; }
+    addResultsBox.innerHTML = resultsHtml(list);
+}
 
 addInput.addEventListener('input', function() {
     clearTimeout(searchTimer);
@@ -464,16 +562,111 @@ document.querySelectorAll('.mc-db-add .mc-seg-opt').forEach(btn => {
     });
 });
 
-addResultsBox.addEventListener('click', function(e) {
-    const btn = e.target.closest('[data-side]');
-    if (!btn) return;
-    const row = btn.closest('.mc-db-result');
-    if (!row) return;
-    btn.disabled = true;
-    deckPost(row.dataset.name, 1, btn.dataset.side).then(d => {
-        if (d.success) location.reload();
-        else { alert(d.message); btn.disabled = false; }
-    }).catch(() => { btn.disabled = false; alert('Add failed'); });
+function bindAddResults(container) {
+    container.addEventListener('click', function(e) {
+        const btn = e.target.closest('[data-side]');
+        if (!btn) return;
+        const row = btn.closest('.mc-db-result');
+        if (!row) return;
+        btn.disabled = true;
+        deckPost(row.dataset.name, 1, btn.dataset.side).then(d => {
+            if (d.success) location.reload();
+            else { alert(d.message); btn.disabled = false; }
+        }).catch(() => { btn.disabled = false; alert('Add failed'); });
+    });
+}
+bindAddResults(addResultsBox);
+
+/* ── Advanced search panel ────────────────────────────────────────────── */
+const advForm = document.getElementById('deckAdvancedForm');
+const advResults = document.getElementById('deckAdvancedResults');
+const advMeta = document.getElementById('deckAdvancedMeta');
+bindAddResults(advResults);
+
+const advSetFilter = advForm.querySelector('[data-deck-set-filter]');
+const advSetOptions = Array.from(advForm.querySelectorAll('[data-deck-set-option]'));
+advSetFilter.addEventListener('input', function() {
+    const query = advSetFilter.value;
+    advSetOptions.forEach(function(option) {
+        const text = option.getAttribute('data-set-text') || '';
+        option.hidden = window.mcSetOptionMatches
+            ? !window.mcSetOptionMatches(text, query)
+            : text.indexOf(query.toLowerCase().trim()) === -1;
+    });
+});
+
+advForm.addEventListener('submit', function(e) {
+    e.preventDefault();
+    const params = new URLSearchParams(new FormData(advForm));
+    fetch('/api/deck_advanced_search?' + params.toString())
+        .then(r => r.json())
+        .then(d => {
+            const list = d.results || [];
+            advMeta.textContent = d.total_results != null
+                ? d.total_results + ' result' + (d.total_results === 1 ? '' : 's') + ' · via ' + d.engine
+                : '';
+            advResults.innerHTML = list.length
+                ? resultsHtml(list)
+                : '<p class="mc-db-results-empty">No matches.</p>';
+        })
+        .catch(() => { advResults.innerHTML = '<p class="mc-db-results-empty">Search failed.</p>'; });
+});
+
+/* ── Click-to-rename deck title ───────────────────────────────────────── */
+const deckTitle = document.getElementById('deckTitle');
+let titleEditing = false;
+function startRenameDeck() {
+    if (titleEditing) return;
+    titleEditing = true;
+    const originalName = DECK_NAME;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'mc-db-title mc-db-title-input';
+    input.value = DECK_NAME;
+    input.setAttribute('aria-label', 'Deck name');
+    deckTitle.hidden = true;
+    deckTitle.parentNode.insertBefore(input, deckTitle);
+    input.focus();
+    input.select();
+    let finished = false;
+    function finish(save) {
+        if (finished) return;
+        finished = true;
+        const newName = input.value.trim();
+        input.remove();
+        deckTitle.hidden = false;
+        titleEditing = false;
+        if (!save || !newName || newName === originalName) {
+            deckTitle.textContent = originalName;
+            return;
+        }
+        fetch('/api/deck/' + DECK_ID + '/rename', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({name: newName})
+        }).then(r => r.json()).then(d => {
+            if (d.success) {
+                DECK_NAME = d.name;
+                deckTitle.textContent = d.name;
+                document.title = d.name + ' - Magic Collector';
+            } else {
+                deckTitle.textContent = originalName;
+                alert(d.message || 'Rename failed');
+            }
+        }).catch(() => {
+            deckTitle.textContent = originalName;
+            alert('Rename failed');
+        });
+    }
+    input.addEventListener('blur', function() { finish(true); });
+    input.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
+        else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+}
+deckTitle.addEventListener('click', startRenameDeck);
+deckTitle.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startRenameDeck(); }
 });
 
 /* ── Tabs: Main / Sideboard ───────────────────────────────────────────── */
