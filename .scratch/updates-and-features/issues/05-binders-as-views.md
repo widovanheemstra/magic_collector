@@ -23,6 +23,13 @@
 - Binder page (`group_detail.html` / `_card_tile.html`) shows pool non-foil/foil quantities and a "Remove from binder" control on each card (grid tile and list row). Removing updates membership only and leaves My Collection untouched.
 - Card detail now lists custom binders with membership toggles (hand-pick owned cards into/out of binders without changing pool quantities).
 - Sidebar binder badges and collection totals read from the pool; steppers on binder pages call `/update_collection_quantity` and update the pool only.
-- Tests: `tests/test_binder_views.py` (10 tests) cover remove-vs-pool semantics, removing from every binder, unowned add rejected, foil split preservation, stepper reflection, sidebar/totals from pool, and hand-picking without duplicate ownership rows.
-- `uv run pytest` → **64 passed**.
+- Tests: `tests/test_binder_views.py` (12 tests) cover remove-vs-pool semantics, removing from every binder, unowned add rejected, foil split preservation, stepper reflection, sidebar/totals from pool, and hand-picking without duplicate ownership rows.
+- `uv run pytest` → **66 passed**.
 - Unblocks: 06 (already unblocked by 04), 08 still needs 06+07.
+
+### 2026-12-28 — review fixes
+
+- Add route now reuses `get_collection_totals` instead of raw SQL; `_is_custom_binder` now also requires `set_code IS NULL` (rejects set groups, matching its docstring).
+- `add_binder_membership` / `remove_binder_membership` are side-effect-symmetric; routes call `_touch_group` once.
+- Tests now use `seed`/`db` fixtures instead of raw SQL setup and the shared connection; added foil-stepper and remove-preserves-foil-split coverage; renamed the My Collection rejection test; fixed misleading comment.
+- `uv run pytest` → **66 passed**.

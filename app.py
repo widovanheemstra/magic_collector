@@ -832,7 +832,7 @@ def _is_custom_binder(cursor, group_id):
     if not default_row or group_id == default_row[0]:
         return False
     row = cursor.execute(
-        'SELECT 1 FROM collection_groups WHERE id = ?', (group_id,)
+        'SELECT 1 FROM collection_groups WHERE id = ? AND set_code IS NULL', (group_id,)
     ).fetchone()
     return bool(row)
 
@@ -868,7 +868,6 @@ def remove_binder_membership(cursor, group_id, card_id):
         'DELETE FROM binder_cards WHERE group_id = ? AND card_id = ?',
         (group_id, card_id),
     )
-    _touch_group(cursor, group_id)
 
 
 def get_collection_quantity(card_id, is_foil=False):
@@ -2475,11 +2474,8 @@ def add_card_to_collection_group(group_id):
     if not _is_custom_binder(cursor, group_id):
         conn.close()
         return jsonify({'success': False, 'message': 'Not a custom binder'}), 400
-    owned = cursor.execute(
-        'SELECT COALESCE(SUM(quantity), 0) FROM user_collection WHERE card_id = ?',
-        (card_id,),
-    ).fetchone()[0]
-    if not owned:
+    non_foil_qty, foil_qty = get_collection_totals(card_id)
+    if non_foil_qty + foil_qty <= 0:
         conn.close()
         return jsonify({'success': False, 'message': 'Card is not in My Collection'}), 400
     add_binder_membership(cursor, group_id, card_id)
@@ -2502,6 +2498,7 @@ def remove_card_from_collection_group(group_id):
         conn.close()
         return jsonify({'success': False, 'message': 'Not a custom binder'}), 400
     remove_binder_membership(cursor, group_id, card_id)
+    _touch_group(cursor, group_id)
     conn.commit()
     conn.close()
     return jsonify({'success': True, 'message': 'Removed from binder'})
