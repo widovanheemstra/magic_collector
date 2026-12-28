@@ -1223,7 +1223,8 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 }
 .mc-adv-card-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mc-adv-card-img {
-  width: 100%;
+  width: 150px;
+  max-width: 100%;
   height: auto;
   aspect-ratio: 488 / 680;
   object-fit: cover;
