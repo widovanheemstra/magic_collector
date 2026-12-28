@@ -1371,6 +1371,7 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   align-items: center;
   gap: 4px;
 }
+.mc-set-tags:empty { display: none; }
 .mc-set-tag {
   display: inline-flex;
   align-items: center;

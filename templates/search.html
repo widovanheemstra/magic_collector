@@ -26,8 +26,7 @@
             </label>
 
             <div class="mc-set-picker">
-                {% if selected_set_tags %}
-                <div class="mc-set-tags" aria-label="Selected sets">
+                <div class="mc-set-tags" data-set-tags aria-label="Selected sets">
                     {% for tag in selected_set_tags %}
                     <span class="mc-set-tag" title="{{ tag.name }}">{{ tag.label }}</span>
                     {% endfor %}
@@ -35,13 +34,13 @@
                     <span class="mc-set-tag mc-set-tag-more" title="More sets selected">..</span>
                     {% endif %}
                 </div>
-                {% endif %}
                 <input type="text" id="setFilterInput" class="mc-input mc-set-filter-input"
                        data-set-filter placeholder="Filter sets…"
                        aria-label="Filter sets" autocomplete="off">
                 <div class="mc-set-options">
                     {% for s in all_sets %}
                     <label class="mc-check mc-set-option" data-set-option
+                           data-set-name="{{ s.name }}"
                            data-set-text="{{ (s.name ~ ' ' ~ s.code)|lower }}"
                            data-set-owned="{{ '1' if s.owned else '0' }}">
                         <input type="checkbox" name="set" value="{{ s.code }}" {% if s.code in selected_sets %}checked{% endif %}>
@@ -172,6 +171,41 @@
             });
         });
     }
+
+    /* Keep the collapsed selected-set tags in sync with the checkboxes. */
+    var setTags = document.querySelector('[data-set-tags]');
+    function renderSetTags() {
+        if (!setTags) return;
+        var checkboxes = Array.prototype.slice.call(
+            document.querySelectorAll('input[name="set"]:checked')
+        );
+        var names = checkboxes.map(function (box) {
+            var option = box.closest('[data-set-option]');
+            return (option && option.getAttribute('data-set-name')) || box.value;
+        });
+        var model = window.mcSetTagModel
+            ? window.mcSetTagModel(names)
+            : { tags: names.map(function (n) { return { name: n, label: n }; }), overflow: false };
+        setTags.innerHTML = '';
+        model.tags.forEach(function (tag) {
+            var span = document.createElement('span');
+            span.className = 'mc-set-tag';
+            span.title = tag.name;
+            span.textContent = tag.label;
+            setTags.appendChild(span);
+        });
+        if (model.overflow) {
+            var more = document.createElement('span');
+            more.className = 'mc-set-tag mc-set-tag-more';
+            more.title = 'More sets selected';
+            more.textContent = '..';
+            setTags.appendChild(more);
+        }
+    }
+    options.forEach(function (option) {
+        var box = option.querySelector('input[type="checkbox"]');
+        if (box) box.addEventListener('change', renderSetTags);
+    });
 
     /* Toggling "My collection only" reloads the set list to owned sets only. */
     var form = document.querySelector('.mc-search-form');

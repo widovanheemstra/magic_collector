@@ -614,7 +614,7 @@ def test_selected_sets_show_as_short_tags_with_overflow_marker(client, seed, sam
         ('set', 'tst'), ('set', 'xyz'), ('set', 's3'), ('set', 's4'),
     ]).get_data(as_text=True)
     assert four.count('class="mc-set-tag"') == 4
-    assert 'mc-set-tag-more' not in four
+    assert '<span class="mc-set-tag mc-set-tag-more"' not in four
 
     five = client.get('/search', query_string=[
         ('set', 'tst'), ('set', 'xyz'), ('set', 's3'), ('set', 's4'), ('set', 's5'),

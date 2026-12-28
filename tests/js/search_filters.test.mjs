@@ -25,3 +25,29 @@ test('set filter matches name or code case-insensitively', () => {
 test('set filter hides options that do not contain the typed text', () => {
     assert.equal(mcSetOptionMatches('Test Set tst', 'zzz'), false);
 });
+const mcSetTagModel = sandbox.mcSetTagModel;
+
+test('selected set tags shorten long names to 12 chars with two dots', () => {
+    const model = mcSetTagModel(['Test Set', 'A Very Long Set Name Here']);
+    assert.deepEqual(model.tags.map((t) => [t.name, t.label]), [
+        ['Test Set', 'Test Set'],
+        ['A Very Long Set Name Here', 'A Very Long ..'],
+    ]);
+    assert.equal(model.overflow, false);
+});
+
+test('selected set tags cap at four names and flag overflow', () => {
+    const model = mcSetTagModel(['A', 'B', 'C', 'D', 'E', 'F']);
+    assert.equal(model.tags.length, 4);
+    assert.equal(model.overflow, true);
+
+    const exact = mcSetTagModel(['A', 'B', 'C', 'D']);
+    assert.equal(exact.tags.length, 4);
+    assert.equal(exact.overflow, false);
+});
+
+test('empty selection produces no tags', () => {
+    const model = mcSetTagModel([]);
+    assert.equal(model.tags.length, 0);
+    assert.equal(model.overflow, false);
+});
