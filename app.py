@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from dotenv import load_dotenv
 
 from card_names import normalize_card_name, normalize_card_faces
+from search_text import normalize_search_text
 
 # Load environment variables from .env file
 load_dotenv()
@@ -16,6 +17,7 @@ load_dotenv()
 # MTG color symbol mapping
 COLOR_SYMBOLS = {'W': 0, 'U': 1, 'B': 2, 'R': 3, 'G': 4}
 COLOR_NAMES = ['White', 'Blue', 'Black', 'Red', 'Green']
+COLOR_ORDER = 'WUBRG'
 RARITY_ORDER = {'common': 0, 'uncommon': 1, 'rare': 2, 'mythic': 3}
 
 app = Flask(__name__)
@@ -358,32 +360,33 @@ def strftime_filter(timestamp, format_string='%Y-%m-%d %H:%M'):
     return 'N/A'
 
 MANA_SYMBOL_RE = re.compile(r'\{([^{}]+)\}')
-VALID_COLOR_CODES = ('W', 'U', 'B', 'R', 'G', 'C')
-
-
-def normalize_search_text(text):
-    """Normalize text for matching, including symbol-aware card text.
-
-    Both the query and the stored oracle text pass through this, so ``{R}``
-    and ``{r}`` match, hybrid symbols match regardless of component order
-    (``{W/U}`` == ``{U/W}``), and line breaks/extra whitespace collapse.
-    """
-    if not text:
-        return ''
-    value = str(text).lower()
-
-    def canonical_symbol(match):
-        parts = [part.strip() for part in match.group(1).split('/') if part.strip()]
-        return '{' + '/'.join(sorted(parts)) + '}'
-
-    value = MANA_SYMBOL_RE.sub(canonical_symbol, value)
-    return re.sub(r'\s+', ' ', value).strip()
+VALID_COLOR_CODES = tuple(COLOR_ORDER) + ('C',)
 
 
 def _like_pattern(text):
     """Wrap text in %...% for LIKE, escaping backslash, % and _ wildcards."""
     escaped = str(text).replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
     return f'%{escaped}%'
+
+
+def _wildcard_pattern(text):
+    """Wrap text in *...* for an Elasticsearch wildcard query."""
+    escaped = str(text).replace('\\', '\\\\').replace('*', '\\*').replace('?', '\\?')
+    return f'*{escaped}*'
+
+
+def _color_filter_parts(colors, color_mode):
+    """Describe a color-identity filter as (included, excluded, colorless_only).
+
+    exact mode is AND: every selected WUBRG color must be in the identity, and
+    selecting C adds the requirement that the identity is empty. Commander mode
+    is subset: every color NOT selected is excluded, so colorless cards (empty
+    identity) fit any selection.
+    """
+    wubrg_colors = [color for color in colors if color != 'C']
+    if color_mode == 'commander':
+        return [], [color for color in COLOR_ORDER if color not in wubrg_colors], False
+    return wubrg_colors, [], 'C' in colors
 
 
 @app.template_filter('mana_symbols')
@@ -542,6 +545,16 @@ def init_db():
         )
     ''')
     
+    # Card keyword abilities (used by the structured abilities search field).
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS card_keywords (
+            card_id TEXT NOT NULL,
+            keyword TEXT NOT NULL,
+            PRIMARY KEY (card_id, keyword),
+            FOREIGN KEY (card_id) REFERENCES cards (id)
+        )
+    ''')
+
     # Create card_legalities_history table
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS card_legalities_history (
@@ -826,6 +839,20 @@ def save_legalities_history(cursor, card_id, legalities_data):
                 INSERT INTO card_legalities_history (card_id, format_name, legality_status)
                 VALUES (?, ?, ?)
             ''', (card_id, format_name, status))
+
+def save_card_keywords(cursor, card_id, keywords):
+    """Replace a card's keyword abilities in card_keywords."""
+    if not card_id:
+        return
+    cursor.execute('DELETE FROM card_keywords WHERE card_id = ?', (card_id,))
+    for keyword in keywords or []:
+        name = str(keyword).strip()
+        if name:
+            cursor.execute(
+                'INSERT OR IGNORE INTO card_keywords (card_id, keyword) VALUES (?, ?)',
+                (card_id, name),
+            )
+
 
 def save_prices_history(cursor, card_id, prices_data):
     """Save prices history for a card"""
@@ -1200,10 +1227,11 @@ def store_cards(cards_data, set_code):
             card_faces
         ))
         
-        # Save legalities and prices history
+        # Save legalities, keywords and prices history
         card_id = card_data.get('id')
         if card_id:
             save_legalities_history(cursor, card_id, card_data.get('legalities', {}))
+            save_card_keywords(cursor, card_id, card_data.get('keywords', []))
             save_prices_history(cursor, card_id, card_data.get('prices', {}))
     
     conn.commit()
@@ -2069,9 +2097,9 @@ def search_cards():
     filter forces SQLite because it only applies to cards already in the local
     collection."""
     query = request.args.get('q', '').strip()
-    card_name = (request.args.get('name') or request.args.get('card_name') or '').strip()
-    card_text = (request.args.get('text') or request.args.get('card_text') or '').strip()
-    card_type = (request.args.get('type') or request.args.get('card_type') or '').strip()
+    card_name = (request.args.get('name') or '').strip()
+    card_text = (request.args.get('text') or '').strip()
+    card_type = (request.args.get('type') or '').strip()
     abilities = (request.args.get('abilities') or '').strip()
 
     sets = []
@@ -2148,7 +2176,7 @@ def search_cards():
     total_results = 0
     engine = 'SQLite'
 
-    wubrg_colors = [color for color in colors if color != 'C']
+    included_colors, excluded_colors, require_colorless = _color_filter_parts(colors, color_mode)
 
     use_es_client, es_index = es_search_backend()
     if use_es_client and not owned:
@@ -2167,22 +2195,37 @@ def search_cards():
             if cmc is not None:
                 must.append({'term': {'cmc': cmc}})
             if card_name:
-                must.append({'match': {'name': {'query': card_name, 'operator': 'and'}}})
+                must.append({'wildcard': {'name.keyword': {
+                    'value': _wildcard_pattern(card_name), 'case_insensitive': True,
+                }}})
             if card_text:
-                must.append({'match_phrase': {'oracle_text': card_text}})
+                must.append({'wildcard': {'oracle_text_search': {
+                    'value': _wildcard_pattern(normalize_search_text(card_text)),
+                }}})
             if card_type:
-                must.append({'match': {'type_line': {'query': card_type, 'operator': 'and'}}})
+                must.append({'wildcard': {'type_line.keyword': {
+                    'value': _wildcard_pattern(card_type), 'case_insensitive': True,
+                }}})
             if abilities:
-                must.append({'match_phrase': {'oracle_text': abilities}})
-            if colors:
-                if color_mode == 'commander':
-                    for excluded in [color for color in 'WUBRG' if color not in wubrg_colors]:
-                        must_not.append({'term': {'color_identity': excluded}})
-                else:
-                    for color in wubrg_colors:
-                        must.append({'term': {'color_identity': color}})
-                    if 'C' in colors:
-                        must_not.append({'exists': {'field': 'color_identity'}})
+                ability_pattern = _wildcard_pattern(normalize_search_text(abilities))
+                keyword_match = {'wildcard': {'keywords': {
+                    'value': ability_pattern, 'case_insensitive': True,
+                }}}
+                # Legacy documents without keywords still fall back to oracle text.
+                oracle_fallback = {'bool': {
+                    'must': [{'wildcard': {'oracle_text_search': {'value': ability_pattern}}}],
+                    'must_not': [{'exists': {'field': 'keywords'}}],
+                }}
+                must.append({'bool': {
+                    'should': [keyword_match, oracle_fallback],
+                    'minimum_should_match': 1,
+                }})
+            for color in included_colors:
+                must.append({'term': {'color_identity': color}})
+            for color in excluded_colors:
+                must_not.append({'term': {'color_identity': color}})
+            if require_colorless:
+                must_not.append({'exists': {'field': 'color_identity'}})
             if price_min is not None or price_max is not None:
                 rng = {}
                 if price_min is not None:
@@ -2296,19 +2339,22 @@ def search_cards():
             conds.append("c.type_line LIKE ? ESCAPE '\\'")
             params.append(_like_pattern(card_type))
         if abilities:
-            conds.append("mc_norm_text(c.oracle_text) LIKE ? ESCAPE '\\'")
-            params.append(_like_pattern(normalize_search_text(abilities)))
-        if colors:
-            if color_mode == 'commander':
-                for excluded in [color for color in 'WUBRG' if color not in wubrg_colors]:
-                    conds.append("COALESCE(c.color_identity, '[]') NOT LIKE ?")
-                    params.append(f'%"{excluded}"%')
-            else:
-                for color in wubrg_colors:
-                    conds.append('c.color_identity LIKE ?')
-                    params.append(f'%"{color}"%')
-                if 'C' in colors:
-                    conds.append('COALESCE(json_array_length(c.color_identity), 0) = 0')
+            pattern = _like_pattern(normalize_search_text(abilities))
+            conds.append(
+                "(EXISTS (SELECT 1 FROM card_keywords k "
+                "WHERE k.card_id = c.id AND k.keyword LIKE ? ESCAPE '\\') "
+                "OR (NOT EXISTS (SELECT 1 FROM card_keywords k WHERE k.card_id = c.id) "
+                "AND mc_norm_text(c.oracle_text) LIKE ? ESCAPE '\\'))"
+            )
+            params += [pattern, pattern]
+        for color in included_colors:
+            conds.append('c.color_identity LIKE ?')
+            params.append(f'%"{color}"%')
+        for color in excluded_colors:
+            conds.append("COALESCE(c.color_identity, '[]') NOT LIKE ?")
+            params.append(f'%"{color}"%')
+        if require_colorless:
+            conds.append('COALESCE(json_array_length(c.color_identity), 0) = 0')
         if owned:
             conds.append('EXISTS (SELECT 1 FROM user_collection x WHERE x.card_id = c.id)')
         if price_min is not None:
@@ -2345,17 +2391,20 @@ def search_cards():
 
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
+    cursor.execute('''
+        SELECT s.code, s.name,
+               EXISTS (SELECT 1 FROM cards c JOIN user_collection uc ON uc.card_id = c.id
+                       WHERE c.set_code = s.code) AS owned
+        FROM sets s
+        WHERE s.code IS NOT NULL
+        ORDER BY s.name
+    ''')
+    all_sets = [
+        {'code': code, 'name': name, 'owned': bool(owned_flag)}
+        for code, name, owned_flag in cursor.fetchall()
+    ]
     if owned:
-        cursor.execute('''
-            SELECT DISTINCT s.code, s.name
-            FROM sets s
-            JOIN cards c ON c.set_code = s.code
-            WHERE EXISTS (SELECT 1 FROM user_collection uc WHERE uc.card_id = c.id)
-            ORDER BY s.name
-        ''')
-    else:
-        cursor.execute('SELECT DISTINCT code, name FROM sets WHERE code IS NOT NULL ORDER BY name')
-    all_sets = [{'code': code, 'name': name} for code, name in cursor.fetchall()]
+        all_sets = [s for s in all_sets if s['owned']]
     conn.close()
 
     return render_template('search.html',
@@ -3354,10 +3403,11 @@ def store_single_card(card_data):
         card_faces
     ))
     
-    # Save legalities and prices history
+    # Save legalities, keywords and prices history
     card_id = card_data.get('id')
     if card_id:
         save_legalities_history(cursor, card_id, card_data.get('legalities', {}))
+        save_card_keywords(cursor, card_id, card_data.get('keywords', []))
         save_prices_history(cursor, card_id, card_data.get('prices', {}))
     
     conn.commit()
@@ -3746,7 +3796,6 @@ DECK_TYPE_PLURAL = {
 }
 DECK_TYPE_ORDER = ['Creatures', 'Planeswalkers', 'Battles', 'Instants', 'Sorceries',
                    'Artifacts', 'Enchantments', 'Lands', 'Other']
-COLOR_ORDER = 'WUBRG'
 
 
 def group_deck_rows_by_type(rows):

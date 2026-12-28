@@ -1,4 +1,15 @@
+import re
+
 import app as app_module
+from search_text import normalize_search_text
+
+
+def _seed_storm_captain(seed):
+    return seed.card(
+        'Storm Captain', set_code='tst', collector_number='9',
+        type_line='Creature — Human Wizard', oracle_text='Flying', keywords=['Flying'],
+        colors=['U', 'R'], color_identity=['U', 'R'],
+    )
 
 
 def test_search_finds_cards_by_name_or_text_via_sqlite(client, sample_data):
@@ -109,11 +120,7 @@ def test_color_pips_are_multiselect_with_a_selected_state_and_colorless(client, 
 
 
 def test_exact_color_mode_ands_all_selected_colors(client, seed, sample_data):
-    seed.card(
-        'Storm Captain', set_code='tst', collector_number='9',
-        type_line='Creature — Human Wizard', oracle_text='Flying',
-        colors=['U', 'R'], color_identity=['U', 'R'],
-    )
+    _seed_storm_captain(seed)
 
     both = client.get('/search', query_string=[
         ('colors', 'R'), ('colors', 'U'), ('color_mode', 'exact'),
@@ -135,11 +142,7 @@ def test_exact_color_mode_ands_all_selected_colors(client, seed, sample_data):
 
 
 def test_commander_color_mode_accepts_identity_subset_of_selection(client, seed, sample_data):
-    seed.card(
-        'Storm Captain', set_code='tst', collector_number='9',
-        type_line='Creature — Human Wizard', oracle_text='Flying',
-        colors=['U', 'R'], color_identity=['U', 'R'],
-    )
+    _seed_storm_captain(seed)
 
     red = client.get('/search', query_string={
         'colors': 'R', 'color_mode': 'commander',
@@ -255,6 +258,24 @@ def test_structured_name_type_and_abilities_fields_filter_on_sqlite(client, samp
     assert 'No cards match' in composed
 
 
+def test_abilities_filter_uses_keyword_abilities_not_incidental_oracle_text(client, seed, sample_data):
+    _seed_storm_captain(seed)
+    seed.card(
+        'Flightless Grunt', set_code='tst', collector_number='11',
+        type_line='Creature — Goblin', keywords=['Trample'],
+        oracle_text='Target creature gains flying until end of turn.',
+    )
+    html = client.get('/search', query_string={'abilities': 'Flying'}).get_data(as_text=True)
+    assert 'Storm Captain' in html
+    assert 'Flightless Grunt' not in html
+    assert '1 result · via SQLite' in html
+
+    trample = client.get('/search', query_string={'abilities': 'Trample'}).get_data(as_text=True)
+    assert 'Flightless Grunt' in trample
+    assert 'Storm Captain' not in trample
+    assert '1 result · via SQLite' in trample
+
+
 def test_structured_card_text_is_symbol_aware_on_sqlite(client, seed, sample_data):
     seed.card(
         'Cinder Rock', set_code='tst', collector_number='9', type_line='Artifact',
@@ -281,34 +302,44 @@ def test_structured_card_text_is_symbol_aware_on_sqlite(client, seed, sample_dat
         assert 'Hybrid Charm' in html, query
 
 
+def test_ingested_card_keywords_feed_abilities_search(client, seed, monkeypatch):
+    seed.set('tst', 'Test Set')
+    payload = {
+        'id': 'tst-sky-dancer', 'name': 'Sky Dancer', 'set': 'tst', 'set_id': 'TST',
+        'set_name': 'Test Set', 'collector_number': '1', 'rarity': 'common',
+        'mana_cost': '{1}{W}', 'cmc': 2, 'type_line': 'Creature — Bird',
+        'oracle_text': 'Flying', 'colors': ['W'], 'color_identity': ['W'],
+        'keywords': ['Flying'], 'prices': {'usd': '0.10'},
+        'legalities': {}, 'games': ['paper'], 'finishes': ['nonfoil'],
+    }
+    monkeypatch.setattr(app_module, 'get_cards_by_set', lambda set_code: [payload])
+    assert client.post('/fetch_cards/tst').get_json()['success'] is True
+
+    html = client.get('/search', query_string={'abilities': 'Flying'}).get_data(as_text=True)
+    assert 'Sky Dancer' in html
+    assert '1 result · via SQLite' in html
+
+
 # --- Elasticsearch backend parity -------------------------------------------
 
 class FakeElasticsearch:
-    """Minimal ES stand-in evaluating the query clauses the search route sends.
+    """Minimal ES stand-in evaluating the clauses or query shapes the route sends.
 
-    Clause behavior follows Elasticsearch semantics (keyword terms, analyzed
-    match/match_phrase tokens, exists, ranges) so the route is exercised end to
-    end when the backend is available.
+    Clause behavior follows Elasticsearch semantics for the features the search
+    route uses: keyword term/terms, wildcard on keyword fields, exists, bool,
+    and numeric ranges. This lets the route be exercised end to end when the
+    backend is available.
     """
 
     def __init__(self, docs):
         self.docs = docs
-        self.bodies = []
 
     def search(self, index, body):
-        self.bodies.append(body)
         query = body.get('query', {})
         if 'match_all' in query:
             matched = list(self.docs)
         else:
-            bool_query = query.get('bool', {})
-            must = bool_query.get('must', [])
-            must_not = bool_query.get('must_not', [])
-            matched = [
-                doc for doc in self.docs
-                if all(_es_clause_matches(doc, clause) for clause in must)
-                and not any(_es_clause_matches(doc, clause) for clause in must_not)
-            ]
+            matched = [doc for doc in self.docs if _es_clause_matches(doc, query)]
         start = body.get('from', 0)
         size = body.get('size', len(matched))
         page = matched[start:start + size]
@@ -320,19 +351,56 @@ class FakeElasticsearch:
         }
 
 
-def _es_tokens(value):
-    import re
-    return re.findall(r'[a-z0-9]+', str(value or '').lower())
-
-
 def _es_values(doc, field):
-    value = doc.get(field)
+    if field in doc:
+        value = doc[field]
+    elif field.endswith('.keyword') and field[:-len('.keyword')] in doc:
+        value = doc[field[:-len('.keyword')]]
+    else:
+        value = doc
+        for part in field.split('.'):
+            if isinstance(value, dict) and part in value:
+                value = value[part]
+            else:
+                return []
     if isinstance(value, list):
         return value
     return [] if value is None else [value]
 
 
+def _wildcard_regex(pattern):
+    out = []
+    i = 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == '\\' and i + 1 < len(pattern):
+            out.append(re.escape(pattern[i + 1]))
+            i += 2
+            continue
+        if char == '*':
+            out.append('.*')
+        elif char == '?':
+            out.append('.')
+        else:
+            out.append(re.escape(char))
+        i += 1
+    return ''.join(out)
+
+
 def _es_clause_matches(doc, clause):
+    if 'bool' in clause:
+        bool_query = clause['bool']
+        must = bool_query.get('must', [])
+        must_not = bool_query.get('must_not', [])
+        should = bool_query.get('should', [])
+        if not all(_es_clause_matches(doc, c) for c in must):
+            return False
+        if any(_es_clause_matches(doc, c) for c in must_not):
+            return False
+        if should:
+            minimum = bool_query.get('minimum_should_match', 0 if must else 1)
+            return sum(1 for c in should if _es_clause_matches(doc, c)) >= minimum
+        return True
     if 'term' in clause:
         field, spec = next(iter(clause['term'].items()))
         wanted = spec.get('value', spec) if isinstance(spec, dict) else spec
@@ -341,22 +409,12 @@ def _es_clause_matches(doc, clause):
         field, wanted = next(iter(clause['terms'].items()))
         allowed = {str(value) for value in wanted}
         return any(str(value) in allowed for value in _es_values(doc, field))
-    if 'match' in clause:
-        field, spec = next(iter(clause['match'].items()))
-        wanted = spec.get('query') if isinstance(spec, dict) else spec
-        tokens = _es_tokens(' '.join(str(value) for value in _es_values(doc, field)))
-        return all(token in tokens for token in _es_tokens(wanted))
-    if 'match_phrase' in clause:
-        field, spec = next(iter(clause['match_phrase'].items()))
-        wanted = spec.get('query') if isinstance(spec, dict) else spec
-        tokens = _es_tokens(' '.join(str(value) for value in _es_values(doc, field)))
-        wanted_tokens = _es_tokens(wanted)
-        if not wanted_tokens:
-            return True
-        return any(
-            tokens[i:i + len(wanted_tokens)] == wanted_tokens
-            for i in range(len(tokens) - len(wanted_tokens) + 1)
-        )
+    if 'wildcard' in clause:
+        field, spec = next(iter(clause['wildcard'].items()))
+        pattern = spec.get('value', spec) if isinstance(spec, dict) else spec
+        flags = re.IGNORECASE if isinstance(spec, dict) and spec.get('case_insensitive') else 0
+        regex = _wildcard_regex(str(pattern))
+        return any(re.fullmatch(regex, str(value), flags) for value in _es_values(doc, field))
     if 'exists' in clause:
         return bool(_es_values(doc, clause['exists']['field']))
     if 'range' in clause:
@@ -373,10 +431,13 @@ def _es_clause_matches(doc, clause):
 
 def _es_card(card_id, name, set_code, set_name, type_line, oracle_text, rarity='common',
              collector_number='1', mana_cost='', cmc=0, color_identity=(),
-             prices=None):
+             keywords=(), prices=None):
     return {
         'id': card_id, 'name': name, 'set_code': set_code, 'set_name': set_name,
-        'type_line': type_line, 'oracle_text': oracle_text, 'rarity': rarity,
+        'type_line': type_line, 'oracle_text': oracle_text,
+        'oracle_text_search': normalize_search_text(oracle_text),
+        'keywords': list(keywords),
+        'rarity': rarity,
         'collector_number': collector_number, 'mana_cost': mana_cost, 'cmc': cmc,
         'color_identity': list(color_identity), 'power': None, 'toughness': None,
         'prices': prices or {'usd': 0.25, 'eur': 0.20, 'usd_foil': 1.0, 'eur_foil': 0.9},
@@ -391,15 +452,24 @@ def _es_fixture():
                  mana_cost='{R}', cmc=1),
         _es_card('xyz-tide', 'Tide Caller', 'xyz', 'Other Set', 'Creature — Merfolk Wizard',
                  'Islandwalk', rarity='uncommon', collector_number='17',
-                 color_identity=['U'], mana_cost='{1}{U}', cmc=2),
+                 color_identity=['U'], mana_cost='{1}{U}', cmc=2,
+                 keywords=['Islandwalk']),
         _es_card('tst-steel', 'Steel Guardian', 'tst', 'Test Set',
                  'Artifact Creature — Golem', 'Vigilance', rarity='rare',
-                 collector_number='42', mana_cost='{3}', cmc=3),
+                 collector_number='42', mana_cost='{3}', cmc=3,
+                 keywords=['Vigilance']),
         _es_card('tst-storm', 'Storm Captain', 'tst', 'Test Set',
                  'Creature — Human Wizard', 'Flying', collector_number='9',
-                 color_identity=['U', 'R']),
+                 color_identity=['U', 'R'], keywords=['Flying']),
         _es_card('tst-cinder', 'Cinder Rock', 'tst', 'Test Set', 'Artifact',
                  '{T}: Add {R}.', collector_number='10'),
+        _es_card('tst-hybrid', 'Hybrid Charm', 'tst', 'Test Set', 'Instant',
+                 '{W/U} deals 1 damage.', collector_number='12',
+                 color_identity=['W', 'U']),
+        _es_card('tst-flightless', 'Flightless Grunt', 'tst', 'Test Set',
+                 'Creature — Goblin',
+                 'Target creature gains flying until end of turn.',
+                 collector_number='11', color_identity=['R'], keywords=['Trample']),
     ]
 
 
@@ -408,29 +478,37 @@ def test_structured_fields_compose_on_elasticsearch_when_available(client, monke
     monkeypatch.setattr(app_module, 'es_search_backend', lambda: (fake, 'mtg_cards'))
 
     cases = [
-        ({'name': 'Tide'}, 'Tide Caller'),
+        ({'name': 'Tid'}, 'Tide Caller'),            # partial name matches like SQLite
         ({'text': 'Islandwalk'}, 'Tide Caller'),
         ({'text': '{R}'}, 'Cinder Rock'),
-        ({'type': 'Merfolk'}, 'Tide Caller'),
+        ({'text': '{U/W}'}, 'Hybrid Charm'),         # hybrid symbol order is normalized
+        ({'type': 'Merf'}, 'Tide Caller'),           # partial type matches like SQLite
         ({'abilities': 'Vigilance'}, 'Steel Guardian'),
     ]
     for params, expected in cases:
         html = client.get('/search', query_string=params).get_data(as_text=True)
         assert expected in html, params
         assert 'via Elasticsearch' in html, params
-        assert 'Ember Bolt' not in html or expected == 'Ember Bolt', params
+        assert 'Ember Bolt' not in html, params
 
-    # The combined request sends every field as a must clause.
-    fake.bodies.clear()
-    html = client.get('/search', query_string={
+    symbol_mismatch = client.get('/search', query_string={'text': '{W}'}).get_data(as_text=True)
+    assert 'Hybrid Charm' not in symbol_mismatch
+
+    combined = client.get('/search', query_string={
         'name': 'Tide', 'text': 'Islandwalk', 'type': 'Merfolk', 'abilities': 'Islandwalk',
     }).get_data(as_text=True)
-    assert 'Tide Caller' in html
+    assert 'Tide Caller' in combined
+    assert '1 result · via Elasticsearch' in combined
+
+
+def test_elasticsearch_abilities_use_keyword_abilities_not_incidental_oracle_text(client, monkeypatch):
+    fake = FakeElasticsearch(_es_fixture())
+    monkeypatch.setattr(app_module, 'es_search_backend', lambda: (fake, 'mtg_cards'))
+
+    html = client.get('/search', query_string={'abilities': 'Flying'}).get_data(as_text=True)
+    assert 'Storm Captain' in html
+    assert 'Flightless Grunt' not in html
     assert '1 result · via Elasticsearch' in html
-    must = fake.bodies[0]['query']['bool']['must']
-    assert {'match': {'name': {'query': 'Tide', 'operator': 'and'}}} in must
-    assert {'match_phrase': {'oracle_text': 'Islandwalk'}} in must
-    assert {'match': {'type_line': {'query': 'Merfolk', 'operator': 'and'}}} in must
 
 
 def test_elasticsearch_supports_multiple_sets_and_color_modes(client, monkeypatch):
@@ -441,7 +519,6 @@ def test_elasticsearch_supports_multiple_sets_and_color_modes(client, monkeypatc
     assert 'Ember Bolt' in multi
     assert 'Tide Caller' in multi
     assert 'Steel Guardian' in multi
-    assert {'terms': {'set_code': ['tst', 'xyz']}} in fake.bodies[-1]['query']['bool']['must']
 
     exact = client.get('/search', query_string=[
         ('colors', 'R'), ('colors', 'U'), ('color_mode', 'exact'),
@@ -472,4 +549,3 @@ def test_owned_only_forces_sqlite_even_when_elasticsearch_is_available(client, m
     html = client.get('/search', query_string={'owned': '1', 'name': 'Tide'}).get_data(as_text=True)
     assert 'Tide Caller' in html
     assert 'via SQLite' in html
-    assert fake.bodies == []

@@ -95,6 +95,8 @@ def create_index_mapping():
                     }
                 },
                 "oracle_text": {"type": "text"},
+                "oracle_text_search": {"type": "keyword", "ignore_above": 8192},
+                "keywords": {"type": "keyword"},
                 "power": {"type": "keyword"},
                 "toughness": {"type": "keyword"},
                 

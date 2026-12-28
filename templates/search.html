@@ -30,12 +30,14 @@
             My collection only
         </label>
 
-        <div class="mc-set-picker" data-set-picker>
+        <div class="mc-set-picker">
             <input type="text" id="setFilterInput" class="mc-input mc-set-filter-input"
                    data-set-filter placeholder="Filter sets…" aria-label="Filter sets" autocomplete="off">
-            <div class="mc-set-options" data-set-options>
+            <div class="mc-set-options">
                 {% for s in all_sets %}
-                <label class="mc-check mc-set-option" data-set-option data-set-text="{{ (s.name ~ ' ' ~ s.code)|lower }}">
+                <label class="mc-check mc-set-option" data-set-option
+                       data-set-text="{{ (s.name ~ ' ' ~ s.code)|lower }}"
+                       data-set-owned="{{ '1' if s.owned else '0' }}">
                     <input type="checkbox" name="set" value="{{ s.code }}" {% if s.code in selected_sets %}checked{% endif %}>
                     <span>{{ s.name }} ({{ s.code }})</span>
                 </label>
@@ -136,6 +138,9 @@
     var filterInput = document.getElementById('setFilterInput');
     var options = Array.prototype.slice.call(document.querySelectorAll('[data-set-option]'));
     if (filterInput) {
+        filterInput.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') event.preventDefault();
+        });
         filterInput.addEventListener('input', function () {
             var query = filterInput.value;
             options.forEach(function (option) {
@@ -151,7 +156,17 @@
     if (form) {
         var owned = form.querySelector('input[name="owned"]');
         if (owned) {
-            owned.addEventListener('change', function () { form.submit(); });
+            owned.addEventListener('change', function () {
+                if (owned.checked) {
+                    options.forEach(function (option) {
+                        if (option.getAttribute('data-set-owned') !== '1') {
+                            var box = option.querySelector('input[type="checkbox"]');
+                            if (box) box.checked = false;
+                        }
+                    });
+                }
+                form.submit();
+            });
         }
     }
 

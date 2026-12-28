@@ -1,10 +1,9 @@
-"""Run the Node regression tests for the SPA href resolver.
+"""Run the Node regression tests for the pure browser helpers.
 
-Seam 2 of ticket 02 (confirmed with the maintainer): the pure href
-resolution extracted from the base.html click router is tested with
-Node's built-in runner (zero npm dependencies) so the query-only-link
-bug class is covered as behaviour, not as markup. Skipped when node is
-not installed.
+Seam 2 of ticket 02 and the search-filters helper: pure helpers extracted from
+base.html / search.html are tested with Node's built-in runner (zero npm
+dependencies) so browser-side behavior is covered as behaviour, not markup.
+Skipped when node is not installed.
 """
 
 import shutil

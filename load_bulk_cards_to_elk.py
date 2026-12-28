@@ -16,6 +16,7 @@ from elasticsearch import Elasticsearch
 from elasticsearch.helpers import bulk
 
 from card_names import normalize_card_faces, normalize_card_name
+from search_text import normalize_search_text
 
 # Load environment variables from .env file
 load_dotenv()
@@ -157,6 +158,8 @@ def prepare_card_document(card_data):
             'cmc': card_data.get('cmc'),
             'type_line': type_line,
             'oracle_text': card_oracle_text,
+            'oracle_text_search': normalize_search_text(card_oracle_text),
+            'keywords': [str(k).strip() for k in (card_data.get('keywords') or []) if str(k).strip()],
             'power': card_data.get('power'),
             'toughness': card_data.get('toughness'),
             'colors': card_data.get('colors', []),

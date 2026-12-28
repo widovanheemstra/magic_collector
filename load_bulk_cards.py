@@ -205,10 +205,18 @@ def store_cards(cards_data, set_code=None):
                 card_faces
             ))
             
-            # Save legalities and prices history
+            # Save legalities, keywords and prices history
             card_id = card_data.get('id')
             if card_id:
                 save_legalities_history(cursor, card_id, card_data.get('legalities', {}))
+                cursor.execute('DELETE FROM card_keywords WHERE card_id = ?', (card_id,))
+                for keyword in card_data.get('keywords', []) or []:
+                    keyword_name = str(keyword).strip()
+                    if keyword_name:
+                        cursor.execute(
+                            'INSERT OR IGNORE INTO card_keywords (card_id, keyword) VALUES (?, ?)',
+                            (card_id, keyword_name),
+                        )
                 save_prices_history(cursor, card_id, card_data.get('prices', {}))
             
             success_count += 1

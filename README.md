@@ -293,7 +293,7 @@ uv run load_bulk_cards_to_elk.py
 
 The Elasticsearch index includes:
 
-- **Card Fields**: All fields from the SQLite `cards` table
+- **Card Fields**: All fields from the SQLite `cards` table, plus keyword abilities (`keywords`) and normalized symbol-aware card text (`oracle_text_search`)
 - **Prices History**: Nested documents with price_type, price_value, currency, and recorded_at
 - **Current Prices**: Object with USD, EUR, TIX prices
 - **Card Faces**: Nested array for double-faced cards

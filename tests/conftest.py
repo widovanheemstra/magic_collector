@@ -107,8 +107,13 @@ class Seed:
         _insert('sets', row)
         return row['code']
 
-    def card(self, name, set_code='tst', collector_number='1', **overrides):
-        """Insert one card; JSON columns accept Python objects or raw strings."""
+    def card(self, name, set_code='tst', collector_number='1', keywords=None, **overrides):
+        """Insert one card; JSON columns accept Python objects or raw strings.
+
+        `keywords` inserts keyword-ability rows into card_keywords (used by the
+        structured abilities search). When omitted, no rows exist and search
+        falls back to oracle text for legacy cards.
+        """
         with closing(connect()) as conn:
             set_row = conn.execute('SELECT name FROM sets WHERE code = ?', (set_code,)).fetchone()
         set_name = set_row['name'] if set_row else set_code
@@ -137,6 +142,14 @@ class Seed:
             row[key] = value
 
         _insert('cards', row)
+        if keywords:
+            with closing(connect()) as conn:
+                for keyword in keywords:
+                    conn.execute(
+                        'INSERT OR IGNORE INTO card_keywords (card_id, keyword) VALUES (?, ?)',
+                        (row['id'], keyword),
+                    )
+                conn.commit()
         return row['id']
 
     def binder(self, name):

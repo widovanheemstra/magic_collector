@@ -32,3 +32,12 @@
 - Tests: `tests/test_search.py`, `tests/js/search_filters.test.mjs`, `tests/test_static_assets.py` cover color pips/colorless/modes, owned-first + owned set list, multi-set selection, all structured fields on SQLite and Elasticsearch, owned-only forcing SQLite, existing filters and pagination.
 - `uv run pytest` → **97 passed**.
 - Unblocks: 08 (selection mode on search results).
+
+### 2026-12-28 — review fixes
+
+- Made card-text search symbol-aware on Elasticsearch too: shared `search_text.normalize_search_text` feeds both SQLite matching and a new normalized `oracle_text_search` keyword field in the ES index/bulk loader; name/type/text/abilities now use wildcard substring queries on keyword fields, giving SQLite/ES parity (partial words and hybrid symbol order included).
+- Added a `card_keywords` table and `keywords` ingestion (app set/single-card stores and the SQLite bulk loader), indexed into ES as `keywords`. Abilities search now matches keyword abilities (with an oracle-text fallback for legacy cards); a card whose rules text merely mentions "flying" no longer matches an `abilities=Flying` query.
+- Removed the raw ES query-DSL assertions from tests; ES parity is asserted through rendered results on a client-boundary fake. Shared the Storm Captain fixture setup, removed undocumented `card_*` aliases, folded the `.mc-seg-opt` CSS rule, and removed unused set-picker data attributes.
+- Fixed set-picker usability: Enter in the type-to-filter input no longer submits the search; checking "My collection only" unchecks non-owned sets before reloading the owned-only set list.
+- For an existing Elasticsearch index, re-run `create_elk_index.py` (new fields) and `load_bulk_cards_to_elk.py`; SQLite refreshes cards to fill `card_keywords`.
+- `uv run pytest` → **100 passed**.
