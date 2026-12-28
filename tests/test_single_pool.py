@@ -59,9 +59,12 @@ def test_init_db_folds_binder_and_set_group_quantities_into_pool_summing_duplica
     seed.set('xyz', 'Other Set')
     ember = seed.card('Ember Bolt', set_code=tst)
     tide = seed.card('Tide Caller', set_code='xyz')
+    ghost = seed.card('Ghost Card', set_code=tst, collector_number='9')
     my_collection = seed.my_collection()
     binder_a = seed.binder('Binder A')
     binder_b = seed.binder('Binder B')
+    binder_c = seed.binder('Binder C')
+    empty_binder = seed.binder('Empty Binder')
 
     _install_legacy_grouped_collection()
     with closing(connect()) as conn:
@@ -72,21 +75,25 @@ def test_init_db_folds_binder_and_set_group_quantities_into_pool_summing_duplica
         set_group = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
         conn.commit()
 
-    # Same card across the pool and two binders: quantities sum, foil split kept.
+    # Same card across the pool and three binders: quantities sum, foil split kept.
     _legacy_quantity(my_collection, ember, 1)
     _legacy_quantity(binder_a, ember, 2)
     _legacy_quantity(binder_b, ember, 3)
+    _legacy_quantity(binder_c, ember, 4)
     _legacy_quantity(my_collection, ember, 1, is_foil=True)
     _legacy_quantity(binder_a, ember, 1, is_foil=True)
     # Set group rows fold in the same way as custom binders.
     _legacy_quantity(set_group, tide, 2)
     _legacy_quantity(binder_b, tide, 1)
+    # Zero-quantity legacy rows must not create pool rows or memberships.
+    _legacy_quantity(empty_binder, ghost, 0)
 
     app_module.init_db()
 
     # Pool holds the summed quantities per finish, one row per card and finish.
-    assert _pool_rows(ember) == {False: 6, True: 2}
+    assert _pool_rows(ember) == {False: 10, True: 2}
     assert _pool_rows(tide) == {False: 3}
+    assert _pool_rows(ghost) == {}
     with closing(connect()) as conn:
         assert conn.execute('SELECT COUNT(*) FROM user_collection').fetchone()[0] == 3
         columns = [r[1] for r in conn.execute('PRAGMA table_info(user_collection)')]
@@ -97,7 +104,7 @@ def test_init_db_folds_binder_and_set_group_quantities_into_pool_summing_duplica
             'SELECT COUNT(*) FROM collection_groups WHERE set_code IS NOT NULL'
         ).fetchone()[0] == 0
         group_names = {r[0] for r in conn.execute('SELECT name FROM collection_groups')}
-        assert {'My Collection', 'Binder A', 'Binder B'}.issubset(group_names)
+        assert {'My Collection', 'Binder A', 'Binder B', 'Binder C'}.issubset(group_names)
 
         memberships = {
             (gid, card_id)
@@ -107,7 +114,9 @@ def test_init_db_folds_binder_and_set_group_quantities_into_pool_summing_duplica
         }
         assert (binder_a, ember) in memberships
         assert (binder_b, ember) in memberships
+        assert (binder_c, ember) in memberships
         assert (binder_b, tide) in memberships
+        assert (empty_binder, ghost) not in memberships
         # The default pool is not a membership; set groups are not memberships.
         assert all(gid != my_collection for gid, _ in memberships)
         assert all(gid != set_group for gid, _ in memberships)
@@ -229,13 +238,50 @@ def test_binder_page_shows_pool_quantity(client, seed, sample_data):
 def test_update_quantity_from_binder_edits_pool(client, db, sample_data):
     favorites = sample_data.binder_ids['favorites']
     tide = sample_data.card_ids['tide']
+    steel = sample_data.card_ids['steel']
 
     resp = client.post('/update_collection_quantity', json={
         'card_id': tide, 'quantity': 5, 'is_foil': False, 'group_id': favorites,
     })
     assert resp.get_json()['success'] is True
-
     assert _pool_rows(tide) == {False: 5}
+
+    # Quantity edits change ownership only; they never add binder membership.
+    client.post('/update_collection_quantity', json={
+        'card_id': steel, 'quantity': 5, 'is_foil': False, 'group_id': favorites,
+    })
+    assert _pool_rows(steel) == {False: 5}
+    assert db.execute(
+        'SELECT 1 FROM binder_cards WHERE group_id = ? AND card_id = ?',
+        (favorites, steel),
+    ).fetchone() is None
+    # Reducing a member's quantity to zero removes the pool row, not membership.
+    client.post('/update_collection_quantity', json={
+        'card_id': tide, 'quantity': 0, 'is_foil': False, 'group_id': favorites,
+    })
+    assert _pool_rows(tide) == {}
+    assert db.execute(
+        'SELECT 1 FROM binder_cards WHERE group_id = ? AND card_id = ?',
+        (favorites, tide),
+    ).fetchone() is not None
+
+
+def test_add_to_collection_from_card_detail_with_binder_increments_pool(client, db, sample_data):
+    favorites = sample_data.binder_ids['favorites']
+    ember = sample_data.card_ids['ember']
+
+    resp = client.post('/add_to_collection', json={
+        'card_id': ember, 'quantity': 1, 'is_foil': False, 'group_id': favorites,
+    })
+    assert resp.get_json()['success'] is True
+    assert resp.get_json()['non_foil_qty'] == 4
+
+    # Incremented (not overwritten) in the pool, and added to binder membership.
+    assert _pool_rows(ember) == {False: 4, True: 1}
+    assert db.execute(
+        'SELECT 1 FROM binder_cards WHERE group_id = ? AND card_id = ?',
+        (favorites, ember),
+    ).fetchone() is not None
 
 
 def test_deleting_binder_keeps_pool_ownership(client, db, sample_data):
@@ -256,18 +302,40 @@ def test_adding_deck_to_collection_writes_pool_and_binder_membership(
 ):
     ember = sample_data.card_ids['ember']
     tide = sample_data.card_ids['tide']
+    steel = sample_data.card_ids['steel']
     deck_id = sample_data.deck_id
 
     resp = client.post(f'/deck/{deck_id}/add_to_collection')
     assert resp.get_json()['success'] is True
 
-    # Pool started with Ember 3 non-foil + 1 foil / Tide 2 non-foil; deck adds 4 / 2.
-    assert _pool_rows(ember) == {False: 7, True: 1}
-    assert _pool_rows(tide) == {False: 4}
+    # Pool holds at least the deck's counts without inflating copies already owned:
+    # Ember 3 non-foil -> 4 (deck needs 4), 1 foil unchanged; Tide 2 stays 2;
+    # Steel 1 stays 1.
+    assert _pool_rows(ember) == {False: 4, True: 1}
+    assert _pool_rows(tide) == {False: 2}
+    assert _pool_rows(steel) == {False: 1}
     group_id = resp.get_json()['group_id']
     member_card_ids = {
         r[0] for r in db.execute(
             'SELECT card_id FROM binder_cards WHERE group_id = ?', (group_id,)
         )
     }
-    assert {ember, tide, sample_data.card_ids['steel']}.issubset(member_card_ids)
+    assert {ember, tide, steel}.issubset(member_card_ids)
+
+    # Re-adding the same deck does not double-count ownership.
+    resp = client.post(f'/deck/{deck_id}/add_to_collection')
+    assert resp.get_json()['success'] is True
+    assert _pool_rows(ember) == {False: 4, True: 1}
+    assert _pool_rows(tide) == {False: 2}
+
+
+def test_clear_collection_clears_pool_and_binder_membership(client, db, sample_data):
+    favorites = sample_data.binder_ids['favorites']
+
+    resp = client.post('/clear_collection')
+    assert resp.get_json()['success'] is True
+
+    assert db.execute('SELECT COUNT(*) FROM user_collection').fetchone()[0] == 0
+    assert db.execute(
+        'SELECT COUNT(*) FROM binder_cards WHERE group_id = ?', (favorites,)
+    ).fetchone()[0] == 0

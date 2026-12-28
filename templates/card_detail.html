@@ -267,12 +267,9 @@ if (addCopyBtn) {
     addCopyBtn.addEventListener('click', function() {
         const groupId = document.getElementById('addToGroup').value;
         const finish = parseInt(document.getElementById('addToFinish').value);
-        const qtyEl = document.getElementById('own-' + groupId + '-' + finish);
-        const current = qtyEl ? (parseInt(qtyEl.textContent) || 0) : 0;
-        const target = current + 1;
-        fetch('/update_collection_quantity', {
+        fetch('/add_to_collection', {
             method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ card_id: CARD_ID, quantity: target, is_foil: finish, group_id: groupId })
+            body: JSON.stringify({ card_id: CARD_ID, quantity: 1, is_foil: finish, group_id: groupId })
         }).then(r => r.json()).then(d => {
             if (d.success) {
                 window.location.reload();
