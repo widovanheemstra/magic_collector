@@ -1,3 +1,4 @@
+import hashlib
 import time
 import json
 import sqlite3
@@ -2417,8 +2418,15 @@ def search_cards():
         all_sets = [s for s in all_sets if s['owned']]
     conn.close()
 
+    # Selection scope: a stable key per query/filter combination (page excluded)
+    # so a selection survives pagination but a new search starts fresh.
+    selection_scope = 'search-' + hashlib.sha1(
+        filters_qs().encode('utf-8')
+    ).hexdigest()[:12]
+
     return render_template('search.html',
                            query=query, results=results, total_results=total_results,
+                           selection_scope=selection_scope,
                            page=page, per_page=per_page, total_pages=total_pages,
                            engine=engine, all_sets=all_sets,
                            filters=filters_qs,

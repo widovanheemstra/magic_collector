@@ -3,6 +3,7 @@
 Seams: the Flask test client against the throwaway SQLite database, the
 rendered set overview, and the resulting database rows / export payload.
 """
+import re
 from contextlib import closing
 
 from conftest import connect
@@ -256,3 +257,84 @@ def test_selection_routes_reject_empty_selection(client):
                 '/api/selection/export'):
         resp = client.post(url, json={'card_ids': []})
         assert resp.status_code == 400, url
+
+# --- Ticket 08: selection mode on search results ----------------------------
+
+def _search_scope(html):
+    match = re.search(r'scope:\s*"([^"]+)"', html)
+    assert match, 'selection partial config missing'
+    return match.group(1)
+
+
+def test_search_results_render_the_shared_selection_widget(client, sample_data):
+    html = client.get('/search', query_string={'q': 'Ember'}).get_data(as_text=True)
+
+    # Same reusable partial as the set overview: no forked component.
+    assert len(re.findall(r'<button[^>]*data-selection-toggle[ >]', html)) == 1
+    assert 'data-selection-action="collection"' in html
+    assert 'data-selection-action="binder"' in html
+    assert 'data-selection-action="deck"' in html
+    assert 'data-selection-action="export"' in html
+    assert 'data-selection-all' in html
+    assert 'id="searchResults"' in html
+    assert '"#searchResults"' in html
+    ember = sample_data.card_ids['ember']
+    assert f'data-card-id="{ember}"' in html
+    assert 'data-card-name="Ember Bolt"' in html
+
+
+def test_search_selection_persists_across_pages_and_resets_when_query_changes(client, seed, sample_data):
+    for i in range(61):
+        seed.card(
+            f'Ember Filler {i:02d}', set_code='tst', collector_number=str(i + 10),
+            type_line='Instant', oracle_text='Deal 1 damage.',
+        )
+
+    page1 = client.get('/search', query_string={'q': 'Ember'}).get_data(as_text=True)
+    page2 = client.get('/search', query_string={'q': 'Ember', 'page': '2'}).get_data(as_text=True)
+    other = client.get('/search', query_string={'q': 'Guardian'}).get_data(as_text=True)
+
+    # Same query/filter scope across pagination; page number is not part of it.
+    assert _search_scope(page1) == _search_scope(page2)
+    # A different search starts with a fresh selection scope.
+    assert _search_scope(page1) != _search_scope(other)
+
+
+def test_full_action_flow_from_search_results(client, db, sample_data):
+    html = client.get('/search', query_string={'q': 'Guardian'}).get_data(as_text=True)
+    steel = sample_data.card_ids['steel']
+    # The card id comes straight from the rendered search results grid.
+    found = re.findall(r'data-card-id="([^"]+)"', html)
+    assert steel in found
+    card_ids = [steel]
+
+    preview = client.post('/api/selection/collection/preview', json={'card_ids': card_ids}).get_json()
+    assert preview['success'] is True
+    assert (preview['items'][0]['before'], preview['items'][0]['after']) == (1, 2)
+
+    add = client.post('/api/selection/collection/add', json={'card_ids': card_ids}).get_json()
+    assert add['success'] is True
+    assert _pool_rows(steel) == {False: 2}
+
+    binder = client.post('/api/selection/binder', json={
+        'card_ids': card_ids, 'new_name': 'Search Picks',
+    }).get_json()
+    assert binder['success'] is True
+    assert db.execute(
+        'SELECT 1 FROM binder_cards WHERE group_id = ? AND card_id = ?',
+        (binder['binder_id'], steel),
+    ).fetchone() is not None
+
+    deck = client.post('/api/selection/deck', json={
+        'card_ids': card_ids, 'new_name': 'Search Deck',
+    }).get_json()
+    assert deck['success'] is True
+    assert db.execute(
+        'SELECT quantity FROM deck_cards WHERE deck_id = ? AND card_name = ? AND is_sideboard = 0',
+        (deck['deck_id'], 'Steel Guardian'),
+    ).fetchone()['quantity'] == 1
+
+    export = client.post('/api/selection/export', json={'card_ids': card_ids})
+    assert export.status_code == 200
+    assert 'selection.txt' in export.headers['Content-Disposition']
+    assert export.get_data(as_text=True) == '1 Steel Guardian\n'

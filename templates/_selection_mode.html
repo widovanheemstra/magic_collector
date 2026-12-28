@@ -6,6 +6,11 @@
     selection_scope      unique string for sessionStorage persistence (e.g. "set-tst")
     selection_set_code   optional set code; export downloads "<code>-selection.txt"
     selection_container  optional CSS selector for the grid (default "#cardsGrid")
+                         (search results use "#searchResults")
+
+  Selection is persisted per scope in sessionStorage. The search page scopes by
+  the query/filter combination (page excluded), so a selection persists across
+  result pages and is cleared when the query or filters change.
 
   Items to select must match `[data-card-id]` inside the container and expose a
   card name via `data-card-name` or a `.mc-card-name` child. In selection mode

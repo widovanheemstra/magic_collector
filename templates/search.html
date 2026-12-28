@@ -99,7 +99,14 @@
 </form>
 
 {% if results %}
-<div class="mc-grid mc-grid-cards mt-2" style="--cols:6;">
+{% set selection_container = '#searchResults' %}
+<div class="mc-toolbar mt-2">
+    <div class="mc-toolbar-left">
+        {% include "_selection_mode.html" %}
+    </div>
+</div>
+
+<div class="mc-grid mc-grid-cards" id="searchResults" style="--cols:6;">
     {% for card in results %}
     {% set link_url = url_for('view_card_detail', card_id=card.id, from='search') %}
     {% set show_add = True %}
