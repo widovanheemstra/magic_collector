@@ -12,11 +12,11 @@
        href="{{ url_for('view_collection') }}">
         <i data-lucide="book" width="20" height="20"></i><span>Collection</span>
     </a>
-    <a class="mc-tab {% if nav_active == 'decks' %}is-active{% endif %}" data-spa-prefix="/deck"
+    <a class="mc-tab {% if nav_active == 'decks' %}is-active{% endif %}" data-spa-exact="/decks"
        href="{{ url_for('decks') }}">
         <i data-lucide="layers" width="20" height="20"></i><span>Decks</span>
     </a>
-    <a class="mc-tab {% if nav_active == 'deck_builder' %}is-active{% endif %}" data-spa-exact="/deck/new"
+    <a class="mc-tab {% if nav_active == 'deck_builder' %}is-active{% endif %}" data-spa-prefix="/deck"
        href="{{ url_for('deck_new') }}">
         <i data-lucide="hammer" width="20" height="20"></i><span>Deck Builder</span>
     </a>

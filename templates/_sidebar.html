@@ -48,13 +48,13 @@
                 {% endfor %}
             </div>
         </div>
-        <a class="mc-nav-item {% if nav_active == 'decks' %}is-active{% endif %}" data-spa-prefix="/deck"
+        <a class="mc-nav-item {% if nav_active == 'decks' %}is-active{% endif %}" data-spa-exact="/decks"
            href="{{ url_for('decks') }}">
             <i data-lucide="layers" width="16" height="16"></i><span>Decks</span>
             <span class="mc-nav-count">{{ sidebar_deck_count }}</span>
         </a>
         <a class="mc-nav-item {% if nav_active == 'deck_builder' %}is-active{% endif %}"
-           data-spa-exact="/deck/new"
+           data-spa-prefix="/deck"
            href="{{ url_for('deck_new') }}">
             <i data-lucide="hammer" width="16" height="16"></i><span>Deck Builder</span>
         </a>
