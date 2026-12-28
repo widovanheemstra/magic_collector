@@ -1,6 +1,6 @@
 # Proposal: restructure, refactor and harden magic_collector
 
-Status: needs-triage (for discussion — no code changed yet)
+Status: accepted 2026-12-28 — superseded by [`spec.md`](spec.md) and the tickets in [`issues/`](issues/). Later decisions (D16+) are recorded in the spec only.
 Branch: `docs/restructure-proposal`
 Date: 2026-12-28
 
