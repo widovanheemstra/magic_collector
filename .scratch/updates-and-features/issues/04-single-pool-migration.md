@@ -27,3 +27,8 @@
 - `templates/cards.html` no longer navigates to a set group after "Add set to collection"; it reloads the set page with updated owned counts.
 - README documents backing up `magic_collector.db` before the first migration.
 - `uv run pytest` → **52 passed**; verification of the migration ran against a throwaway copy only.
+### 2026-12-28 — review fixes
+
+- Commit `5a736af`: card-detail "Add a copy" now posts to `/add_to_collection` (increments the pool and adds binder membership instead of overwriting to 1); `/update_collection_quantity` edits the pool only and never adds/removes binder membership (fixes the zero-quantity delete branch); `/deck/<id>/add_to_collection` ensures at least the deck's pool quantity without double-counting repeats; `clear_collection` clears binder membership too; migration ignores zero-quantity legacy rows for membership; binder stats/value queries share helpers; removed stale `group_*_qty` response fields; stale docstrings updated.
+- Extended tests: three-binder duplicate sum, zero-quantity legacy membership excluded, card-detail add-to-binder increment, quantity edit membership neutrality, deck add idempotency, clear collection clears memberships.
+- `uv run pytest` → **54 passed**.
