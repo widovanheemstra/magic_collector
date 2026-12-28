@@ -22,4 +22,5 @@
 - Format dropdown options are derived from stored card legalities / legality history; existing free-text formats stay selectable and render unchanged.
 - Server-side warnings: banned cards for the selected format, card-count expectation (60-card minimums, 40-card limited, exactly 100 for Commander), and Commander cards outside the commander's color identity (first legendary creature in the main deck).
 - Warnings render in the deck overview panel and never block saving.
-- Added `tests/test_deck_builder.py` with fixture decks per warning type; `uv run pytest` → **124 passed**.
+- Added tests in `tests/test_decks.py` with fixture decks per warning type; `uv run pytest` → **126 passed**.
+- Review fixes: live warnings preview endpoint (`/api/deck/<id>/warnings`) refreshed on card edits and format selection (no save needed); Brawl/Oathbreaker/Standard Brawl and Pauper Commander count expectations; deterministic banned lookup across printings; tests consolidated into the `test_decks.py` surface.

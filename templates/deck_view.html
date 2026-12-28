@@ -207,14 +207,12 @@
             </ul>
         </div>
 
-        {% if deck.warnings %}
-        <div class="mc-db-block">
+        <div class="mc-db-block" id="deckWarningsBlock"{% if not deck.warnings %} hidden{% endif %}>
             <div class="mc-db-block-label">Warnings</div>
-            <ul class="mc-db-warnings">
+            <ul class="mc-db-warnings" id="deckWarningsList">
                 {% for w in deck.warnings %}<li>{{ w }}</li>{% endfor %}
             </ul>
         </div>
-        {% endif %}
     </aside>
 </div>
 
@@ -244,6 +242,7 @@
             <option value="{{ value }}"{% if deck.format and deck.format|lower == value|lower %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
+          <ul class="mc-db-warnings mt-2 mb-0" id="formatWarningPreview" hidden></ul>
         </div>
         <div class="mb-3">
           <label class="form-label">Cover image URL</label>
@@ -367,6 +366,36 @@ function deckPost(name, quantity, side, move) {
     }).then(r => r.json());
 }
 
+function renderWarningItems(list, items) {
+    if (!list) return;
+    list.innerHTML = (items || []).map(w => '<li>' + esc(w) + '</li>').join('');
+}
+
+function refreshDeckWarnings() {
+    fetch('/api/deck/' + DECK_ID + '/warnings')
+        .then(r => r.json())
+        .then(d => {
+            const items = d.warnings || [];
+            const block = document.getElementById('deckWarningsBlock');
+            renderWarningItems(document.getElementById('deckWarningsList'), items);
+            if (block) block.hidden = items.length === 0;
+        })
+        .catch(() => {});
+}
+
+function previewFormatWarnings(format) {
+    const list = document.getElementById('formatWarningPreview');
+    if (!list) return;
+    fetch('/api/deck/' + DECK_ID + '/warnings?format=' + encodeURIComponent(format || ''))
+        .then(r => r.json())
+        .then(d => {
+            const items = d.warnings || [];
+            renderWarningItems(list, items);
+            list.hidden = items.length === 0;
+        })
+        .catch(() => {});
+}
+
 function updateDeckTotals(d) {
     const main = parseInt(d.main_total) || 0;
     const side = parseInt(d.side_total) || 0;
@@ -480,6 +509,7 @@ document.querySelectorAll('.mc-db-tab').forEach(tab => {
                     row.querySelector('.mc-db-row-qty').textContent = newQty;
                     updateDeckTotals(d);
                     if (newQty === 0) row.remove();
+                    refreshDeckWarnings();
                     if (d.value) {
                         const meta = document.querySelector('.mc-db-meta');
                         if (meta) { meta.textContent += ''; } // value refresh handled on reload
@@ -499,7 +529,7 @@ document.querySelectorAll('.mc-db-tab').forEach(tab => {
         if (act === 'remove') {
             btn.disabled = true;
             deckPost(name, 0, side).then(d => {
-                if (d.success) { row.remove(); updateDeckTotals(d); }
+                if (d.success) { row.remove(); updateDeckTotals(d); refreshDeckWarnings(); }
                 else alert(d.message);
                 btn.disabled = false;
             }).catch(() => alert('Remove failed'));
@@ -581,6 +611,13 @@ document.getElementById('confirmDeleteDeck').addEventListener('click', function(
 
 /* ── Edit deck: metadata-only save via fetch (keeps the modal from
  *    dumping the JSON response as a page). */
+const editFormatSelect = document.querySelector('#editDeckModal select[name="format"]');
+if (editFormatSelect) {
+    editFormatSelect.addEventListener('change', function() {
+        previewFormatWarnings(this.value);
+    });
+}
+
 document.getElementById('editDeckForm').addEventListener('submit', function(e) {
     e.preventDefault();
     const btn = document.getElementById('editSaveBtn');
