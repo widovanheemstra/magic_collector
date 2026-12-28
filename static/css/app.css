@@ -1385,6 +1385,16 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   white-space: nowrap;
 }
 .mc-set-tag-more { color: var(--mu); background: transparent; }
+.mc-set-tag-x {
+  border: 0;
+  background: transparent;
+  color: var(--mu);
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 3px 0 0;
+  cursor: pointer;
+}
+.mc-set-tag-x:hover { color: var(--fg); }
 .mc-set-filter-input { min-height: 0 !important; padding: 5px 8px !important; font-size: 13px !important; }
 .mc-set-options {
   display: none;

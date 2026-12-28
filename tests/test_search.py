@@ -599,7 +599,9 @@ def test_structured_fields_replace_the_general_search_box(client, sample_data):
 def test_selected_sets_show_as_short_tags_with_overflow_marker(client, seed, sample_data):
     single = client.get('/search', query_string={'set': 'tst'}).get_data(as_text=True)
     assert 'mc-set-tags' in single
-    assert '<span class="mc-set-tag" title="Test Set">Test Set</span>' in single
+    assert ('<span class="mc-set-tag" data-set-code="tst" title="Test Set">'
+            '<button type="button" class="mc-set-tag-x" data-remove-set="tst" '
+            'aria-label="Remove Test Set">×</button>Test Set</span>') in single
 
     # Long set names are shortened to ~12 characters with "..".
     seed.set('lng', 'A Very Long Set Name Here')

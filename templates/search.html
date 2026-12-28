@@ -28,7 +28,7 @@
             <div class="mc-set-picker">
                 <div class="mc-set-tags" data-set-tags aria-label="Selected sets">
                     {% for tag in selected_set_tags %}
-                    <span class="mc-set-tag" title="{{ tag.name }}">{{ tag.label }}</span>
+                    <span class="mc-set-tag" data-set-code="{{ tag.code }}" title="{{ tag.name }}"><button type="button" class="mc-set-tag-x" data-remove-set="{{ tag.code }}" aria-label="Remove {{ tag.name }}">×</button>{{ tag.label }}</span>
                     {% endfor %}
                     {% if selected_tags_overflow %}
                     <span class="mc-set-tag mc-set-tag-more" title="More sets selected">..</span>
@@ -187,11 +187,21 @@
             ? window.mcSetTagModel(names)
             : { tags: names.map(function (n) { return { name: n, label: n }; }), overflow: false };
         setTags.innerHTML = '';
-        model.tags.forEach(function (tag) {
+        // Pair each displayed tag with its checkbox code, in DOM order.
+        var codes = checkboxes.map(function (box) { return box.value; });
+        model.tags.forEach(function (tag, idx) {
             var span = document.createElement('span');
             span.className = 'mc-set-tag';
             span.title = tag.name;
-            span.textContent = tag.label;
+            span.setAttribute('data-set-code', codes[idx]);
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'mc-set-tag-x';
+            remove.setAttribute('data-remove-set', codes[idx]);
+            remove.setAttribute('aria-label', 'Remove ' + tag.name);
+            remove.textContent = '×';
+            span.appendChild(remove);
+            span.appendChild(document.createTextNode(tag.label));
             setTags.appendChild(span);
         });
         if (model.overflow) {
@@ -206,6 +216,16 @@
         var box = option.querySelector('input[type="checkbox"]');
         if (box) box.addEventListener('change', renderSetTags);
     });
+    if (setTags) {
+        setTags.addEventListener('click', function (event) {
+            var remove = event.target.closest ? event.target.closest('[data-remove-set]') : null;
+            if (!remove) return;
+            var code = remove.getAttribute('data-remove-set');
+            var box = document.querySelector('input[name="set"][value="' + code + '"]');
+            if (box) box.checked = false;
+            renderSetTags();
+        });
+    }
 
     /* Toggling "My collection only" reloads the set list to owned sets only. */
     var form = document.querySelector('.mc-search-form');
