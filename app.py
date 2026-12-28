@@ -358,6 +358,32 @@ def strftime_filter(timestamp, format_string='%Y-%m-%d %H:%M'):
     return 'N/A'
 
 MANA_SYMBOL_RE = re.compile(r'\{([^{}]+)\}')
+VALID_COLOR_CODES = ('W', 'U', 'B', 'R', 'G', 'C')
+
+
+def normalize_search_text(text):
+    """Normalize text for matching, including symbol-aware card text.
+
+    Both the query and the stored oracle text pass through this, so ``{R}``
+    and ``{r}`` match, hybrid symbols match regardless of component order
+    (``{W/U}`` == ``{U/W}``), and line breaks/extra whitespace collapse.
+    """
+    if not text:
+        return ''
+    value = str(text).lower()
+
+    def canonical_symbol(match):
+        parts = [part.strip() for part in match.group(1).split('/') if part.strip()]
+        return '{' + '/'.join(sorted(parts)) + '}'
+
+    value = MANA_SYMBOL_RE.sub(canonical_symbol, value)
+    return re.sub(r'\s+', ' ', value).strip()
+
+
+def _like_pattern(text):
+    """Wrap text in %...% for LIKE, escaping backslash, % and _ wildcards."""
+    escaped = str(text).replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+    return f'%{escaped}%'
 
 
 @app.template_filter('mana_symbols')
@@ -2038,20 +2064,44 @@ def es_search_backend():
 
 @app.route('/search')
 def search_cards():
-    """Advanced search: free text + filters, powered by Elasticsearch when it is
-    reachable and by SQLite otherwise. The `owned` filter forces SQLite because it
-    only applies to cards already in the local collection."""
+    """Advanced search: free text + structured fields + filters, powered by
+    Elasticsearch when it is reachable and by SQLite otherwise. The `owned`
+    filter forces SQLite because it only applies to cards already in the local
+    collection."""
     query = request.args.get('q', '').strip()
-    set_code = (request.args.get('set') or '').strip().lower()
+    card_name = (request.args.get('name') or request.args.get('card_name') or '').strip()
+    card_text = (request.args.get('text') or request.args.get('card_text') or '').strip()
+    card_type = (request.args.get('type') or request.args.get('card_type') or '').strip()
+    abilities = (request.args.get('abilities') or '').strip()
+
+    sets = []
+    for raw in request.args.getlist('set'):
+        for token in re.split(r'[,\s]+', raw.strip().lower()):
+            if token and token not in sets:
+                sets.append(token)
+
     rarity = (request.args.get('rarity') or '').strip().lower()
     cmc_raw = (request.args.get('cmc') or '').strip()
     price_min_raw = (request.args.get('price_min') or '').strip()
     price_max_raw = (request.args.get('price_max') or '').strip()
     owned = request.args.get('owned') == '1'
+
+    color_mode = (request.args.get('color_mode') or 'exact').strip().lower()
+    if color_mode not in ('exact', 'commander'):
+        color_mode = 'exact'
+
     raw_colors = request.args.getlist('colors')
     if not raw_colors and request.args.get('colors'):
         raw_colors = request.args['colors'].replace(',', ' ').split()
-    colors = [c.upper() for c in raw_colors if c.upper() in 'WUBRG']
+    colors = []
+    for raw in raw_colors:
+        for token in re.split(r'[,\s]+', raw.strip()):
+            code = token.upper()
+            if code == 'COLORLESS':
+                code = 'C'
+            if code in VALID_COLOR_CODES and code not in colors:
+                colors.append(code)
+
     page = max(1, request.args.get('page', 1, type=int))
     per_page = 60
 
@@ -2074,10 +2124,23 @@ def search_cards():
 
     # Keep filter state for pagination links.
     def filters_qs(**overrides):
-        base = {'q': query, 'set': set_code, 'rarity': rarity,
-                'colors': ','.join(colors), 'cmc': cmc_raw,
-                'price_min': price_min_raw, 'price_max': price_max_raw,
-                'owned': '1' if owned else ''}
+        base = {}
+        if card_name:
+            base['name'] = card_name
+        if card_text:
+            base['text'] = card_text
+        if card_type:
+            base['type'] = card_type
+        if abilities:
+            base['abilities'] = abilities
+        base.update({
+            'q': query, 'set': ','.join(sets), 'rarity': rarity,
+            'colors': ','.join(colors), 'cmc': cmc_raw,
+            'price_min': price_min_raw, 'price_max': price_max_raw,
+            'owned': '1' if owned else '',
+        })
+        if color_mode != 'exact':
+            base['color_mode'] = color_mode
         base.update({k: v for k, v in overrides.items() if v is not None})
         return urlencode({k: v for k, v in base.items() if v not in (None, '')})
 
@@ -2085,20 +2148,41 @@ def search_cards():
     total_results = 0
     engine = 'SQLite'
 
+    wubrg_colors = [color for color in colors if color != 'C']
+
     use_es_client, es_index = es_search_backend()
     if use_es_client and not owned:
         try:
             must = []
+            must_not = []
             if query:
                 must.append({'multi_match': {'query': query, 'fields': ['name^3', 'type_line', 'oracle_text']}})
-            if set_code:
-                must.append({'term': {'set_code': set_code}})
+            if sets:
+                if len(sets) == 1:
+                    must.append({'term': {'set_code': sets[0]}})
+                else:
+                    must.append({'terms': {'set_code': sets}})
             if rarity:
                 must.append({'term': {'rarity': rarity}})
             if cmc is not None:
                 must.append({'term': {'cmc': cmc}})
-            for color in colors:
-                must.append({'term': {'color_identity': color}})
+            if card_name:
+                must.append({'match': {'name': {'query': card_name, 'operator': 'and'}}})
+            if card_text:
+                must.append({'match_phrase': {'oracle_text': card_text}})
+            if card_type:
+                must.append({'match': {'type_line': {'query': card_type, 'operator': 'and'}}})
+            if abilities:
+                must.append({'match_phrase': {'oracle_text': abilities}})
+            if colors:
+                if color_mode == 'commander':
+                    for excluded in [color for color in 'WUBRG' if color not in wubrg_colors]:
+                        must_not.append({'term': {'color_identity': excluded}})
+                else:
+                    for color in wubrg_colors:
+                        must.append({'term': {'color_identity': color}})
+                    if 'C' in colors:
+                        must_not.append({'exists': {'field': 'color_identity'}})
             if price_min is not None or price_max is not None:
                 rng = {}
                 if price_min is not None:
@@ -2107,7 +2191,15 @@ def search_cards():
                     rng['lte'] = price_max
                 must.append({'range': {f'prices.{price_key}': rng}})
 
-            body = {'query': {'bool': {'must': must}} if must else {'match_all': {}},
+            if must or must_not:
+                bool_query = {'must': must}
+                if must_not:
+                    bool_query['must_not'] = must_not
+                es_query = {'bool': bool_query}
+            else:
+                es_query = {'match_all': {}}
+
+            body = {'query': es_query,
                     'from': (page - 1) * per_page, 'size': per_page}
             if not query:
                 body['sort'] = [{'name.keyword': {'order': 'asc'}}]
@@ -2175,6 +2267,7 @@ def search_cards():
         pass
     else:
         conn = sqlite3.connect(DATABASE)
+        conn.create_function('mc_norm_text', 1, normalize_search_text)
         cursor = conn.cursor()
 
         conds = []
@@ -2183,18 +2276,39 @@ def search_cards():
             like = f'%{query}%'
             conds.append('(c.name LIKE ? OR c.type_line LIKE ? OR c.oracle_text LIKE ?)')
             params += [like, like, like]
-        if set_code:
-            conds.append('c.set_code = ?')
-            params.append(set_code)
+        if sets:
+            placeholders = ','.join('?' for _ in sets)
+            conds.append(f'c.set_code IN ({placeholders})')
+            params += sets
         if rarity:
             conds.append('c.rarity = ?')
             params.append(rarity)
         if cmc is not None:
             conds.append('c.cmc = ?')
             params.append(cmc)
-        for color in colors:
-            conds.append("c.color_identity LIKE ?")
-            params.append(f'%"{color}"%')
+        if card_name:
+            conds.append("c.name LIKE ? ESCAPE '\\'")
+            params.append(_like_pattern(card_name))
+        if card_text:
+            conds.append("mc_norm_text(c.oracle_text) LIKE ? ESCAPE '\\'")
+            params.append(_like_pattern(normalize_search_text(card_text)))
+        if card_type:
+            conds.append("c.type_line LIKE ? ESCAPE '\\'")
+            params.append(_like_pattern(card_type))
+        if abilities:
+            conds.append("mc_norm_text(c.oracle_text) LIKE ? ESCAPE '\\'")
+            params.append(_like_pattern(normalize_search_text(abilities)))
+        if colors:
+            if color_mode == 'commander':
+                for excluded in [color for color in 'WUBRG' if color not in wubrg_colors]:
+                    conds.append("COALESCE(c.color_identity, '[]') NOT LIKE ?")
+                    params.append(f'%"{excluded}"%')
+            else:
+                for color in wubrg_colors:
+                    conds.append('c.color_identity LIKE ?')
+                    params.append(f'%"{color}"%')
+                if 'C' in colors:
+                    conds.append('COALESCE(json_array_length(c.color_identity), 0) = 0')
         if owned:
             conds.append('EXISTS (SELECT 1 FROM user_collection x WHERE x.card_id = c.id)')
         if price_min is not None:
@@ -2231,7 +2345,16 @@ def search_cards():
 
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
-    cursor.execute('SELECT DISTINCT code, name FROM sets WHERE code IS NOT NULL ORDER BY name')
+    if owned:
+        cursor.execute('''
+            SELECT DISTINCT s.code, s.name
+            FROM sets s
+            JOIN cards c ON c.set_code = s.code
+            WHERE EXISTS (SELECT 1 FROM user_collection uc WHERE uc.card_id = c.id)
+            ORDER BY s.name
+        ''')
+    else:
+        cursor.execute('SELECT DISTINCT code, name FROM sets WHERE code IS NOT NULL ORDER BY name')
     all_sets = [{'code': code, 'name': name} for code, name in cursor.fetchall()]
     conn.close()
 
@@ -2240,8 +2363,11 @@ def search_cards():
                            page=page, per_page=per_page, total_pages=total_pages,
                            engine=engine, all_sets=all_sets,
                            filters=filters_qs,
-                           selected_set=set_code, selected_rarity=rarity,
-                           selected_colors=colors, cmc=cmc_raw,
+                           selected_sets=sets, selected_rarity=rarity,
+                           selected_colors=colors, color_mode=color_mode,
+                           card_name=card_name, card_text=card_text,
+                           card_type=card_type, abilities=abilities,
+                           cmc=cmc_raw,
                            price_min=price_min_raw, price_max=price_max_raw,
                            owned=owned)
 

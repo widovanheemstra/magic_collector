@@ -28,3 +28,14 @@ def test_spa_router_loads_and_uses_the_shared_href_resolver(client):
     html = client.get('/').get_data(as_text=True)
     assert '<script src="/static/js/spa-href.js"></script>' in html
     assert 'window.spaResolveHref(href, window.location)' in html
+
+def test_color_pips_show_a_clear_selected_state(app_css):
+    assert '.mc-color-picker .mc-check input:checked + .mc-mana' in app_css
+    assert '.mc-color-picker .mc-check:has(input:checked)' in app_css
+    selected = _css_rule(app_css, '.mc-color-picker .mc-check:has(input:checked)')
+    assert 'border-color' in selected and 'background' in selected
+
+
+def test_search_filters_script_is_loaded(client):
+    html = client.get('/').get_data(as_text=True)
+    assert '<script src="/static/js/search-filters.js"></script>' in html
