@@ -210,7 +210,7 @@ def test_deck_builder_embeds_advanced_search_ui(client, seed, sample_data):
     assert 'id="openDeckAdvancedSearch"' in html
     assert 'Advanced search' in html
     assert 'id="deckAdvancedForm"' in html
-    for field in ('name="name"', 'name="text"', 'name="type"', 'name="abilities"',
+    for field in ('name="card_name"', 'name="text"', 'name="type"', 'name="abilities"',
                   'name="colors"', 'name="rarity"', 'name="cmc"',
                   'name="price_min"', 'name="price_max"', 'name="set"'):
         assert field in html

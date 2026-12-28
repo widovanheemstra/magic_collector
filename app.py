@@ -2093,7 +2093,7 @@ def run_card_search(args, per_page=60):
     page and the deck builder's advanced-search panel.
     """
     query = args.get('q', '').strip()
-    card_name = (args.get('name') or '').strip()
+    card_name = (args.get('card_name') or args.get('name') or '').strip()
     card_text = (args.get('text') or '').strip()
     card_type = (args.get('type') or '').strip()
     abilities = (args.get('abilities') or '').strip()

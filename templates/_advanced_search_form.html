@@ -15,9 +15,9 @@
 {% set _price_max = price_max|default('') %}
 {% set _tags = selected_set_tags|default([]) %}
 {% set _overflow = selected_tags_overflow|default(false) %}
-<form method="GET" action="{{ _action }}" class="mc-search-form" id="{{ form_id|default('advancedSearchForm') }}" data-advanced-search{% if auto_submit_owned|default(false) %} data-auto-submit-owned="1"{% endif %}>
+<form method="GET" action="{{ _action }}" class="mc-search-form" autocomplete="off" id="{{ form_id|default('advancedSearchForm') }}" data-advanced-search{% if auto_submit_owned|default(false) %} data-auto-submit-owned="1"{% endif %}>
     <div class="mc-search-fields">
-        <input type="text" name="name" class="mc-input" value="{{ _card_name }}" placeholder="Card name" aria-label="Card name" autocomplete="off">
+        <input type="search" name="card_name" class="mc-input" value="{{ _card_name }}" placeholder="Card name" aria-label="Card name" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
         <input type="text" name="text" class="mc-input" value="{{ _card_text }}" placeholder="Card text (e.g. {T}: Add {R})" aria-label="Card text" autocomplete="off">
         <input type="text" name="type" class="mc-input" value="{{ _card_type }}" placeholder="Card type (e.g. Creature, Instant)" aria-label="Card type" autocomplete="off">
         <input type="text" name="abilities" class="mc-input" value="{{ _abilities }}" placeholder="Ability (e.g. Flying, Vigilance)" aria-label="Abilities" autocomplete="off">

@@ -587,7 +587,7 @@ def test_structured_fields_replace_the_general_search_box(client, sample_data):
     html = client.get('/search').get_data(as_text=True)
     assert 'mc-search-bar' not in html
     assert 'name="q"' not in html
-    for field in ('name', 'text', 'type', 'abilities'):
+    for field in ('card_name', 'text', 'type', 'abilities'):
         assert f'name="{field}"' in html
     # Search button sits in the bottom-right action row after all filters.
     assert html.index('mc-search-actions') > html.index('mc-search-filters')
