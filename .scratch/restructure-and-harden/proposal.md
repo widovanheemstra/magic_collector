@@ -6,6 +6,13 @@ Date: 2026-12-28
 
 When we agree on this proposal, it becomes `spec.md` in this folder, and the phases below become numbered tickets under `issues/`.
 
+## Decisions so far
+
+| # | Date | Decision | Effect on this proposal |
+| :- | :--- | :--- | :--- |
+| D1 | 2026-12-28 | **Docs stay plain Markdown in the repo.** No docs site for now. | §4a: MkDocs option dropped. Question 7 closed. |
+| D2 | 2026-12-28 | **Elasticsearch is removed. SQLite is the only search store for now.** | §3: no `search/` backend abstraction and no `integrations/elasticsearch.py`. New phase 2a removes Elasticsearch. S9 goes away. Question 2 closed. |
+
 ---
 
 ## 1. Where we are now
@@ -49,8 +56,8 @@ The app has no authentication. That is fine **only if** it binds to `127.0.0.1` 
 | S5 | **No `SECRET_KEY`, no security headers** (CSP, `X-Content-Type-Options`, `frame-ancestors`, `Referrer-Policy`). | Medium | app setup |
 | S6 | **CDN assets have no SRI hash**, and `lucide@0` is a floating version. A compromised CDN or a new major release can inject or break JS. | Medium | `base.html:12-13,118-119` |
 | S7 | **`DEBUG=True` in `.env.example`**. The Werkzeug debugger is a remote code execution console if `HOST` is ever `0.0.0.0`. There is no production WSGI server. | High if exposed | `.env.example`, `__main__` |
-| S8 | **Old dependencies**: `requests==2.31.0` has known CVEs, fixed in 2.32.x (e.g. CVE-2024-35195). `flask==2.3.3` is one major version behind (3.1.x). `elasticsearch==8.11.0` is old. There is no audit step. | Medium | `pyproject.toml` |
-| S9 | `ELASTICSEARCH_VERIFY_CERTS=false` turns off TLS checks and hides the warning. | Low | `app.py:2085-2093` |
+| S8 | **Old dependencies**: `requests==2.31.0` has known CVEs, fixed in 2.32.x (e.g. CVE-2024-35195). `flask==2.3.3` is one major version behind (3.1.x). There is no audit step. (`elasticsearch==8.11.0` is also old, but D2 removes it.) | Medium | `pyproject.toml` |
+| S9 | ~~`ELASTICSEARCH_VERIFY_CERTS=false` turns off TLS checks and hides the warning.~~ Goes away with D2 (Elasticsearch removed). | — | `app.py:2085-2093` |
 | S10 | 36 `innerHTML` assignments. The ones I checked use an `esc()` helper, but this depends on every developer remembering it. | Low (watch) | templates |
 
 What is already good: SQL uses `?` parameters everywhere (the f-string queries only build placeholder lists or `WHERE` clauses from fixed fragments), uploads get a server-generated slug filename, and `.env`/the DB file have never been committed.
@@ -72,7 +79,7 @@ The idea: **a `src/` package with an app factory. Logic is in layers: pure domai
 
 ```
 magic_collector/
-├── pyproject.toml              # src layout, [project.scripts], optional extra "search" (elasticsearch)
+├── pyproject.toml              # src layout, [project.scripts]; no elasticsearch dependency (D2)
 ├── AGENTS.md  CLAUDE.md  README.md  GLOSSARY.md  SECURITY.md
 ├── .github/workflows/ci.yml    # lint, type, test, audit, secret scan
 ├── .pre-commit-config.yaml
@@ -98,10 +105,9 @@ magic_collector/
 │   │   ├── collection.py       # add / update / clear / bulk add / selection actions
 │   │   ├── decks.py            # create/save draft, validate, add-to-collection
 │   │   ├── catalog_sync.py     # Scryfall -> repositories (used by routes AND bulk loader)
-│   │   └── search/             # SearchBackend protocol + SqliteSearch + ElasticsearchSearch
+│   │   └── search.py           # card search over SQLite (filters, paging, owned counts)
 │   ├── integrations/
-│   │   ├── scryfall.py         # one client: headers, timeout, retry/backoff, rate limit
-│   │   └── elasticsearch.py    # one client factory + index mapping
+│   │   └── scryfall.py         # one client: headers, timeout, retry/backoff, rate limit
 │   ├── web/
 │   │   ├── blueprints/         # main, sets, cards, collection, binders, selection,
 │   │   │                       # decks, search, settings, api
@@ -111,12 +117,12 @@ magic_collector/
 │   │   ├── security.py         # CSRF, security headers, CSP
 │   │   └── errors.py           # JSON/HTML error handlers, logging, no leaked exceptions
 │   ├── cli.py                  # `flask --app magic_collector` commands:
-│   │                           # init-db, migrate, load-bulk, es-create-index, es-load, backfill-a-prefix
+│   │                           # init-db, migrate, load-bulk, backfill-a-prefix
 │   ├── templates/              # (moved, unchanged at first)
 │   └── static/
 │       └── js/                 # inline <script> blocks extracted into modules, one per page
 └── tests/
-    ├── conftest.py             # create_app({"DATABASE": tmp, "SEARCH_BACKEND": "sqlite"})
+    ├── conftest.py             # create_app({"DATABASE": tmp})  # no Elasticsearch port-1 trick
     ├── web/                    # today's HTTP-seam tests (unchanged behaviour)
     ├── domain/                 # pure unit tests (cheap, many)
     ├── services/               # service tests against temp SQLite
@@ -127,7 +133,7 @@ magic_collector/
 
 - **Easy to extend.** A new feature is one blueprint + one service + one repository + tests in each layer. `create_app` registers blueprints from a list, so you don't edit a 5,000-line file.
 - **Reusable.** Domain functions are pure, so you can test them in isolation and reuse them (CLI, API, future jobs). The bulk loaders become thin CLI commands over `catalog_sync`, so the duplicated `store_cards` disappears.
-- **Pluggable search.** A small `SearchBackend` protocol replaces the ES/SQLite fallback that is woven into `run_card_search` (~320 lines). Elasticsearch becomes an optional extra (`uv sync --extra search`).
+- **Simpler search (D2).** `run_card_search` (~320 lines) mixes an Elasticsearch path with a SQLite fallback. With Elasticsearch removed, only the SQLite path stays, as `services/search.py`. We don't build a backend abstraction now (YAGNI). If search ever needs more, the first step is SQLite FTS5 behind the same service function, so routes don't change.
 - **Testable config.** The app factory removes the "set env before import" trick in `conftest.py`.
 - **Keep raw `sqlite3`.** I recommend that we do **not** add an ORM now. A repository layer over `sqlite3` with `row_factory = sqlite3.Row` gives most of the benefit with much less change. We can add SQLAlchemy Core later behind the repositories if needed.
 
@@ -142,7 +148,7 @@ magic_collector/
 | Tests | pytest + **pytest-cov**, with a coverage floor that only goes up. Node tests stay behind `test_spa_js.py`. |
 | Pre-commit | The Python **pre-commit** framework: ruff, ruff-format, end-of-file/trailing-whitespace, check-added-large-files, **gitleaks**. (The `setup-pre-commit` skill is Husky/JS, so it doesn't fit here.) |
 | CI | GitHub Actions on push/PR: `uv sync --locked`, ruff, mypy, pytest (with Node for JS tests), **pip-audit**, gitleaks. |
-| Dependencies | Bump Flask 3.1.x, requests 2.32.x, elasticsearch 8.x latest. **Dependabot** for `uv` + GitHub Actions. |
+| Dependencies | Bump Flask 3.1.x, requests 2.32.x. Remove `elasticsearch` (D2). **Dependabot** for `uv` + GitHub Actions. |
 | Branching | Protect `master`: PR required, CI must pass, no force-push. Branch names `feat/…`, `fix/…`, `refactor/…`, `docs/…`, `chore/…`. Optionally add the `git-guardrails-claude-code` hooks for agent sessions. |
 | Docs | See §4a for the full user and developer documentation set. Rename `Agents.md` → `AGENTS.md`. Update the stale facts in AGENTS.md (line count, `main.py` that doesn't exist). Add `SECURITY.md` (supported deployment = localhost, how to report). Add ADRs for the decisions in §6. |
 | Runtime | Add `waitress` (pure Python, cross-platform) as the production server. Default `DEBUG=False`. Refuse to start with debug on a non-loopback host. |
@@ -159,11 +165,11 @@ The new setup must be documented for two audiences. Documentation is part of the
 | Document | Content |
 | :--- | :--- |
 | `README.md` | What the app does, screenshots, quick start (`uv sync`, first run, open the browser). Kept short; links to the guides below. |
-| `docs/user/installation.md` | Requirements (Python, uv, optional Node/Elasticsearch), install, upgrade, and how to back up and restore `magic_collector.db`. |
+| `docs/user/installation.md` | Requirements (Python, uv; Node only for running JS tests), install, upgrade, and how to back up and restore `magic_collector.db`. |
 | `docs/user/configuration.md` | Every environment variable: meaning, default, allowed values. Generated from or checked against `config.py`, so it can't drift. `.env.example` matches it. |
-| `docs/user/running.md` | Development vs. production mode (waitress), the supported deployment model and its security limits (see `SECURITY.md`), and the CLI commands (`init-db`, `migrate`, `load-bulk`, `es-*`, `backfill-a-prefix`). |
+| `docs/user/running.md` | Development vs. production mode (waitress), the supported deployment model and its security limits (see `SECURITY.md`), and the CLI commands (`init-db`, `migrate`, `load-bulk`, `backfill-a-prefix`). |
 | `docs/user/features.md` | How to use collection, binders, selection mode, decks, search, import/export and settings. |
-| `docs/user/troubleshooting.md` | Common problems: Scryfall errors and rate limits, Elasticsearch unreachable, failed migrations, port in use. |
+| `docs/user/troubleshooting.md` | Common problems: Scryfall errors and rate limits, failed migrations, port in use. |
 | `SECURITY.md` | Supported deployment, what is and isn't protected, how to report a vulnerability. |
 | `CHANGELOG.md` | User-visible changes per release, with upgrade notes when a migration or config change is needed (Keep a Changelog format). |
 
@@ -175,7 +181,7 @@ The new setup must be documented for two audiences. Documentation is part of the
 | `docs/dev/architecture.md` | The layers (domain → repositories → services → web/CLI) and the rules between them (what may import what), a diagram, and the request lifecycle (app factory, per-request DB connection, error handling). |
 | `docs/dev/adding-a-feature.md` | Step-by-step recipe: new blueprint + service + repository + migration + tests + docs, with a small worked example. This is the main "easy to extend" guide. |
 | `docs/dev/database.md` | Schema overview, how to write and test a migration, conventions (JSON columns, foil/non-foil split, history tables). |
-| `docs/dev/testing.md` | Test layers (web, services, domain, JS), fixtures (`seed`, `sample_data`, `db`), how to mock Scryfall/Elasticsearch. Moves the testing section from AGENTS.md here; AGENTS.md links to it. |
+| `docs/dev/testing.md` | Test layers (web, services, domain, JS), fixtures (`seed`, `sample_data`, `db`), how to mock Scryfall. Moves the testing section from AGENTS.md here; AGENTS.md links to it. |
 | `docs/dev/security.md` | Secure coding rules for this repo: CSRF on every state change, no state change over GET, uploads go through `web/uploads.py`, escape in JS (`textContent`/`esc()`), no exception text in responses, how to add a CSP-compatible script. |
 | `docs/dev/frontend.md` | Where page JS lives, how templates and `static/js` modules connect, how to test JS helpers. |
 | `docs/adr/` | One ADR per decision from §6. |
@@ -186,7 +192,7 @@ The new setup must be documented for two audiences. Documentation is part of the
 - The PR template has a "docs updated" checkbox.
 - CI checks Markdown links (e.g. `lychee` or `markdown-link-check`) and checks that every config variable in `config.py` appears in `configuration.md` and `.env.example`.
 - Public functions in `domain/` and `services/` have docstrings (ruff `D` rules on those packages).
-- Optional: publish `docs/` as a site with MkDocs (Material theme). Decide in §6.
+- Docs are plain Markdown in the repo and read on GitHub or in the editor (D1). No docs site for now.
 
 ---
 
@@ -198,7 +204,8 @@ Rule for every phase: **the 139 HTTP-seam tests keep passing**, URLs stay the sa
 | :- | :--- | :--- |
 | **0. Safety nets** | ruff/format (one formatting-only commit), pre-commit, CI, pip-audit, gitleaks, dependency bumps, `AGENTS.md` rename, SECURITY.md. | None |
 | **1. Skeleton** | `src/` layout, `create_app()`, `config.py`, `db.py` (per-request connection + `transaction()`), `conftest.py` uses the factory. `app.py` re-exports for compatibility. | None |
-| **2. Domain + integrations** | Move pure functions to `domain/` (with unit tests). Create one `scryfall.py` and one `elasticsearch.py`. Bulk loaders call shared code, so the duplicates are deleted. | None |
+| **2. Domain + integrations** | Move pure functions to `domain/` (with unit tests). Create one `scryfall.py`. The bulk loader calls shared code, so the duplicates are deleted. | None |
+| **2a. Remove Elasticsearch (D2)** | Delete `create_elk_index.py`, `load_bulk_cards_to_elk.py`, `es_search_backend()` and the ES branch of `run_card_search`. Remove the `elasticsearch` dependency and the `ELASTICSEARCH_*` variables (`.env.example`, README, AGENTS.md, GLOSSARY.md). Tests: drop the port-1 setup in `conftest.py` and `test_bulk_elk_loader_prepares_normalized_names_and_faces`; check `test_search.py` for ES-specific cases. Keep `search_text.py` (the SQLite path uses it). Check that the SQLite path covers everything the ES path did (e.g. ranking, accent-insensitive matching) and list any gaps. | Small: search uses SQLite only. That is already what happens when ES is down. |
 | **3. Repos, services, blueprints** | One surface per PR, in this order: settings → sets/cards → collection/binders → selection → decks → search. Templates change `url_for('x')` → `url_for('bp.x')`. | None (URLs same) |
 | **4. Security hardening** | CSRF on all POSTs (and the JS `fetch` sends the token), GET→POST for state changes, safe uploads (no SVG, size limit, Pillow/magic-byte check), error handlers + logging, security headers, SRI / vendored assets. | Small: forms/fetch send a token. SVG upload rejected. |
 | **5. Frontend extraction** | Move inline `<script>` blocks to `static/js/<page>.js`. Then turn on a strict CSP (`script-src 'self'`). | None |
@@ -214,10 +221,10 @@ Phases 0 and 1 are low risk and make the rest safer. If time is short, the **min
 ## 6. Open questions for discussion
 
 1. **Deployment target.** Is this local-only and single-user, or will it run on a LAN/NAS/internet? This decides whether we need **authentication** (e.g. a single-user login via Flask-Login) and how strict the hardening must be.
-2. **Elasticsearch.** Keep it as an optional extra behind `SearchBackend`, or drop it and use SQLite FTS5 only?
+2. ~~**Elasticsearch.**~~ Decided (D2): removed; SQLite only for now.
 3. **How many new dependencies?** Proposed: `flask-wtf` (CSRF), `waitress`, `pillow` (upload check); dev: `ruff`, `mypy`, `pytest-cov`, `pip-audit`, `pre-commit`. Optional: `pydantic` to validate JSON request bodies. Is that acceptable, or do you prefer small hand-written helpers?
 4. **ORM.** Do you agree to keep raw `sqlite3` with repositories (my recommendation), or do you want SQLAlchemy?
 5. **Upstream fork.** Do you still want to merge changes from `pazhukov/magic_collector`? A big restructure makes upstream merges very hard.
 6. **Issue tracker.** Keep local `.scratch/` tickets, or go back to GitHub Issues now that CI will be on GitHub anyway?
-7. **Docs format.** Should the docs stay as plain Markdown in the repo, or should we also publish them as a site (MkDocs + GitHub Pages)?
-8. **ADRs to record** (if we agree): (a) app factory + layered package, (b) versioned SQL migrations, (c) search-backend abstraction, (d) supported deployment and security model.
+7. ~~**Docs format.**~~ Decided (D1): plain Markdown in the repo.
+8. **ADRs to record** (if we agree): (a) app factory + layered package, (b) versioned SQL migrations, (c) removal of Elasticsearch, SQLite as the only search store (D2), (d) supported deployment and security model.
