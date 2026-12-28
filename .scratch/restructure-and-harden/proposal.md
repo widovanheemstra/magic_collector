@@ -17,7 +17,11 @@ When we agree on this proposal, it becomes `spec.md` in this folder, and the pha
 | D5 | 2026-12-28 | **Dependencies accepted. uv is the package manager. Pydantic for validation.** | §4 lists the full set. Pydantic is used at every boundary (config, HTTP input, Scryfall data). |
 | D6 | 2026-12-28 | **No more merges from `pazhukov/magic_collector`. We go our own way.** | Phase 0 removes the `upstream` remote. See question Q3 about the licence. |
 | D7 | 2026-12-28 | **Keep the local `.scratch/` issue tracker.** | No change to `docs/agents/issue-tracker.md`. |
-| D8 | 2026-12-28 | **ADRs agreed.** | §6 lists the ADRs to write (0002–0006). |
+| D8 | 2026-12-28 | **ADRs agreed.** | §6 lists the ADRs to write (0002–0007). |
+| D9 | 2026-12-28 | **Multi-user: each user has their own collection, binders and decks, and can share things later** (sharing to be refined). | Ownership (`owner_id`) is designed in phase 3 and switched on in phase 6. See "Accounts and ownership" in §3. Q1 closed. |
+| D10 | 2026-12-28 | **SQLite first, PostgreSQL later.** | Code must stay portable: no SQLite-only SQL outside `db.py`. CI gets a PostgreSQL job before the move. Q2 closed. |
+| D11 | 2026-12-28 | **Local only for now.** Hosting platform to be decided later. | Phase 7 (hosting) is parked. Phases 0–6 still prepare for it. The relevant Scryfall and Wizards terms are in [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md). |
+| D12 | 2026-12-28 | **"App" = a website that works like an app on phones** (responsive + installable PWA), not a native app. | New phase 5a (mobile/PWA). No token-based API needed. Q5 closed. |
 
 ---
 
@@ -33,6 +37,7 @@ When we agree on this proposal, it becomes `spec.md` in this folder, and the pha
 | Config | `load_dotenv()` and `os.getenv` run at import time. `DATABASE` is a module global. Tests must set env vars *before* `import app` (see `tests/conftest.py`). |
 | Tests | **139 tests, all green** (1.3 s). They test at the HTTP seam (Flask test client + temp SQLite). This is our biggest asset: we can move code around under them without changing them much. |
 | Tooling | uv is already used (`uv.lock`). No linter, formatter, type checker, CI, pre-commit, dependency audit or secret scan. No `.github/`. `.python-version` says 3.15, but `requires-python` says `>=3.11.9`. |
+| External terms | Scryfall API rules and the Wizards Fan Content Policy apply. The current code breaks some Scryfall rules (rate limits, missing headers). See [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md), findings T1–T12. |
 | Repo | Fork of `pazhukov/magic_collector` (`upstream` remote). **No licence file**, not now and not in the history (see Q3). `Agents.md` has the wrong case: `CLAUDE.md` imports `@AGENTS.md`. This works on macOS but not on Linux (CI, containers). |
 
 Architecture context: the aild-mcp Docs Repository (Version 0.2, commit 9f2db1d) has only Draft/Advisory principles about AI applications. This app has no AI components, so none of them apply.
@@ -131,7 +136,7 @@ magic_collector/
 │   │   ├── search.py           # card search over the database (filters, paging, owned counts)
 │   │   └── auth.py             # users, password hashing, login checks
 │   ├── integrations/
-│   │   └── scryfall.py         # one client: headers, timeout, retry/backoff, rate limit
+│   │   └── scryfall.py         # one client: headers, timeout, 429 back-off, per-endpoint rate limits (T1–T4)
 │   ├── storage/
 │   │   └── uploads.py          # validated image upload to a configurable UPLOAD_DIR
 │   ├── web/
@@ -169,7 +174,8 @@ magic_collector/
 - **Plain SQLAlchemy, not Flask-SQLAlchemy (recommendation).** Services and the CLI must not need a Flask app context. `db.py` is about 40 lines: engine, `sessionmaker`, a request-scoped session (open on first use, close in `teardown_appcontext`), and an event listener that sets `PRAGMA foreign_keys=ON` and `journal_mode=WAL` for SQLite.
 - **JSON columns** (`prices`, `legalities`, `image_uris`, `card_faces`) become the SQLAlchemy `JSON` type, so we decode them in Python and not in templates. The `from_json` filter can go away later.
 - **ORM models are not Pydantic models.** We keep `models/` (persistence) and `schemas/` (validation/transport) separate. We don't use SQLModel: it couples the two and lags behind SQLAlchemy releases.
-- **Database URL** comes from `Settings.database_url` (default `sqlite:///magic_collector.db`). That leaves a path to PostgreSQL for online hosting (see Q2) without touching repositories.
+- **Database URL** comes from `Settings.database_url` (default `sqlite:///magic_collector.db`).
+- **Ready for PostgreSQL (D10):** no raw SQLite-specific SQL outside `db.py` (no `INSERT OR REPLACE`, `PRAGMA`, `GROUP_CONCAT`, SQLite date functions). Use SQLAlchemy constructs (dialect-aware upsert helpers in one place), SQLAlchemy `JSON` columns, timezone-aware `DateTime` columns instead of text timestamps, and case-insensitive search through SQLAlchemy functions instead of SQLite `LIKE` behaviour. Before the move: a CI job that runs the test suite against PostgreSQL, and a CLI command that copies data from SQLite to PostgreSQL.
 - **Migrations with Alembic:**
   - Revision `0001_baseline` reproduces today's schema exactly (checked with `alembic check` / autogenerate against a fresh `init_db()` database).
   - An **existing database** is adopted with `alembic stamp 0001_baseline`. A CLI command does this when it finds the old tables but no `alembic_version` table. Data is untouched.
@@ -187,9 +193,16 @@ magic_collector/
 | External data | Scryfall responses are parsed into `schemas/scryfall.py` (with `extra="allow"`), so a changed or broken payload fails loudly at the edge and not deep inside `store_cards`. |
 | Services | Services take and return plain typed objects (Pydantic models or dataclasses), not Flask `request` or ORM internals where that matters. |
 
-### Authentication and accounts (D3)
+### Accounts and ownership (D3, D9)
 
-Online hosting needs a login. **Flask-Login** handles sessions. Passwords are hashed with **argon2** (`argon2-cffi`). The first admin user is created with the CLI (`magic-collector create-user --admin`), so there is no open sign-up by default. Local use can keep the same login, or use an explicit `AUTH_MODE=local-single-user` that only works when bound to a loopback address. The data model depends on **Q1** (single owner vs. multiple users).
+- **Login:** **Flask-Login** handles sessions. Passwords are hashed with **argon2** (`argon2-cffi`). The first admin user is created with the CLI (`magic-collector create-user --admin`). Self-service sign-up is a setting that is off by default.
+- **Local use:** an explicit `AUTH_MODE=local-single-user` setting skips the login and uses one built-in local user. It only works when the app is bound to a loopback address. This keeps local use as simple as today.
+- **Ownership:** every user-owned table gets an `owner_id` (FK to `users`): `user_collection`, binders (collection groups), binder memberships through their binder, `decks` (and `deck_cards` through their deck), user `settings` (currency, theme). The Scryfall mirror (`cards`, `sets`, history tables) stays **shared and global**.
+- **Enforcement in one place:** repositories for owned data take the current owner as a required argument, and every query filters on it. There are no "get by id" calls without an owner. Tests check that user A can't read or change user B's data through any route (one parameterised test over all owned routes).
+- **Public vs. private:** card, set and search pages are **public without login** (required by the Scryfall and Wizards terms, see T7). Personal pages and all changes need a login.
+- **Migration of existing data:** an Alembic revision creates the first user and assigns all existing rows to them.
+- **Sharing (later, to be refined):** design so that a share is a separate record (`shares`: item type, item id, owner, visibility such as *link* / *public*, optional token). Read-only share pages never expose the owner's other data. No schema for this until we refine it.
+- **"My Collection" per user:** today `init_db()` creates one My Collection group. With accounts, each user gets their own when their account is created. ADR 0001 (single pool + binders as views) still holds, per user.
 
 ---
 
@@ -211,7 +224,7 @@ Online hosting needs a login. **Flask-Login** handles sessions. Passwords are ha
 | Branching | Protect `master`: PR required, CI must pass, no force-push. Branch names `feat/…`, `fix/…`, `refactor/…`, `docs/…`, `chore/…`. Optionally add the `git-guardrails-claude-code` hooks for agent sessions. |
 | Docs | See §4a. Rename `Agents.md` → `AGENTS.md` and remove stale facts. Add the ADRs from §6. |
 | Fork (D6) | Remove the `upstream` remote. On GitHub, detach the repo from the fork network (repository Settings → Danger Zone if the option is there, otherwise via GitHub Support), so PRs no longer target upstream by default. Sort out the licence first (Q3). |
-| Housekeeping | Move `test_api.py` to `scripts/`. Move `example/*.jsx` to `docs/design/`. Put `theme-demo` behind debug. |
+| Housekeeping | Move `test_api.py` to `scripts/`. Move `example/*.jsx` to `docs/design/`. Remove the 45 committed card images from `static/group_gallery/` (T9). Put `theme-demo` behind debug. |
 
 ---
 
@@ -266,18 +279,19 @@ Rule for every phase: **the 139 HTTP-seam tests keep passing**, URLs stay the sa
 | :- | :--- | :--- |
 | **0. Safety nets** | uv workflow tidy-up (`requires-python`, dependency groups, `[project.scripts]`), ruff/format (one formatting-only commit), mypy baseline, pre-commit, CI, pip-audit, gitleaks, Dependabot, dependency bumps (Flask 3.1, requests 2.32), `AGENTS.md` rename, remove `upstream` remote, licence decision (Q3), doc skeleton. | None |
 | **1. Skeleton** | `src/` layout, `create_app()`, pydantic-settings `Settings`, logging, SQLAlchemy `db.py` (engine, session per request, `unit_of_work()`, SQLite PRAGMAs), Alembic with `0001_baseline` + `stamp` for existing DBs, `conftest.py` uses the factory and `upgrade head`. `app.py` re-exports for compatibility; old `sqlite3` code keeps working against the same file during the move. | None |
-| **2. Domain + integrations** | Move pure functions to `domain/` (with unit tests). One `integrations/scryfall.py` with Pydantic-validated payloads, retry/backoff and rate limit. The bulk loader becomes a CLI command over shared code; the duplicates are deleted. | None |
+| **2. Domain + integrations** | Move pure functions to `domain/` (with unit tests). One `integrations/scryfall.py` with Pydantic-validated payloads, correct headers, per-endpoint rate limits, 429 back-off and a 24-hour price-refresh rule (fixes T1–T5). The bulk loader becomes a CLI command over shared code; the duplicates are deleted. | None |
 | **2a. Remove Elasticsearch (D2)** | Delete `create_elk_index.py`, `load_bulk_cards_to_elk.py`, `es_search_backend()` and the ES branch of `run_card_search`. Remove the dependency and the `ELASTICSEARCH_*` variables (`.env.example`, README, AGENTS.md, GLOSSARY.md). Tests: drop the port-1 setup and `test_bulk_elk_loader_prepares_normalized_names_and_faces`; check `test_search.py` for ES-specific cases. Keep `search_text.py`. List any feature gaps of the SQLite path (e.g. ranking, accent-insensitive matching). | Small: search uses SQLite only, which is already what happens when ES is down. |
 | **3. Models, repos, services, blueprints** | One surface per PR, in this order: settings → sets/cards → collection/binders → selection → decks → search. Each PR adds the ORM models, repository, service, Pydantic request/response schemas and blueprint for that surface, and deletes the matching `sqlite3` code. Templates change `url_for('x')` → `url_for('bp.x')`. | Invalid input now gets a clear 400/422 instead of a 500. |
 | **4. Security hardening** | CSRF on all POSTs (JS `fetch` sends the token), GET→POST for state changes, safe uploads (no SVG, size limit, Pillow check, configurable `UPLOAD_DIR` outside the code tree), error handlers, security headers, cookie flags, SRI or vendored assets, rate limits on Scryfall-backed routes. | Small: forms/fetch send a token. SVG upload rejected. |
-| **5. Frontend extraction** | Move inline `<script>` blocks to `static/js/<page>.js`. Then turn on a strict CSP (`script-src 'self'`). | None |
-| **6. Authentication** | `User` model + Alembic revision, Flask-Login, argon2 hashing, login/logout pages, `create-user` CLI, every route requires login unless marked public, login rate limit. Ownership model per Q1. | Users must log in. |
-| **7. Hosting** | Dockerfile (official uv image, `uv sync --locked --no-dev`, non-root, waitress), `ProxyFix` + HSTS behind a TLS reverse proxy, `/health` endpoint, structured logs, persistent volumes for DB and uploads, backup/restore procedure (SQLite online backup, or managed PostgreSQL per Q2), production settings check at startup (no debug, `SECRET_KEY` set). | New deployment option. Local use unchanged. |
+| **5. Frontend extraction** | Move inline `<script>` blocks to `static/js/<page>.js`. Then turn on a strict CSP (`script-src 'self'`). Fix image handling per T10 (no cropping of full card images; artist credit with art crops). Add the Fan Content disclaimer to the footer (T6). | Footer disclaimer. |
+| **5a. Mobile / PWA (D12)** | Responsive layouts for all pages (tables, deck builder and selection mode on small screens; touch-friendly targets; the hover preview gets a tap alternative). Complete `site.webmanifest` (name, `start_url`, `display: standalone`, theme colours, icons). A small service worker that caches the app shell and static assets only, never personal data or POST responses, plus an offline page. Note: installing a PWA needs HTTPS (localhost is allowed). | Installable on phones. |
+| **6. Accounts and ownership (D9)** | `User` model, Flask-Login, argon2 hashing, login/logout/change-password pages, `create-user` CLI, optional sign-up setting, `AUTH_MODE=local-single-user`. `owner_id` on owned tables + Alembic revision that assigns existing data to the first user. Owner-scoped repositories, public card/set/search pages, cross-user access tests, login rate limit. | Online: users log in. Local: unchanged in single-user mode. |
+| **7. Hosting (parked, D11)** | Choose the platform first. Then: Dockerfile (official uv image, `uv sync --locked --no-dev`, non-root, waitress), `ProxyFix` + HSTS behind a TLS reverse proxy, `/health` endpoint, structured logs, persistent volumes for DB and uploads, backup/restore procedure (SQLite online backup, or managed PostgreSQL per Q2), production settings check at startup (no debug, `SECRET_KEY` set), PostgreSQL move (D10), scheduled daily price refresh from Scryfall bulk data (T5), branding check (T8), GDPR basics (privacy policy, account deletion/export). | New deployment option. Local use unchanged. |
 | **8. Documentation pass** | Final review of all docs from §4a against the finished code. `CHANGELOG.md` upgrade notes (uv commands, `db upgrade`/stamp, login, CSRF, removed SVG uploads, removed Elasticsearch). | None |
 
 Documentation is updated **in every phase** (see §4a). Phase 0 adds the doc skeleton (`CONTRIBUTING.md`, `SECURITY.md`, `docs/user/`, `docs/dev/`, PR template). Phase 1 writes `architecture.md`, `configuration.md`, `database.md` and `dependencies.md`. Phase 3 writes `adding-a-feature.md` and `validation.md`. Phase 4 writes `docs/dev/security.md`. Phase 6 writes `accounts.md`. Phase 7 writes `hosting.md`. Phase 8 only checks that everything is complete.
 
-**Nothing goes online before phases 4 and 6 are done.** Locally, the most important quick security fixes (S1, S2, S3, S7) are small and can go in before phase 3 if we want protection sooner.
+**Nothing goes online before phases 4, 5 and 6 are done and the open points in `scryfall-and-wizards-terms.md` §4.2 are handled.** Locally, the most important quick security fixes (S1, S2, S3, S7) are small and can go in before phase 3 if we want protection sooner.
 
 ---
 
@@ -292,13 +306,16 @@ Written in the style of `docs/adr/0001-…` (context and decision, considered op
 | 0004 | Remove Elasticsearch; the database is the only search store. |
 | 0005 | Supported deployments (local and online) and the security model: authentication, CSRF, CSP, uploads, rate limits. |
 | 0006 | Pydantic at the boundaries (settings, HTTP input/output, Scryfall data) and uv as the only package manager. |
+| 0007 | Multi-user ownership: owned vs. shared tables, owner-scoped repositories, public card pages, local single-user mode. |
 
 ---
 
 ## 7. Open questions
 
-1. **Q1. One owner or many users?** Online, is it **your** collection with only you (and maybe a few trusted people) logging in to the same data, or should **each user have their own collection, binders and decks**? Multi-user means a `user_id` on `user_collection`, binders, decks and settings, and every query is filtered by owner. My recommendation: if multi-user is likely in the future, add ownership during phase 3/6 while we rewrite the queries anyway. Adding it later costs much more. A third option: owner-only editing plus public, read-only pages to share a deck or binder.
-2. **Q2. Database for online hosting.** SQLite is fine for one server with low traffic (with WAL and backups). PostgreSQL is better for several users, concurrent writes and managed backups. With SQLAlchemy, both work. Start with SQLite everywhere and keep PostgreSQL as an option (and run the test suite against it in CI), or go to PostgreSQL for the hosted version from the start?
-3. **Q3. Licence.** The repo has **no licence file**, and neither did the original upstream history. Without a licence, the original author keeps all rights to their code. Before we publish or host this version, we should either (a) ask the original author to add a licence (or give written permission), or (b) make sure that their code is fully replaced. Which licence do you want for your own version (e.g. MIT, Apache-2.0, AGPL-3.0, or proprietary)? I am not a lawyer, so check this if it matters to you.
-4. **Q4. Hosting platform.** Where do you plan to host (own VPS/NAS with Docker, Fly.io, Render, Railway, a cloud provider)? This decides the Dockerfile details, how secrets are injected, TLS, and backups. Also: Scryfall's API terms and the Wizards of the Coast Fan Content Policy apply to a public site (e.g. image use, no paywall). We should check both before going public.
-5. **Q5. "App".** Does "webpage/app" mean a website that works well on phones (responsive + installable PWA; `site.webmanifest` already exists), or a native mobile app later? A native app would need a stable JSON API with token auth, which affects how much we invest in `schemas/responses.py` and the `api` blueprint now.
+1. ~~**Q1. One owner or many users?**~~ Decided (D9): multi-user, each user has their own data; sharing to be refined.
+2. ~~**Q2. Database for online hosting.**~~ Decided (D10): SQLite first, PostgreSQL later.
+3. **Q3. Licence (open).** The repo has **no licence file**, and neither did the original upstream history. Without a licence, the original author keeps all rights to their code. Before we publish or host this version, we should either (a) ask the original author to add a licence (or give written permission), or (b) make sure that their code is fully replaced. Which licence do you want for your own version? I am not a lawyer, so check this if it matters to you.
+4. **Q4. Hosting platform (open, parked by D11).** Decide later. The terms that apply are summarised in [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md).
+5. ~~**Q5. "App".**~~ Decided (D12): a website that works like an app on phones (PWA).
+6. **Q6. Product name and branding (new, before going public).** "Magic" is a Wizards trademark, and the themes are named after a Wizards set (T8). Do you want to pick a public name now, or later before hosting?
+7. **Q7. Sharing (new, to refine later).** What can be shared (decks, binders, the whole collection, wishlists), with whom (link, public, other users), and can others copy a shared deck into their own account?
