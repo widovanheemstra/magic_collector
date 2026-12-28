@@ -78,7 +78,7 @@ def test_advanced_search_js_is_loaded_globally(client):
 def test_advanced_search_tiles_form_a_grid_and_keep_card_aspect_ratio(app_css):
     results = _css_rule(app_css, '.mc-adv-results')
     assert 'display: grid' in results
-    assert 'grid-template-columns: repeat(auto-fill' in results
+    assert 'grid-template-columns: repeat(auto-fill, 222px)' in results
     image = _css_rule(app_css, '.mc-adv-card-img')
     assert 'aspect-ratio: 488 / 680' in image
-    assert 'width: 150px' in image
+    assert 'width: 200px' in image

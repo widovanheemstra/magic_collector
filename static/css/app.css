@@ -1206,7 +1206,8 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-db-row:hover .mc-db-row-actions { display: flex; }
 .mc-db-row-actions .mc-adv-results {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fill, 222px);
+  justify-content: start;
   gap: 12px;
   margin-top: 10px;
   align-items: start;
@@ -1214,17 +1215,19 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-adv-card {
   border: 1px solid var(--ln);
   background: var(--sf);
-  padding: 8px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 7px;
   min-width: 0;
-  width: 100%;
+  width: 222px;
+  box-sizing: border-box;
 }
 .mc-adv-card-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mc-adv-card-img {
-  width: 150px;
+  width: 200px;
   max-width: 100%;
+  display: block;
   height: auto;
   aspect-ratio: 488 / 680;
   object-fit: cover;
