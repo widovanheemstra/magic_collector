@@ -416,7 +416,7 @@
           </div>
         </form>
         <p class="mc-muted small mb-1" id="deckAdvancedMeta"></p>
-        <div class="mc-db-results" id="deckAdvancedResults"></div>
+        <div class="mc-adv-results" id="deckAdvancedResults"></div>
       </div>
     </div>
   </div>
@@ -566,7 +566,7 @@ function bindAddResults(container) {
     container.addEventListener('click', function(e) {
         const btn = e.target.closest('[data-side]');
         if (!btn) return;
-        const row = btn.closest('.mc-db-result');
+        const row = btn.closest('[data-name]');
         if (!row) return;
         btn.disabled = true;
         deckPost(row.dataset.name, 1, btn.dataset.side).then(d => {
@@ -595,6 +595,35 @@ advSetFilter.addEventListener('input', function() {
     });
 });
 
+function advancedResultsHtml(list) {
+    return list.map(r => {
+        const own = r.own ? 'Have ' + r.own : 'Missing';
+        const img = r.image
+            ? '<img class="mc-adv-card-img" src="' + esc(r.image) + '" alt="" loading="lazy">'
+            : '<span class="mc-adv-card-img"></span>';
+        const text = esc(r.oracle_text || '').replace(/\n/g, '<br>');
+        const abilities = (r.abilities || []).length
+            ? '<div class="mc-adv-card-abilities">' + esc(r.abilities.join(' · ')) + '</div>'
+            : '';
+        return '<div class="mc-adv-card" data-name="' + esc(r.name) + '">' +
+            '<div class="mc-adv-card-top">' + img +
+                '<div class="mc-adv-card-info">' +
+                    '<span class="mc-db-result-name-cell">' + esc(r.name) + '</span>' +
+                    '<span class="mc-adv-card-type">' + esc(r.type_line || '') + '</span>' +
+                    '<span class="mc-db-result-cost">' + manaPips(r.mana_cost) + '</span>' +
+                    '<span class="mc-db-result-own">' + esc(own) + '</span>' +
+                '</div>' +
+            '</div>' +
+            (text ? '<p class="mc-adv-card-text">' + text + '</p>' : '') +
+            abilities +
+            '<div class="mc-db-result-acts">' +
+                '<button type="button" class="mc-tag-btn" data-side="0">+ Main</button>' +
+                '<button type="button" class="mc-tag-btn" data-side="1">+ Side</button>' +
+            '</div>' +
+        '</div>';
+    }).join('');
+}
+
 advForm.addEventListener('submit', function(e) {
     e.preventDefault();
     const params = new URLSearchParams(new FormData(advForm));
@@ -606,7 +635,7 @@ advForm.addEventListener('submit', function(e) {
                 ? d.total_results + ' result' + (d.total_results === 1 ? '' : 's') + ' · via ' + d.engine
                 : '';
             advResults.innerHTML = list.length
-                ? resultsHtml(list)
+                ? advancedResultsHtml(list)
                 : '<p class="mc-db-results-empty">No matches.</p>';
         })
         .catch(() => { advResults.innerHTML = '<p class="mc-db-results-empty">Search failed.</p>'; });

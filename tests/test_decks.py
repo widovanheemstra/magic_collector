@@ -236,3 +236,26 @@ def test_deck_advanced_search_api_filters_and_returns_addable_cards(client, seed
 
     # The endpoint must not mutate the deck.
     assert client.get(f'/deck/{sample_data.deck_id}').status_code == 200
+
+
+def test_deck_advanced_search_api_returns_card_text_type_and_abilities(client, seed):
+    seed.card(
+        'Sky Scout', type_line='Creature — Bird Scout',
+        oracle_text='Flying\nWhen Sky Scout enters, draw a card.',
+        mana_cost='{1}{U}', keywords=['Flying'],
+    )
+    data = client.get('/api/deck_advanced_search', query_string={'type': 'Bird'}).get_json()
+    assert len(data['results']) == 1
+    card = data['results'][0]
+    assert card['name'] == 'Sky Scout'
+    assert card['type_line'] == 'Creature — Bird Scout'
+    assert 'Flying' in card['oracle_text']
+    assert card['abilities'] == ['Flying']
+
+
+def test_deck_advanced_search_results_render_as_larger_tiles(client, sample_data):
+    html = client.get(f'/deck/{sample_data.deck_id}').get_data(as_text=True)
+    assert 'class="mc-adv-results" id="deckAdvancedResults"' in html
+    assert 'mc-adv-card-img' in html
+    assert 'mc-adv-card-text' in html
+    assert 'mc-adv-card-abilities' in html

@@ -3981,13 +3981,28 @@ def deck_advanced_search_api():
                     break
         own = (r.get('qty_regular') or 0) + (r.get('qty_foil') or 0)
         results.append({
+            'id': r.get('id'),
             'name': r.get('name') or '',
             'mana_cost': r.get('mana_cost') or '',
             'type_line': r.get('type_line') or '',
+            'oracle_text': r.get('oracle_text') or '',
+            'abilities': [],
             'own': own,
             'price': r.get('price'),
             'image': image,
         })
+    card_ids = [r['id'] for r in results if r.get('id')]
+    if card_ids:
+        conn = sqlite3.connect(DATABASE)
+        placeholders = ','.join('?' for _ in card_ids)
+        keywords_by_id = {}
+        for card_id, keyword in conn.execute(
+                f'SELECT card_id, keyword FROM card_keywords '
+                f'WHERE card_id IN ({placeholders})', card_ids):
+            keywords_by_id.setdefault(card_id, []).append(keyword)
+        conn.close()
+        for r in results:
+            r['abilities'] = keywords_by_id.get(r.get('id'), [])
     return jsonify({
         'results': results,
         'total_results': res['total_results'],
