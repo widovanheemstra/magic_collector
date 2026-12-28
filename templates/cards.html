@@ -34,10 +34,16 @@
 </div>
 
 {% if cards %}
+{% set selection_scope = 'set-' ~ set_info.code %}
+{% set selection_set_code = set_info.code %}
+{% set selection_container = '#cardsGrid' %}
 <div class="mc-toolbar">
-    <div class="mc-search">
-        <i data-lucide="search" width="15" height="15"></i>
-        <input type="search" id="cardSearch" placeholder="Filter cards…" oninput="filterCards()" autocomplete="off">
+    <div class="mc-toolbar-left">
+        <div class="mc-search">
+            <i data-lucide="search" width="15" height="15"></i>
+            <input type="search" id="cardSearch" placeholder="Filter cards…" oninput="filterCards()" autocomplete="off">
+        </div>
+        {% include "_selection_mode.html" %}
     </div>
     <div class="mc-toolbar-right">
         <div class="mc-seg" role="group" aria-label="Sort">
@@ -51,11 +57,6 @@
         </div>
     </div>
 </div>
-
-{% set selection_scope = 'set-' ~ set_info.code %}
-{% set selection_set_code = set_info.code %}
-{% set selection_container = '#cardsGrid' %}
-{% include "_selection_mode.html" %}
 
 <div class="mc-grid mc-grid-cards" id="cardsGrid" style="--cols:7;">
     {% for card in cards %}

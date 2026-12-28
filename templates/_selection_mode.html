@@ -1,5 +1,5 @@
 {#
-  Reusable selection-mode partial (checkbox overlay + action bar + modals).
+  Reusable selection-mode partial (selection overlay + action bar + modals).
 
   Interface — a page opts in by including this partial once and setting:
 
@@ -8,8 +8,10 @@
     selection_container  optional CSS selector for the grid (default "#cardsGrid")
 
   Items to select must match `[data-card-id]` inside the container and expose a
-  card name via `data-card-name` or a `.mc-card-name` child. The partial injects
-  the checkbox overlay and restores/tracks selection per scope. It uses the
+  card name via `data-card-name` or a `.mc-card-name` child. In selection mode
+  unselected items are grayed out and clicking an item toggles it (selected
+  items keep full color and show a centered check mark). The partial restores
+  and tracks selection per scope and uses the
   shared JSON endpoints: /api/selection/options, /api/selection/collection/{preview,add},
   /api/selection/binder, /api/selection/deck, /api/selection/export.
 #}
@@ -129,31 +131,34 @@
     const selectAll = content.querySelector('[data-selection-all]');
     const countEl = content.querySelector('[data-selection-count]');
 
-    function cardNameOf(item) {
-        if (item.dataset.cardName) return item.dataset.cardName;
-        const el = item.querySelector('.mc-card-name');
-        return el ? el.textContent.trim() : item.dataset.cardId;
+    function ensureMarker(item) {
+        if (item.querySelector('.mc-select-mark')) return;
+        const mark = document.createElement('span');
+        mark.className = 'mc-select-mark';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = '✓';
+        (item.querySelector('.mc-card-frame') || item).appendChild(mark);
     }
 
-    function ensureCheckbox(item) {
-        let cb = item.querySelector('input[data-selection-check]');
-        if (cb) return cb;
-        cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.className = 'mc-select-check';
-        cb.setAttribute('data-selection-check', '');
-        cb.setAttribute('aria-label', 'Select ' + cardNameOf(item));
-        cb.addEventListener('click', function(e) { e.stopPropagation(); });
-        cb.addEventListener('change', function() {
-            if (cb.checked) selected.add(item.dataset.cardId);
-            else selected.delete(item.dataset.cardId);
-            syncUi();
-        });
-        (item.querySelector('.mc-card-frame') || item).prepend(cb);
-        return cb;
+    items.forEach(ensureMarker);
+
+    function toggleItem(item) {
+        const cardId = item.dataset.cardId;
+        if (selected.has(cardId)) selected.delete(cardId);
+        else selected.add(cardId);
+        save();
+        syncUi();
     }
 
-    items.forEach(ensureCheckbox);
+    container.addEventListener('click', function(e) {
+        if (!mode) return;
+        const item = e.target.closest ? e.target.closest('[data-card-id]') : null;
+        if (!item || !container.contains(item)) return;
+        if (e.target.closest('button, input, select, textarea')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        toggleItem(item);
+    }, true);
 
     function save() {
         if (!mode) { sessionStorage.removeItem(STORAGE_KEY); return; }
@@ -168,8 +173,8 @@
         if (toggleLabel) toggleLabel.textContent = mode ? 'Done selecting' : 'Select cards';
         if (toggleBtn) toggleBtn.classList.toggle('mc-btn-primary', mode);
         items.forEach(function(item) {
-            const cb = item.querySelector('input[data-selection-check]');
-            if (cb) cb.checked = selected.has(item.dataset.cardId);
+            const picked = mode && selected.has(item.dataset.cardId);
+            item.classList.toggle('is-selected', picked);
         });
         if (selectAll) {
             const visible = items.filter(function(item) { return item.style.display !== 'none'; });

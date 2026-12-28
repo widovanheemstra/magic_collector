@@ -35,3 +35,9 @@
 - Client export reads the filename from `Content-Disposition` instead of duplicating server naming.
 - Added tests for unowned-skip, new-binder-with-only-unowned rejection, dedupe and unknown-id rejection.
 - `uv run pytest` → **80 passed**.
+
+### 2026-12-28 — refinement (UI placement & click-to-select)
+
+- Moved the **Select cards** toggle into the toolbar row next to the filter box (inside a shared `.mc-toolbar-left` group; action bar expands beneath it).
+- Replaced checkbox overlays with click-to-select: in selection mode all tiles are grayed out; clicking a tile (capture handler prevents navigation) toggles it, showing full color and a large centered check mark; clicking again deselects. Select-all still targets visible tiles. Needs the same one-time browser check for the DOM-bound visuals.
+- `uv run pytest` → **80 passed**.
