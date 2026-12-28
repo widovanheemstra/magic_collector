@@ -27,3 +27,10 @@
 - To apply on the real database: back up `magic_collector.db`, run `uv run backfill_a_prefix_cards.py`, then re-run `uv run load_bulk_cards_to_elk.py` if the Elasticsearch index is in use.
 - Known limitation (carry forward to ticket 07): the SQLite/ES search *price-range filters* still match only a card's own stored prices, so a null-priced "A-" card is excluded when a price range is set even though its displayed price uses the twin.
 - Unblocks: none new (no ticket lists 03 as a blocker); 04, 07, 09 remain the open unblocked tickets.
+
+### 2026-12-28 — backfill handles Scryfall removing the Arena cards
+
+- Scryfall now returns 404 for the "A-" card IDs, names and set/collector numbers (confirmed live: `/cards/<id>`, `/cards/named?exact=A-…`, `/cards/m20/A-115` all 404; paper twins still resolve). The first real run fetched 0 and reported 20 failures.
+- Commit `2d28fde`: `get_card_from_scryfall` returns None quietly on 404; `backfill_a_prefix_cards()` falls back to repairing the stored row in place (normalizes `name` and every face name, keeps oracle text, images and `created_at`), and reports `refetched` vs `repaired` counts.
+- Verified against a copy of the real database: 20 cards repaired in place, 0 remaining "A-" names/faces, second run reports 0/0; the live database was not modified by verification.
+- Rerun `uv run backfill_a_prefix_cards.py` to repair the live database.
