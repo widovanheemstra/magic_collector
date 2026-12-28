@@ -178,6 +178,53 @@ def test_selection_add_to_new_deck_creates_prefilled_deck(client, db, sample_dat
     assert rows == {('Ember Bolt', 1, 0), ('Steel Guardian', 1, 0)}
 
 
+def test_selection_add_to_binder_skips_unowned_cards(client, db, seed, sample_data):
+    ember = sample_data.card_ids['ember']
+    favorites = sample_data.binder_ids['favorites']
+    unowned = seed.card('Unowned Card', set_code='tst', collector_number='99')
+
+    resp = client.post('/api/selection/binder', json={
+        'card_ids': [ember, unowned], 'binder_id': favorites,
+    })
+    assert resp.get_json()['success'] is True
+    assert resp.get_json()['added'] == 1
+    members = {
+        r[0] for r in db.execute(
+            'SELECT card_id FROM binder_cards WHERE group_id = ?', (favorites,)
+        )
+    }
+    assert ember in members
+    assert unowned not in members
+
+
+def test_selection_new_binder_with_only_unowned_cards_is_rejected(client, db, seed, sample_data):
+    unowned = seed.card('Unowned Card', set_code='tst', collector_number='99')
+
+    resp = client.post('/api/selection/binder', json={
+        'card_ids': [unowned], 'new_name': 'Wishlist',
+    })
+    assert resp.status_code == 400
+    assert resp.get_json()['success'] is False
+    assert db.execute("SELECT 1 FROM collection_groups WHERE name = 'Wishlist'").fetchone() is None
+
+
+def test_selection_duplicate_ids_are_deduped_and_unknown_ids_rejected(client, sample_data):
+    ember = sample_data.card_ids['ember']
+
+    preview = client.post('/api/selection/collection/preview', json={
+        'card_ids': [ember, ember],
+    }).get_json()
+    assert preview['count'] == 1
+
+    for url in ('/api/selection/collection/preview',
+                '/api/selection/collection/add',
+                '/api/selection/binder',
+                '/api/selection/deck',
+                '/api/selection/export'):
+        resp = client.post(url, json={'card_ids': ['missing-card']})
+        assert resp.status_code == 400, url
+
+
 def test_selection_export_downloads_arena_text_named_for_the_set(client, sample_data):
     ember = sample_data.card_ids['ember']
     steel = sample_data.card_ids['steel']

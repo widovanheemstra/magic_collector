@@ -23,6 +23,15 @@
 - Reusable partial `templates/_selection_mode.html`: checkbox overlay, toggle button, select-all/action bar, confirmation and picker modals. Documented opt-in interface in the partial header: page sets `selection_scope`, `selection_set_code`, optional `selection_container` (default `#cardsGrid`), includes the partial, and items expose `data-card-id` + `data-card-name` (or `.mc-card-name`). Selection/mode persist per scope in `sessionStorage` and clear when toggled off.
 - Set overview (`cards.html` / `_card_tile.html`) includes the partial and adds `data-card-name` to tiles. Selection survives sort/owned/filter SPA reloads via `sessionStorage`; DOM-bound toggle/persistence needs the user's one-time browser check (per repo JS seam rules).
 - Shared endpoints: `GET /api/selection/options` (binders excluding My Collection + decks), `POST /api/selection/collection/preview` (count + before/after non-foil qty), `POST /api/selection/collection/add` (increments pool by 1 non-foil per card), `POST /api/selection/binder` (existing picker or inline `new_name`, membership only), `POST /api/selection/deck` (existing deck merge or new deck prefilled with selection), `POST /api/selection/export` (`<set>-selection.txt`, `1 <card name>` lines).
-- Tests: `tests/test_selection_mode.py` (11 tests) cover rendered selection controls/config, preview before/after, add-to-collection pool state, unowned add, binder existing/new membership + unchanged pool, deck existing/new DB state, export filename/body, options, empty-selection rejection.
-- `uv run pytest` → **77 passed**.
+- Tests: `tests/test_selection_mode.py` (14 tests) cover rendered selection controls/config, preview before/after, add-to-collection pool state, unowned add, binder existing/new membership + unchanged pool, deck existing/new DB state, export filename/body, options, empty-selection rejection.
+- `uv run pytest` → **80 passed**.
 - Unblocks: 08 still needs 07.
+
+### 2026-12-28 — review fixes
+
+- Fixed selection partial initialization: script now boots on DOMContentLoaded / next tick so the widget works on direct page loads and reloads, not only SPA swaps. Select-all only picks visible (unfiltered) tiles.
+- Enforced ADR 0001 in `/api/selection/binder`: only cards present in My Collection (either finish) become binder members; a selection with none owned returns 400 and creates no binder. Added tests.
+- Deduplicated `card_ids` on receipt; unknown-only selections now return 400; export rejects invalid selections.
+- Client export reads the filename from `Content-Disposition` instead of duplicating server naming.
+- Added tests for unowned-skip, new-binder-with-only-unowned rejection, dedupe and unknown-id rejection.
+- `uv run pytest` → **80 passed**.

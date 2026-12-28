@@ -2463,11 +2463,20 @@ def create_collection_group():
     return redirect(url_for('view_collection_group', group_id=group_id))
 
 def _selection_card_ids(data):
-    """Validated list of card ids from a selection action payload."""
+    """Deduplicated card ids from a selection action payload, in input order."""
     raw = data.get('card_ids') or []
     if not isinstance(raw, list):
         return []
-    return [str(card_id) for card_id in raw if card_id]
+    ids = []
+    seen = set()
+    for card_id in raw:
+        if not card_id:
+            continue
+        card_id = str(card_id)
+        if card_id not in seen:
+            seen.add(card_id)
+            ids.append(card_id)
+    return ids
 
 
 def _selection_cards(cursor, card_ids):
@@ -2480,6 +2489,19 @@ def _selection_cards(cursor, card_ids):
     ).fetchall()
     by_id = {row[0]: row[1] for row in rows}
     return [(card_id, by_id[card_id]) for card_id in card_ids if card_id in by_id]
+
+
+def _selection_owned(cursor, card_ids):
+    """Card ids from the input that exist in My Collection (either finish)."""
+    if not card_ids:
+        return set()
+    placeholders = ','.join('?' for _ in card_ids)
+    rows = cursor.execute(
+        'SELECT card_id FROM user_collection '
+        f'WHERE card_id IN ({placeholders}) GROUP BY card_id '
+        'HAVING SUM(quantity) > 0', card_ids
+    ).fetchall()
+    return {row[0] for row in rows}
 
 
 @app.route('/api/selection/options')
@@ -2513,9 +2535,17 @@ def selection_collection_preview():
         return jsonify({'success': False, 'message': 'No cards selected'}), 400
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
+    cards = _selection_cards(cursor, card_ids)
+    if not cards:
+        conn.close()
+        return jsonify({'success': False, 'message': 'No valid cards selected'}), 400
     items = []
-    for card_id, name in _selection_cards(cursor, card_ids):
-        before = get_collection_quantity(card_id, False)
+    for card_id, name in cards:
+        before = cursor.execute(
+            'SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = 0',
+            (card_id,),
+        ).fetchone()
+        before = before[0] if before else 0
         items.append({
             'card_id': card_id, 'name': name,
             'before': before, 'after': before + 1,
@@ -2534,6 +2564,9 @@ def selection_collection_add():
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
     cards = _selection_cards(cursor, card_ids)
+    if not cards:
+        conn.close()
+        return jsonify({'success': False, 'message': 'No valid cards selected'}), 400
     for card_id, _name in cards:
         _add_to_collection_cursor(cursor, card_id, 1, is_foil=False, group_id=None)
     conn.commit()
@@ -2555,6 +2588,18 @@ def selection_add_to_binder():
     binder_id = data.get('binder_id')
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
+    cards = _selection_cards(cursor, card_ids)
+    if not cards:
+        conn.close()
+        return jsonify({'success': False, 'message': 'No valid cards selected'}), 400
+    owned = _selection_owned(cursor, [card_id for card_id, _name in cards])
+    members = [(card_id, name) for card_id, name in cards if card_id in owned]
+    if not members:
+        conn.close()
+        return jsonify({
+            'success': False,
+            'message': 'Selected cards are not in My Collection yet',
+        }), 400
     if new_name:
         cursor.execute('INSERT INTO collection_groups (name) VALUES (?)', (new_name,))
         binder_id = cursor.lastrowid
@@ -2567,15 +2612,14 @@ def selection_add_to_binder():
         if not _is_custom_binder(cursor, binder_id):
             conn.close()
             return jsonify({'success': False, 'message': 'Binder not found'}), 400
-    cards = _selection_cards(cursor, card_ids)
-    for card_id, _name in cards:
+    for card_id, _name in members:
         add_binder_membership(cursor, binder_id, card_id)
     _touch_group(cursor, binder_id)
     conn.commit()
     conn.close()
     return jsonify({
-        'success': True, 'binder_id': binder_id, 'added': len(cards),
-        'message': f'Added {len(cards)} card(s) to binder',
+        'success': True, 'binder_id': binder_id, 'added': len(members),
+        'message': f'Added {len(members)} card(s) to binder',
     })
 
 
@@ -2606,6 +2650,9 @@ def selection_add_to_deck():
             conn.close()
             return jsonify({'success': False, 'message': 'Deck not found'}), 400
     cards = _selection_cards(cursor, card_ids)
+    if not cards:
+        conn.close()
+        return jsonify({'success': False, 'message': 'No valid cards selected'}), 400
     for _card_id, card_name in cards:
         row = cursor.execute(
             'SELECT quantity FROM deck_cards WHERE deck_id = ? AND card_name = ? '
@@ -2647,7 +2694,7 @@ def selection_add_to_deck():
 @app.route('/api/selection/export', methods=['POST'])
 def selection_export():
     """Download the selection as an Arena-format text file (1 copy per card)."""
-    data = request.get_json(silent=True) or request.form
+    data = request.get_json(silent=True) or {}
     card_ids = _selection_card_ids(data)
     if not card_ids:
         return jsonify({'success': False, 'message': 'No cards selected'}), 400
@@ -2657,6 +2704,8 @@ def selection_export():
     cursor = conn.cursor()
     cards = _selection_cards(cursor, card_ids)
     conn.close()
+    if not cards:
+        return jsonify({'success': False, 'message': 'No valid cards selected'}), 400
     lines = ''.join(f'1 {name}\n' for _card_id, name in cards)
     return Response(
         lines, mimetype='text/plain',
