@@ -1,7 +1,10 @@
-"""Ticket 06: selection mode on the set overview and its four actions.
+"""Tickets 06 & 08: the reusable selection widget and its four actions.
 
 Seams: the Flask test client against the throwaway SQLite database, the
-rendered set overview, and the resulting database rows / export payload.
+rendered set overview and search results, and the resulting database rows /
+export payload. Selection persists per scope in the partial's sessionStorage
+key; search scopes by query/filters (page excluded) so selections survive
+pagination and reset when the search changes.
 """
 import re
 from contextlib import closing
@@ -295,7 +298,11 @@ def test_search_selection_persists_across_pages_and_resets_when_query_changes(cl
     other = client.get('/search', query_string={'q': 'Guardian'}).get_data(as_text=True)
 
     # Same query/filter scope across pagination; page number is not part of it.
+    # The partial keys sessionStorage by this scope, so a card picked on page 1
+    # is restored on page 2 and included in the action payloads.
     assert _search_scope(page1) == _search_scope(page2)
+    assert 'mc-selection:' in page2
+    assert 'sessionStorage.getItem(STORAGE_KEY)' in page2
     # A different search starts with a fresh selection scope.
     assert _search_scope(page1) != _search_scope(other)
 

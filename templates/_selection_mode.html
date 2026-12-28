@@ -126,7 +126,13 @@
     const container = content.querySelector(CONFIG.container);
     if (!container) return;
 
-    const items = Array.from(container.querySelectorAll('[data-card-id]'));
+    // Only outermost [data-card-id] nodes are selectable items: tiles also
+    // contain a quick-add button carrying data-card-id, which must not get
+    // its own check mark or count as a second selectable card.
+    const items = Array.from(container.querySelectorAll('[data-card-id]')).filter(function(item) {
+        const parentItem = item.parentElement && item.parentElement.closest('[data-card-id]');
+        return !parentItem || !container.contains(parentItem);
+    });
     const selected = new Set();
     let mode = false;
 
