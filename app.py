@@ -8,6 +8,8 @@ from flask import Flask, render_template, request, jsonify, redirect, url_for, R
 from urllib.parse import urlencode
 from dotenv import load_dotenv
 
+from card_names import normalize_card_name, normalize_card_faces
+
 # Load environment variables from .env file
 load_dotenv()
 
@@ -383,13 +385,20 @@ def parse_optional(json_str):
         return None
 
 
-def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency='USD'):
+def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency='USD', cursor=None):
     """Turn a cards-table tuple (c.*) into a dict for the collection views,
-    with resolved images, faces and prices for both finishes."""
+    with resolved images, faces and prices for both finishes.
+
+    Pass the open cursor to resolve a null price from the normalized twin.
+    """
     image_uris = parse_optional(row[37])
     card_faces = parse_optional(row[38])
-    price = price_from_json(row[34], False, currency)
-    price_foil = price_from_json(row[34], True, currency)
+    if cursor is not None:
+        price = price_with_fallback(cursor, row[1], row[34], False, currency)
+        price_foil = price_with_fallback(cursor, row[1], row[34], True, currency)
+    else:
+        price = price_from_json(row[34], False, currency)
+        price_foil = price_from_json(row[34], True, currency)
     line_regular = (price * qty_regular) if price else 0
     line_foil = (price_foil * qty_foil) if price_foil else 0
     return {
@@ -943,6 +952,38 @@ def get_card_price(card_data, is_foil=False, currency='USD'):
         return None
     return price_from_json(card_data[34], is_foil, currency)
 
+
+def resolve_card_price(own_prices_json, twin_prices_json=None, is_foil=False, currency='USD'):
+    """Price from the card's own prices, falling back to its normalized twin's price.
+
+    Arena rebalanced ("A-") printings have blank prices; once their names are
+    normalized they share a name with the paper twin, whose prices fill in.
+    """
+    price = price_from_json(own_prices_json, is_foil, currency)
+    if price is None and twin_prices_json:
+        price = price_from_json(twin_prices_json, is_foil, currency)
+    return price
+
+
+def price_with_fallback(cursor, card_name, prices_json, is_foil=False, currency='USD'):
+    """Resolve a card's price; when its own prices are null, use the
+    normalized twin's (another printing with the same name that has a price)."""
+    price = resolve_card_price(prices_json, None, is_foil, currency)
+    if price is not None or not card_name:
+        return price
+    cursor.execute('''
+        SELECT prices FROM cards
+        WHERE name = ? AND prices IS NOT NULL AND prices != ''
+        ORDER BY (image_uris IS NULL OR image_uris = ''), created_at DESC
+    ''', (card_name,))
+    for (twin_prices,) in cursor.fetchall():
+        if twin_prices == prices_json:
+            continue  # the card's own row
+        price = resolve_card_price(prices_json, twin_prices, is_foil, currency)
+        if price is not None:
+            return price
+    return None
+
 def store_cards(cards_data, set_code):
     """Store cards data in the database"""
     conn = sqlite3.connect(DATABASE)
@@ -960,7 +1001,7 @@ def store_cards(cards_data, set_code):
         colors = json.dumps(card_data.get('colors', []))
         color_identity = json.dumps(card_data.get('color_identity', []))
         
-        card_name = card_data.get('name', '')
+        card_name = normalize_card_name(card_data.get('name', ''))
         card_oracle_text = card_data.get('oracle_text', '')
         mana_cost = card_data.get('mana_cost', '')
         type_line = card_data.get('type_line', '')
@@ -969,6 +1010,7 @@ def store_cards(cards_data, set_code):
         # Handle card_faces data - store as JSON for better parsing
         card_faces_data = card_data.get('card_faces', [])
         if card_faces_data:
+            card_faces_data = normalize_card_faces(card_faces_data)
             card_name = card_faces_data[0].get('name', '') + " // " + card_faces_data[1].get('name', '') 
             card_oracle_text = card_faces_data[0].get('oracle_text', '') + " \n//\n " + card_faces_data[1].get('oracle_text', '') 
             mana_cost = card_faces_data[0].get('mana_cost', '') + "  // " + card_faces_data[1].get('mana_cost', '') 
@@ -1064,12 +1106,12 @@ def index():
         # Collection value across every binder and both finishes.
         total_value = 0.0
         cursor.execute('''
-            SELECT c.prices, uc.is_foil, SUM(uc.quantity)
+            SELECT c.name, c.prices, uc.is_foil, SUM(uc.quantity)
             FROM user_collection uc JOIN cards c ON c.id = uc.card_id
             GROUP BY uc.card_id, uc.is_foil
         ''')
-        for prices, is_foil, qty in cursor.fetchall():
-            price = price_from_json(prices, bool(is_foil), currency)
+        for card_name, prices, is_foil, qty in cursor.fetchall():
+            price = price_with_fallback(cursor, card_name, prices, bool(is_foil), currency)
             if price:
                 total_value += price * qty
 
@@ -1081,7 +1123,7 @@ def index():
             LIMIT 8
         ''')
         recent_rows = cursor.fetchall()
-        recent_cards = [card_dict_from_row(r, 0, 0, currency) for r in recent_rows]
+        recent_cards = [card_dict_from_row(r, 0, 0, currency, cursor) for r in recent_rows]
 
         cursor.execute('''
             SELECT s.code, s.name, s.released_at, s.icon_svg_uri,
@@ -1155,7 +1197,7 @@ def view_cards_by_set(set_code):
         WHERE c.set_code = ?
         GROUP BY c.id
     ''', (set_code,))
-    cards = [card_dict_from_row(row, row[40], row[41], currency) for row in cursor.fetchall()]
+    cards = [card_dict_from_row(row, row[40], row[41], currency, cursor) for row in cursor.fetchall()]
     conn.close()
 
     sort_mode = request.args.get('sort', 'collector')
@@ -1279,7 +1321,7 @@ def view_card_detail(card_id):
         ''', (card_name, card_id))
         for row in cursor.fetchall():
             nf, f = get_collection_totals(row[0])
-            previous_price = price_from_json(row[6], False, currency)
+            previous_price = price_with_fallback(cursor, row[1], row[6], False, currency)
             other_printings.append({
                 'id': row[0], 'name': row[1], 'set_code': row[2],
                 'collector_number': row[3], 'image_uris': parse_optional(row[4]),
@@ -1307,10 +1349,11 @@ def view_card_detail(card_id):
 
     # Prices for the three-cell price strip (both currencies).
     prices_blob = card[34] if card else None
+    card_name = card[1] if card else None
     prices_strip = {
-        'eur': price_from_json(prices_blob, False, 'EUR'),
-        'eur_foil': price_from_json(prices_blob, True, 'EUR'),
-        'usd': price_from_json(prices_blob, False, 'USD'),
+        'eur': price_with_fallback(cursor, card_name, prices_blob, False, 'EUR'),
+        'eur_foil': price_with_fallback(cursor, card_name, prices_blob, True, 'EUR'),
+        'usd': price_with_fallback(cursor, card_name, prices_blob, False, 'USD'),
     }
 
     # Check if this is a double-sided card and get card_faces data
@@ -1629,13 +1672,13 @@ def view_collection():
 
     def group_value(group_id):
         cursor.execute('''
-            SELECT c.prices, uc.quantity, uc.is_foil
+            SELECT c.name, c.prices, uc.quantity, uc.is_foil
             FROM user_collection uc JOIN cards c ON c.id = uc.card_id
             WHERE uc.group_id = ?
         ''', (group_id,))
         value = 0.0
-        for prices_json, qty, is_foil in cursor.fetchall():
-            price = price_from_json(prices_json, bool(is_foil), currency)
+        for card_name, prices_json, qty, is_foil in cursor.fetchall():
+            price = price_with_fallback(cursor, card_name, prices_json, bool(is_foil), currency)
             if price and qty:
                 value += price * qty
         return value
@@ -1677,13 +1720,13 @@ def view_collection():
         ''')
         for code, name, icon, released, card_count, owned_unique, owned_qty in cursor.fetchall():
             cursor.execute('''
-                SELECT c.prices, uc.quantity, uc.is_foil
+                SELECT c.name, c.prices, uc.quantity, uc.is_foil
                 FROM user_collection uc JOIN cards c ON c.id = uc.card_id
                 WHERE c.set_code = ?
             ''', (code,))
             value = 0.0
-            for prices_json, qty, is_foil in cursor.fetchall():
-                price = price_from_json(prices_json, bool(is_foil), currency)
+            for card_name, prices_json, qty, is_foil in cursor.fetchall():
+                price = price_with_fallback(cursor, card_name, prices_json, bool(is_foil), currency)
                 if price and qty:
                     value += price * qty
             total_collection_value += value
@@ -1702,7 +1745,7 @@ def view_collection():
             ORDER BY c.name, c.collector_number
         ''')
         for row in cursor.fetchall():
-            all_cards.append(card_dict_from_row(row, row[40], row[41], currency))
+            all_cards.append(card_dict_from_row(row, row[40], row[41], currency, cursor))
         total_collection_value = sum(c['line_total'] for c in all_cards)
 
     conn.close()
@@ -1741,7 +1784,7 @@ def view_collection_group(group_id):
         WHERE uc.group_id = ?
         GROUP BY c.id
     ''', (group_id,))
-    cards = [card_dict_from_row(row, row[40], row[41], currency) for row in cursor.fetchall()]
+    cards = [card_dict_from_row(row, row[40], row[41], currency, cursor) for row in cursor.fetchall()]
     conn.close()
 
     total_unique = len(cards)
@@ -2032,8 +2075,8 @@ def search_cards():
             LIMIT ? OFFSET ?
         ''', params + [per_page, offset])
         rows = cursor.fetchall()
+        results = [card_dict_from_row(row, row[40], row[41], currency, cursor) for row in rows]
         conn.close()
-        results = [card_dict_from_row(row, row[40], row[41], currency) for row in rows]
 
     total_pages = max(1, (total_results + per_page - 1) // per_page) if total_results else 1
     page = min(page, total_pages)
@@ -2077,7 +2120,7 @@ def fetch_cards(set_code):
 @app.route('/api/card_names')
 def api_card_names():
     """Return up to 8 distinct card names starting with the query (for autocomplete)."""
-    q = (request.args.get('q') or '').strip()
+    q = normalize_card_name((request.args.get('q') or '').strip())
     if len(q) < 2:
         return jsonify({'names': []})
     conn = sqlite3.connect(DATABASE)
@@ -2098,7 +2141,7 @@ def deck_add_search_api():
     Returns up to 15 matches with name, mana cost, type, price and owned
     copies. scope is one of owned_first (default), owned_only or all.
     """
-    q = (request.args.get('q') or '').strip()
+    q = normalize_card_name((request.args.get('q') or '').strip())
     scope = request.args.get('scope') or 'owned_first'
     if len(q) < 2:
         return jsonify({'results': []})
@@ -2129,7 +2172,7 @@ def deck_add_search_api():
             'mana_cost': mana_cost or '',
             'type_line': type_line or '',
             'own': own,
-            'price': price_from_json(prices, False, currency),
+            'price': price_with_fallback(cursor, name, prices, False, currency),
             'image': img.get('small') or img.get('normal'),
         })
     conn.close()
@@ -2146,7 +2189,7 @@ def api_card_by_name():
     Used by the deck view to show card details inline. Prefers a printing that
     has an image; otherwise falls back to the most recently added record.
     """
-    name = (request.args.get('name') or '').strip()
+    name = normalize_card_name((request.args.get('name') or '').strip())
     if not name:
         return jsonify({'success': False, 'message': 'Missing name'}), 400
     conn = sqlite3.connect(DATABASE)
@@ -2557,7 +2600,7 @@ def add_deck():
         
         # Insert main deck cards
         for card in main_deck:
-            card_name = card.get('name', '').strip()
+            card_name = normalize_card_name(card.get('name', '').strip())
             quantity = int(card.get('quantity', 1))
             if card_name:
                 cursor.execute('''
@@ -2567,7 +2610,7 @@ def add_deck():
         
         # Insert sideboard cards
         for card in sideboard:
-            card_name = card.get('name', '').strip()
+            card_name = normalize_card_name(card.get('name', '').strip())
             quantity = int(card.get('quantity', 1))
             if card_name:
                 cursor.execute('''
@@ -2655,7 +2698,7 @@ def store_single_card(card_data):
     cursor = conn.cursor()
     
     # Extract basic card information
-    card_name = card_data.get('name', '')
+    card_name = normalize_card_name(card_data.get('name', ''))
     card_oracle_text = card_data.get('oracle_text', '')
     mana_cost = card_data.get('mana_cost', '')
     type_line = card_data.get('type_line', '')
@@ -2663,6 +2706,7 @@ def store_single_card(card_data):
     # Handle card_faces data - store as JSON for better parsing
     card_faces_data = card_data.get('card_faces', [])
     if card_faces_data:
+        card_faces_data = normalize_card_faces(card_faces_data)
         card_name = card_faces_data[0].get('name', '') + " // " + card_faces_data[1].get('name', '') 
         card_oracle_text = card_faces_data[0].get('oracle_text', '') + " \n//\n " + card_faces_data[1].get('oracle_text', '') 
         mana_cost = card_faces_data[0].get('mana_cost', '') + "  // " + card_faces_data[1].get('mana_cost', '') 
@@ -2852,7 +2896,7 @@ def deck_cards_route(deck_id):
     """
     try:
         data = request.get_json() or {}
-        name = (data.get('name') or '').strip()
+        name = normalize_card_name((data.get('name') or '').strip())
         quantity = int(data.get('quantity', 1))
         is_sideboard = bool(data.get('is_sideboard', False))
         moving = bool(data.get('move', False))
@@ -3069,7 +3113,7 @@ def get_deck_card_rows(cursor, deck_id, currency='USD'):
             'type_line': type_line,
             'mana_cost': mana_cost,
             'cmc': cmc or 0,
-            'price': price_from_json(prices, False, currency),
+            'price': price_with_fallback(cursor, name, prices, False, currency),
             'image': img.get('art_crop') or img.get('normal') or img.get('small'),
             'colors': parse_optional(colors) or [],
         }
@@ -3272,7 +3316,8 @@ def validate_cards_in_database(card_names):
         cursor = conn.cursor()
         
         missing_cards = []
-        for card_name in card_names:
+        for raw_name in card_names:
+            card_name = normalize_card_name(raw_name)
             cursor.execute('SELECT COUNT(*) FROM cards WHERE name = ?', (card_name,))
             count = cursor.fetchone()[0]
             if count == 0:
@@ -3292,7 +3337,7 @@ def sync_missing_cards_from_scryfall(card_names):
     """
     still_missing = []
     for i in range(0, len(card_names), 75):
-        batch = card_names[i:i + 75]
+        batch = [normalize_card_name(name) for name in card_names[i:i + 75]]
         try:
             response = requests.post(
                 'https://api.scryfall.com/cards/collection',
@@ -3313,6 +3358,53 @@ def sync_missing_cards_from_scryfall(card_names):
 
     return still_missing
 
+
+def backfill_a_prefix_cards():
+    """Re-fetch stored cards whose names still carry the "A-" prefix by Scryfall id.
+
+    Each affected row is re-fetched through get_card_from_scryfall and stored
+    through the normalized single-card ingest path (store_single_card), which
+    corrects the name, card_faces and all card data. Legacy deck card names
+    referencing the old "A-" name are normalized too. Idempotent: a second run
+    finds nothing left to fetch or write.
+    """
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT id FROM cards WHERE name LIKE 'A-%' OR card_faces LIKE '%\"name\": \"A-%'"
+    )
+    card_ids = [row[0] for row in cursor.fetchall()]
+    cursor.execute("SELECT id, card_name FROM deck_cards WHERE card_name LIKE 'A-%'")
+    deck_rows = cursor.fetchall()
+    conn.close()
+
+    updated = 0
+    failed = []
+    for card_id in card_ids:
+        card_data = get_card_from_scryfall(card_id)
+        if not card_data:
+            failed.append(card_id)
+            continue
+        store_single_card(card_data)
+        updated += 1
+
+    deck_cards_updated = 0
+    if deck_rows:
+        conn = sqlite3.connect(DATABASE)
+        cursor = conn.cursor()
+        for row_id, old_name in deck_rows:
+            new_name = normalize_card_name(old_name)
+            if new_name != old_name:
+                cursor.execute(
+                    'UPDATE deck_cards SET card_name = ? WHERE id = ?', (new_name, row_id)
+                )
+                deck_cards_updated += 1
+        conn.commit()
+        conn.close()
+
+    return {'updated': updated, 'failed': failed, 'deck_cards_updated': deck_cards_updated}
+
+
 def parse_decklist_text(text):
     """Parse decklist text into card list"""
     cards = []
@@ -3329,15 +3421,15 @@ def parse_decklist_text(text):
         if len(parts) == 2 and parts[0].isdigit():
             try:
                 quantity = int(parts[0])
-                card_name = parts[1].strip()
+                card_name = normalize_card_name(parts[1].strip())
                 if card_name:
                     cards.append({'name': card_name, 'quantity': quantity})
             except ValueError:
                 # If first part isn't a number, treat whole line as card name with qty 1
-                cards.append({'name': line, 'quantity': 1})
+                cards.append({'name': normalize_card_name(line), 'quantity': 1})
         else:
             # If no quantity specified, assume 1
-            cards.append({'name': line, 'quantity': 1})
+            cards.append({'name': normalize_card_name(line), 'quantity': 1})
     
     return cards
 
@@ -3382,6 +3474,7 @@ def parse_bulk_add_line(line):
 
 def resolve_bulk_add_card(name_part, set_code=None, collector_number=None):
     """Resolve a parsed bulk-add line fragment to the best matching card row."""
+    name_part = normalize_card_name(name_part)
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
     if set_code and collector_number:

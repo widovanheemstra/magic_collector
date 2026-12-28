@@ -12,6 +12,8 @@ import gzip
 from datetime import datetime
 from dotenv import load_dotenv
 
+from card_names import normalize_card_faces, normalize_card_name
+
 # Load environment variables from .env file
 load_dotenv()
 
@@ -129,7 +131,7 @@ def store_cards(cards_data, set_code=None):
             colors = json.dumps(card_data.get('colors', []))
             color_identity = json.dumps(card_data.get('color_identity', []))
             
-            card_name = card_data.get('name', '')
+            card_name = normalize_card_name(card_data.get('name', ''))
             card_oracle_text = card_data.get('oracle_text', '')
             mana_cost = card_data.get('mana_cost', '')
             type_line = card_data.get('type_line', '')
@@ -137,6 +139,7 @@ def store_cards(cards_data, set_code=None):
             # Handle card_faces data - store as JSON for better parsing
             card_faces_data = card_data.get('card_faces', [])
             if card_faces_data:
+                card_faces_data = normalize_card_faces(card_faces_data)
                 card_name = card_faces_data[0].get('name', '') + " // " + card_faces_data[1].get('name', '') 
                 card_oracle_text = card_faces_data[0].get('oracle_text', '') + " \n//\n " + card_faces_data[1].get('oracle_text', '') 
                 mana_cost = card_faces_data[0].get('mana_cost', '') + "  // " + card_faces_data[1].get('mana_cost', '') 

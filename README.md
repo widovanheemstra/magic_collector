@@ -311,6 +311,14 @@ The Elasticsearch index includes:
 - **Timeout Errors**: Increase `BULK_DELAY_SECONDS` or reduce batch size
 - **Index Not Found**: Run `create_elk_index.py` before loading data
 
+## Maintenance Scripts
+
+Backfill stored "A-" card names (Arena rebalanced printings such as `A-Sorin, Imperious Bloodlord`) from Scryfall by id through the normalized ingest path; also normalizes legacy deck card names. Safe to run more than once:
+
+```bash
+uv run backfill_a_prefix_cards.py
+```
+
 ## Data Sources
 
 - [Scryfall API - Sets](https://scryfall.com/docs/api/sets/all)

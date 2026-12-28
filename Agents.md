@@ -25,6 +25,11 @@ uv run create_elk_index.py        # create the `mtg_cards` index with mappings
 uv run load_bulk_cards_to_elk.py  # download Scryfall bulk data and bulk-index every card
 ```
 
+One-time (idempotent) backfill for stored "A-" card names (reads `.env` / `DATABASE`):
+```bash
+uv run backfill_a_prefix_cards.py
+```
+
 `main.py` is an unused stub from `uv init` — the real entry point is `app.py`.
 
 ## Testing
@@ -35,7 +40,7 @@ The pattern below was established by ticket 01 (`.scratch/updates-and-features/i
 - **Isolation**: `tests/conftest.py` sets `DATABASE` to a temp file *before* importing `app` (app.py reads it once at import time, and `load_dotenv()` never overrides existing env vars) and makes Elasticsearch unreachable (nothing listens on port 1), so `/search` always exercises the SQLite path. An autouse `fresh_db` fixture wipes every table found in `sqlite_master` and re-runs `init_db()` — which recreates My Collection — before every test. The real `magic_collector.db` is never touched; conftest asserts that at import time.
 - **Seeding**: the `seed` fixture inserts fixture rows (`seed.set/card/binder/my_collection/quantity/deck`). The `sample_data` fixture is the canonical world most tests share: two sets, three cards, My Collection plus a custom "Favorites" binder with foil/non-foil quantities, and one deck whose card names all resolve in the cards table. The `db` fixture opens a connection for asserting database state after a request.
 - **JS seam (secondary)**: pure JS helpers behind the SPA router live in `static/js/` and expose themselves on `window`/`globalThis`. Their regression tests are `tests/js/*.test.mjs` on Node's built-in runner, executed by `tests/test_spa_js.py` so `uv run pytest` stays the single command (skipped when `node` is absent; zero npm dependencies). DOM-bound behavior (hover popup, SPA content swaps) is verified in the browser, not faked in tests.
-- **Layout**: one test file per surface (`test_home.py`, `test_sets.py`, `test_card_detail.py`, `test_search.py`, `test_collection.py`, `test_collection_actions.py`, `test_decks.py`, `test_static_assets.py`); add new files alongside, named for the surface.
+- **Layout**: one test file per surface (`test_home.py`, `test_sets.py`, `test_card_detail.py`, `test_search.py`, `test_collection.py`, `test_collection_actions.py`, `test_decks.py`, `test_static_assets.py`, `test_a_prefix_cards.py`); add new files alongside, named for the surface.
 
 ## Architecture
 
@@ -61,6 +66,7 @@ This is a single-file Flask monolith (`app.py`, ~1700 lines) backed by a local S
 
 ## Notes for editing
 
+- Card-name normalization (`A-` prefix stripping for Arena printings) lives in `card_names.py`, shared by `app.py` and both bulk loader scripts, so every ingest path uses the same rule.
 - Schema changes belong in `init_db()`. There are no migrations — additive `ALTER TABLE` patterns inside `init_db()` (wrapped in try/except for "already exists") are the convention.
 - When adding routes that read/write the collection, reuse the `*_collection*` helpers rather than issuing raw SQL — they handle the foil/non-foil split and timestamps.
 - `pyproject.toml` is the authoritative dep list (managed with uv; exact versions pinned in `uv.lock`); `requirements.txt` was migrated away.

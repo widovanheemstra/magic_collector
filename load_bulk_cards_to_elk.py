@@ -15,6 +15,8 @@ from dotenv import load_dotenv
 from elasticsearch import Elasticsearch
 from elasticsearch.helpers import bulk
 
+from card_names import normalize_card_faces, normalize_card_name
+
 # Load environment variables from .env file
 load_dotenv()
 
@@ -121,12 +123,13 @@ def prepare_card_document(card_data):
         # Handle card_faces data
         card_faces_data = card_data.get('card_faces', [])
         if card_faces_data:
+            card_faces_data = normalize_card_faces(card_faces_data)
             card_name = card_faces_data[0].get('name', '') + " // " + card_faces_data[1].get('name', '')
             card_oracle_text = card_faces_data[0].get('oracle_text', '') + " \n//\n " + card_faces_data[1].get('oracle_text', '')
             mana_cost = card_faces_data[0].get('mana_cost', '') + "  // " + card_faces_data[1].get('mana_cost', '')
             type_line = card_faces_data[0].get('type_line', '') + " // " + card_faces_data[1].get('type_line', '')
         else:
-            card_name = card_data.get('name', '')
+            card_name = normalize_card_name(card_data.get('name', ''))
             card_oracle_text = card_data.get('oracle_text', '')
             mana_cost = card_data.get('mana_cost', '')
             type_line = card_data.get('type_line', '')
