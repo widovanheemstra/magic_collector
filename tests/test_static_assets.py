@@ -68,3 +68,17 @@ def test_set_picker_is_wider_and_renders_tags(app_css):
     assert 'width: 440px' in picker
     tags = _css_rule(app_css, '.mc-set-tags')
     assert 'display: flex' in tags and 'flex-wrap: wrap' in tags
+
+
+def test_advanced_search_js_is_loaded_globally(client):
+    html = client.get('/').get_data(as_text=True)
+    assert '<script src="/static/js/advanced-search.js"></script>' in html
+
+
+def test_advanced_search_tiles_form_a_grid_and_keep_card_aspect_ratio(app_css):
+    results = _css_rule(app_css, '.mc-adv-results')
+    assert 'display: grid' in results
+    assert 'grid-template-columns: repeat(auto-fill' in results
+    image = _css_rule(app_css, '.mc-adv-card-img')
+    assert 'aspect-ratio: 488 / 680' in image
+    assert 'width: 100%' in image

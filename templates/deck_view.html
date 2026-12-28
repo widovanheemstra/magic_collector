@@ -342,79 +342,9 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        <form id="deckAdvancedForm" class="mc-search-form">
-          <div class="mc-search-fields">
-            <input type="text" name="name" class="mc-input" placeholder="Card name" aria-label="Card name" autocomplete="off">
-            <input type="text" name="text" class="mc-input" placeholder="Card text (e.g. {T}: Add {R})" aria-label="Card text" autocomplete="off">
-            <input type="text" name="type" class="mc-input" placeholder="Card type (e.g. Creature, Instant)" aria-label="Card type" autocomplete="off">
-            <input type="text" name="abilities" class="mc-input" placeholder="Ability (e.g. Flying, Vigilance)" aria-label="Abilities" autocomplete="off">
-          </div>
-          <div class="mc-search-filters">
-            <div class="mc-set-owned-group">
-              <label class="mc-check">
-                <input type="checkbox" name="owned" value="1">
-                My collection only
-              </label>
-              <div class="mc-set-picker">
-                <input type="text" class="mc-input mc-set-filter-input"
-                       data-deck-set-filter placeholder="Filter sets…"
-                       aria-label="Filter sets" autocomplete="off">
-                <div class="mc-set-options mc-set-options-static">
-                  {% for s in all_sets %}
-                  <label class="mc-check mc-set-option" data-deck-set-option
-                         data-set-text="{{ (s.name ~ ' ' ~ s.code)|lower }}">
-                    <input type="checkbox" name="set" value="{{ s.code }}">
-                    <span>{{ s.name }} ({{ s.code }})</span>
-                  </label>
-                  {% else %}
-                  <span class="mc-muted">No sets</span>
-                  {% endfor %}
-                </div>
-              </div>
-            </div>
-            <div class="mc-rarity-picker" role="group" aria-label="Rarity">
-              <span class="mc-filter-label">Rarity</span>
-              <div class="mc-rarity-options">
-                {% for r in ['common', 'uncommon', 'rare', 'mythic'] %}
-                <label class="mc-check">
-                  <input type="checkbox" name="rarity" value="{{ r }}">
-                  <span>{{ r }}</span>
-                </label>
-                {% endfor %}
-              </div>
-            </div>
-            <div class="mc-color-group">
-              <div class="mc-color-picker" role="group" aria-label="Colors">
-                {% for c in ['W', 'U', 'B', 'R', 'G', 'C'] %}
-                <label class="mc-check" title="{{ 'Colorless' if c == 'C' else c }}">
-                  <input type="checkbox" name="colors" value="{{ c }}">
-                  <span class="mc-mana">{{ ('{' ~ c ~ '}')|mana_symbols }}</span>
-                </label>
-                {% endfor %}
-              </div>
-              <label class="mc-switch" title="Exact: card must have every selected color. Any: card identity fits within the selection.">
-                <span class="mc-switch-opt">Exact</span>
-                <input type="checkbox" name="color_mode" value="commander"
-                       role="switch" aria-label="Color mode: Exact or Any">
-                <span class="mc-switch-track" aria-hidden="true"><span class="mc-switch-thumb"></span></span>
-                <span class="mc-switch-opt">Any</span>
-              </label>
-            </div>
-            <label class="mc-label-pair">
-              <span>CMC</span>
-              <input type="number" name="cmc" class="mc-input mc-w-cmc" min="0" step="1" placeholder="Any">
-            </label>
-            <label class="mc-label-pair">
-              <span>Price</span>
-              <input type="number" name="price_min" class="mc-input mc-w-num" min="0" step="0.01" placeholder="min {{ currency_symbol }}0">
-              <span class="mc-muted">–</span>
-              <input type="number" name="price_max" class="mc-input mc-w-num" min="0" step="0.01" placeholder="max {{ currency_symbol }}">
-            </label>
-          </div>
-          <div class="mc-search-actions">
-            <button type="submit" class="mc-btn mc-btn-primary">Search</button>
-          </div>
-        </form>
+        {% set search_action = url_for('deck_advanced_search_api') %}
+        {% set form_id = 'deckAdvancedForm' %}
+        {% include "_advanced_search_form.html" %}
         <p class="mc-muted small mb-1" id="deckAdvancedMeta"></p>
         <div class="mc-adv-results" id="deckAdvancedResults"></div>
       </div>
@@ -583,16 +513,10 @@ const advResults = document.getElementById('deckAdvancedResults');
 const advMeta = document.getElementById('deckAdvancedMeta');
 bindAddResults(advResults);
 
-const advSetFilter = advForm.querySelector('[data-deck-set-filter]');
-const advSetOptions = Array.from(advForm.querySelectorAll('[data-deck-set-option]'));
-advSetFilter.addEventListener('input', function() {
-    const query = advSetFilter.value;
-    advSetOptions.forEach(function(option) {
-        const text = option.getAttribute('data-set-text') || '';
-        option.hidden = window.mcSetOptionMatches
-            ? !window.mcSetOptionMatches(text, query)
-            : text.indexOf(query.toLowerCase().trim()) === -1;
-    });
+if (window.mcAdvancedSearch) window.mcAdvancedSearch.init(advForm);
+advForm.addEventListener('mc-search-reset', function() {
+    advMeta.textContent = '';
+    advResults.innerHTML = '';
 });
 
 function advancedResultsHtml(list) {

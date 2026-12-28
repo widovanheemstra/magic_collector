@@ -259,3 +259,20 @@ def test_deck_advanced_search_results_render_as_larger_tiles(client, sample_data
     assert 'mc-adv-card-img' in html
     assert 'mc-adv-card-text' in html
     assert 'mc-adv-card-abilities' in html
+
+
+def test_deck_advanced_search_uses_the_reusable_component(client, seed, sample_data):
+    seed.set('zzz', 'Unused Set')
+    seed.card('Unused Card', set_code='zzz', collector_number='1')
+    seed.quantity(sample_data.card_ids['ember'], 1)
+    html = client.get(f'/deck/{sample_data.deck_id}').get_data(as_text=True)
+    form = re.search(r'<form[^>]*id="deckAdvancedForm".*?</form>', html, flags=re.S).group(0)
+    # Same widget parts as /search: overlay set picker with tags, owned toggle, reset.
+    assert 'data-advanced-search' in form
+    assert 'mc-set-tags' in form and 'data-set-tags' in form
+    assert 'data-set-filter' in form
+    assert 'data-set-option' in form
+    assert 'data-set-owned="1"' in form and 'data-set-owned="0"' in form
+    assert 'data-search-reset' in form
+    assert '<script src="/static/js/advanced-search.js"></script>' in html
+    assert 'mc-set-options-static' not in html

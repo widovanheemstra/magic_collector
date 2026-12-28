@@ -1,0 +1,116 @@
+{# Reusable advanced search form. Context variables are optional except all_sets. #}
+{% set _action = search_action|default(url_for('search_cards')) %}
+{% set _reset_url = reset_url|default(none) %}
+{% set _card_name = card_name|default('') %}
+{% set _card_text = card_text|default('') %}
+{% set _card_type = card_type|default('') %}
+{% set _abilities = abilities|default('') %}
+{% set _owned = owned|default(false) %}
+{% set _sel_sets = selected_sets|default([]) %}
+{% set _sel_rarities = selected_rarities|default([]) %}
+{% set _sel_colors = selected_colors|default([]) %}
+{% set _color_mode = color_mode|default('exact') %}
+{% set _cmc = cmc|default('') %}
+{% set _price_min = price_min|default('') %}
+{% set _price_max = price_max|default('') %}
+{% set _tags = selected_set_tags|default([]) %}
+{% set _overflow = selected_tags_overflow|default(false) %}
+<form method="GET" action="{{ _action }}" class="mc-search-form" id="{{ form_id|default('advancedSearchForm') }}" data-advanced-search{% if auto_submit_owned|default(false) %} data-auto-submit-owned="1"{% endif %}>
+    <div class="mc-search-fields">
+        <input type="text" name="name" class="mc-input" value="{{ _card_name }}" placeholder="Card name" aria-label="Card name" autocomplete="off">
+        <input type="text" name="text" class="mc-input" value="{{ _card_text }}" placeholder="Card text (e.g. {T}: Add {R})" aria-label="Card text" autocomplete="off">
+        <input type="text" name="type" class="mc-input" value="{{ _card_type }}" placeholder="Card type (e.g. Creature, Instant)" aria-label="Card type" autocomplete="off">
+        <input type="text" name="abilities" class="mc-input" value="{{ _abilities }}" placeholder="Ability (e.g. Flying, Vigilance)" aria-label="Abilities" autocomplete="off">
+    </div>
+
+    <div class="mc-search-filters">
+        <div class="mc-set-owned-group">
+            <label class="mc-check">
+                <input type="checkbox" name="owned" value="1" {% if _owned %}checked{% endif %}>
+                My collection only
+            </label>
+
+            <div class="mc-set-picker">
+                <div class="mc-set-tags" data-set-tags aria-label="Selected sets">
+                    {% for tag in _tags %}
+                    <span class="mc-set-tag" data-set-code="{{ tag.code }}" title="{{ tag.name }}"><button type="button" class="mc-set-tag-x" data-remove-set="{{ tag.code }}" aria-label="Remove {{ tag.name }}">×</button>{{ tag.label }}</span>
+                    {% endfor %}
+                    {% if _overflow %}
+                    <span class="mc-set-tag mc-set-tag-more" title="More sets selected">..</span>
+                    {% endif %}
+                </div>
+                <input type="text" id="setFilterInput" class="mc-input mc-set-filter-input"
+                       data-set-filter placeholder="Filter sets…"
+                       aria-label="Filter sets" autocomplete="off">
+                <div class="mc-set-options">
+                    {% for s in all_sets %}
+                    <label class="mc-check mc-set-option" data-set-option
+                           data-set-name="{{ s.name }}"
+                           data-set-text="{{ (s.name ~ ' ' ~ s.code)|lower }}"
+                           data-set-owned="{{ '1' if s.owned else '0' }}">
+                        <input type="checkbox" name="set" value="{{ s.code }}" {% if s.code in _sel_sets %}checked{% endif %}>
+                        <span>{{ s.name }} ({{ s.code }})</span>
+                    </label>
+                    {% else %}
+                    <span class="mc-muted">No sets{% if _owned %} in your collection{% endif %}</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="mc-rarity-picker" role="group" aria-label="Rarity">
+            <span class="mc-filter-label">Rarity</span>
+            <div class="mc-rarity-options">
+                {% for r in ['common', 'uncommon', 'rare', 'mythic'] %}
+                <label class="mc-check">
+                    <input type="checkbox" name="rarity" value="{{ r }}" {% if r in _sel_rarities %}checked{% endif %}>
+                    <span>{{ r }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="mc-color-group">
+            <div class="mc-color-picker" role="group" aria-label="Colors">
+                {% for c in ['W', 'U', 'B', 'R', 'G', 'C'] %}
+                <label class="mc-check" title="{{ 'Colorless' if c == 'C' else c }}">
+                    <input type="checkbox" name="colors" value="{{ c }}" {% if c in _sel_colors %}checked{% endif %}>
+                    <span class="mc-mana">{{ ('{' ~ c ~ '}')|mana_symbols }}</span>
+                </label>
+                {% endfor %}
+            </div>
+
+            <label class="mc-switch" title="Exact: card must have every selected color. Any: card identity fits within the selection.">
+                <span class="mc-switch-opt">Exact</span>
+                <input type="checkbox" name="color_mode" value="commander" {% if _color_mode == 'commander' %}checked{% endif %}
+                       role="switch" aria-label="Color mode: Exact or Any">
+                <span class="mc-switch-track" aria-hidden="true"><span class="mc-switch-thumb"></span></span>
+                <span class="mc-switch-opt">Any</span>
+            </label>
+        </div>
+
+        <label class="mc-label-pair">
+            <span>CMC</span>
+            <input type="number" name="cmc" class="mc-input mc-w-cmc" min="0" step="1" value="{{ _cmc }}" placeholder="Any">
+        </label>
+
+        <label class="mc-label-pair">
+            <span>Price</span>
+            <input type="number" name="price_min" class="mc-input mc-w-num" min="0" step="0.01"
+                   value="{{ _price_min }}" placeholder="min {{ currency_symbol }}0">
+            <span class="mc-muted">–</span>
+            <input type="number" name="price_max" class="mc-input mc-w-num" min="0" step="0.01"
+                   value="{{ _price_max }}" placeholder="max {{ currency_symbol }}">
+        </label>
+
+        {% if _reset_url %}
+        <a class="mc-btn mc-btn-secondary" href="{{ _reset_url }}">Reset</a>
+        {% else %}
+        <button type="button" class="mc-btn mc-btn-secondary" data-search-reset>Reset</button>
+        {% endif %}
+    </div>
+
+    <div class="mc-search-actions">
+        <button type="submit" class="mc-btn mc-btn-primary">Search</button>
+    </div>
+</form>

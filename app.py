@@ -3743,9 +3743,12 @@ def deck_view(deck_id):
             'pct': (owned_copies / required * 100) if required else 0,
         }
         all_sets = [
-            {'code': code, 'name': sname}
-            for code, sname in cursor.execute(
-                'SELECT code, name FROM sets WHERE code IS NOT NULL ORDER BY name'
+            {'code': code, 'name': sname, 'owned': bool(owned_flag)}
+            for code, sname, owned_flag in cursor.execute(
+                'SELECT s.code, s.name, '
+                'EXISTS (SELECT 1 FROM cards c JOIN user_collection uc ON uc.card_id = c.id '
+                'WHERE c.set_code = s.code) AS owned '
+                'FROM sets s WHERE s.code IS NOT NULL ORDER BY s.name'
             ).fetchall()
         ]
         conn.close()
