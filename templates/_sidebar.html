@@ -23,30 +23,12 @@
             <i data-lucide="copy" width="16" height="16"></i><span>Sets</span>
         </a>
         <div class="mc-nav-group">
-            <a class="mc-nav-item {% if nav_active == 'collection' and not active_binder_id %}is-active{% endif %}"
-               data-spa-exact="/collection"
+            <a class="mc-nav-item {% if nav_active == 'collection' %}is-active{% endif %}"
+               data-spa-prefix="/collection"
                href="{{ url_for('view_collection') }}">
                 <i data-lucide="book" width="16" height="16"></i><span>Collection</span>
                 <span class="mc-nav-count">{{ "{:,}".format(sidebar_total_cards) }}</span>
             </a>
-            <div class="mc-binder-list" aria-label="Binders">
-                {% if sidebar_default_binder %}
-                <a class="mc-binder-link {% if active_binder_id == sidebar_default_binder.id %}is-active{% endif %}"
-                   data-spa-binder="{{ sidebar_default_binder.id }}"
-                   href="{{ url_for('view_collection_group', group_id=sidebar_default_binder.id) }}">
-                    <span>{{ sidebar_default_binder.name }}</span>
-                    <span class="mc-binder-count">{{ sidebar_default_binder.unique_count }}</span>
-                </a>
-                {% endif %}
-                {% for binder in sidebar_binders %}
-                <a class="mc-binder-link {% if active_binder_id == binder.id %}is-active{% endif %}"
-                   data-spa-binder="{{ binder.id }}"
-                   href="{{ url_for('view_collection_group', group_id=binder.id) }}">
-                    <span>{{ binder.name }}</span>
-                    <span class="mc-binder-count">{{ binder.unique_count }}</span>
-                </a>
-                {% endfor %}
-            </div>
         </div>
         <a class="mc-nav-item {% if nav_active == 'decks' %}is-active{% endif %}" data-spa-exact="/decks"
            href="{{ url_for('decks') }}">

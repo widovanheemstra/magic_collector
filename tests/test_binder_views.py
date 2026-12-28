@@ -184,26 +184,30 @@ def test_binder_stepper_edits_pool_and_is_reflected_everywhere(client, db, sampl
     assert '10 cards · 3 unique' in collection_html
 
 
-def test_sidebar_binder_badges_and_totals_read_from_pool(client, seed, sample_data):
+def test_binders_are_hidden_from_menu_and_home_but_shown_on_collection_page(client, seed, sample_data):
     favorites = sample_data.binder_ids['favorites']
     tide = sample_data.card_ids['tide']
     second = seed.binder('Second')
     client.post(f'/collection_groups/{second}/cards/add', json={'card_id': tide})
 
-    html = client.get('/collection').get_data(as_text=True)
+    collection_html = client.get('/collection').get_data(as_text=True)
     # Both binders contain Tide; the pool itself keeps 7 total copies and
     # 3 unique cards — membership never double-counts ownership.
-    assert '7 cards · 3 unique' in html
-    assert f'data-spa-binder="{favorites}"' in html
-    assert f'data-spa-binder="{second}"' in html
-    # Each custom binder badge is its unique pool-card count (1).
-    for gid in (favorites, second):
-        m = re.search(
-            r'data-spa-binder="%s"[^>]*>\s*<span>[^<]+</span>\s*<span class="mc-binder-count">(\d+)</span>' % gid,
-            html,
-        )
-        assert m, f'binder {gid} missing from sidebar'
-        assert m.group(1) == '1'
+    assert '7 cards · 3 unique' in collection_html
+    assert 'Favorites' in collection_html
+    assert 'Second' in collection_html
+
+    # Binders must not appear in the sidebar or on the Home page.
+    for path in ('/', '/collection'):
+        html = client.get(path).get_data(as_text=True)
+        sidebar = re.search(r'<aside class="mc-sidebar".*?</aside>', html, flags=re.S).group(0)
+        assert 'Favorites' not in sidebar
+        assert 'Second' not in sidebar
+        assert 'mc-binder-link' not in html
+        assert 'data-spa-binder' not in html
+    home_html = client.get('/').get_data(as_text=True)
+    assert 'mc-home-binder' not in home_html
+    assert '>Binders<' not in home_html
 
 
 def test_card_detail_has_binder_membership_toggles(client, sample_data):

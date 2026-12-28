@@ -91,8 +91,8 @@ NAV_ACTIVE_BY_ENDPOINT = {
 
 
 def get_sidebar_context():
-    """Navigation data for the shell: custom groups (binders) with counts, the
-    default group, and collection/deck totals for sidebar badges.
+    """Navigation data for the shell: custom groups (binders) with counts for
+    pickers, the default group, and collection/deck totals for sidebar badges.
 
     Returns a dict consumed by _sidebar.html / _tabbar.html.
     """
@@ -142,10 +142,6 @@ def get_sidebar_context():
             binders.append(item)
     conn.close()
 
-    active_binder_id = None
-    if request.endpoint == 'view_collection_group':
-        active_binder_id = request.view_args.get('group_id')
-
     return {
         'sidebar_binders': binders,
         'sidebar_default_binder': default_binder,
@@ -153,7 +149,6 @@ def get_sidebar_context():
         'sidebar_total_unique': total_unique,
         'sidebar_deck_count': deck_count,
         'nav_active': NAV_ACTIVE_BY_ENDPOINT.get(request.endpoint, ''),
-        'active_binder_id': active_binder_id,
     }
 
 

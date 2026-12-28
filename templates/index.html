@@ -56,27 +56,6 @@
 
 <div class="mc-home-cols">
     <section class="mc-home-panel">
-        <h2 class="mc-h2">Binders</h2>
-        {% if sidebar_default_binder %}
-        <a class="mc-home-binder" href="{{ url_for('view_collection_group', group_id=sidebar_default_binder.id) }}">
-            <i data-lucide="book-open" width="18" height="18"></i>
-            <span class="mc-home-binder-name">{{ sidebar_default_binder.name }}</span>
-            <span class="mc-muted">{{ sidebar_default_binder.card_count }} cards</span>
-        </a>
-        {% endif %}
-        {% for b in sidebar_binders %}
-        <a class="mc-home-binder" href="{{ url_for('view_collection_group', group_id=b.id) }}">
-            <i data-lucide="layers" width="18" height="18"></i>
-            <span class="mc-home-binder-name">{{ b.name }}</span>
-            <span class="mc-muted">{{ b.card_count }} cards</span>
-        </a>
-        {% endfor %}
-        {% if not sidebar_binders %}
-        <p class="mc-muted small mb-0">Custom binders show up here. Rename a binder or use “New binder” in the sidebar.</p>
-        {% endif %}
-    </section>
-
-    <section class="mc-home-panel">
         <h2 class="mc-h2">Recently added</h2>
         {% if recent_cards %}
         <div class="mc-home-recent">

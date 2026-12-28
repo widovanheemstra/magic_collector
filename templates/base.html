@@ -205,7 +205,7 @@
             /* Mirror the server-side nav highlighting (NAV_ACTIVE_BY_ENDPOINT)
              * after client-side navigations, which only swap the main content.
              * Elements opt in with data-spa-exact (pipe-separated exact paths),
-             * data-spa-prefix (pipe-separated prefixes) and data-spa-binder. */
+             * data-spa-prefix (pipe-separated prefixes). */
             function syncSidebar(pathname) {
                 document.querySelectorAll('[data-spa-exact], [data-spa-prefix]').forEach(function(el) {
                     var on = false;
@@ -220,11 +220,6 @@
                         }
                     }
                     el.classList.toggle('is-active', on);
-                });
-                var binder = pathname.match(/^\/collection\/(\d+)$/);
-                document.querySelectorAll('[data-spa-binder]').forEach(function(el) {
-                    el.classList.toggle('is-active',
-                        !!binder && el.getAttribute('data-spa-binder') === binder[1]);
                 });
             }
             window.syncSidebar = syncSidebar;
