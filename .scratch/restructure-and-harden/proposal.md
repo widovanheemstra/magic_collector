@@ -17,11 +17,14 @@ When we agree on this proposal, it becomes `spec.md` in this folder, and the pha
 | D5 | 2026-12-28 | **Dependencies accepted. uv is the package manager. Pydantic for validation.** | §4 lists the full set. Pydantic is used at every boundary (config, HTTP input, Scryfall data). |
 | D6 | 2026-12-28 | **No more merges from `pazhukov/magic_collector`. We go our own way.** | Phase 0 removes the `upstream` remote. See question Q3 about the licence. |
 | D7 | 2026-12-28 | **Keep the local `.scratch/` issue tracker.** | No change to `docs/agents/issue-tracker.md`. |
-| D8 | 2026-12-28 | **ADRs agreed.** | §6 lists the ADRs to write (0002–0007). |
+| D8 | 2026-12-28 | **ADRs agreed.** | §6 lists the ADRs to write (0002–0008). |
 | D9 | 2026-12-28 | **Multi-user: each user has their own collection, binders and decks, and can share things later** (sharing to be refined). | Ownership (`owner_id`) is designed in phase 3 and switched on in phase 6. See "Accounts and ownership" in §3. Q1 closed. |
 | D10 | 2026-12-28 | **SQLite first, PostgreSQL later.** | Code must stay portable: no SQLite-only SQL outside `db.py`. CI gets a PostgreSQL job before the move. Q2 closed. |
 | D11 | 2026-12-28 | **Local only for now.** Hosting platform to be decided later. | Phase 7 (hosting) is parked. Phases 0–6 still prepare for it. The relevant Scryfall and Wizards terms are in [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md). |
 | D12 | 2026-12-28 | **"App" = a website that works like an app on phones** (responsive + installable PWA), not a native app. | New phase 5a (mobile/PWA). No token-based API needed. Q5 closed. |
+| D13 | 2026-12-28 | **The names "Magic Collector" and the Kaldheim themes stay.** "Magic: The Gathering" is the registered word mark; "Magic" alone is only claimed as a logo design. | No rename. Branding rules C12 apply (plain-text name, no Wizards logos/symbols). Q6 closed. |
+| D14 | 2026-12-28 | **The app must comply with the Scryfall API rules and the Wizards Fan Content Policy.** Compliance is a hard requirement, not advice. | New §2.3 with requirements C1–C14, each with a test or check. New phase 0a fixes the current violations first. ADR 0008. Every PR checks compliance. |
+| D15 | 2026-12-28 | **Sharing is not defined yet.** | No sharing schema or routes. The ownership design (§3) leaves room for it. Q7 stays open. |
 
 ---
 
@@ -78,7 +81,30 @@ With D3 (online hosting), **every item below is required before the app goes onl
 
 What is already good: SQL uses `?` parameters everywhere, uploads get a server-generated slug filename, and `.env`/the DB file have never been committed.
 
-### 2.3 Robustness
+### 2.3 Compliance requirements (binding, D14)
+
+Source: [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md). Each requirement has a check, so compliance can't silently break. A requirement marked **now** applies to the app today, also when it runs locally. **Before public** means: before the repo or the site is public. The GitHub repo is already public, so the repo rules (C10) apply now.
+
+| # | Requirement | From | When | How we check it |
+| :- | :--- | :--- | :--- | :--- |
+| C1 | All Scryfall HTTP calls go through **one client** (`integrations/scryfall.py`). No other module calls `api.scryfall.com`. | T1–T4 | now | ruff banned-API rule / CI grep: `requests` and the Scryfall host are only allowed in the client module. |
+| C2 | Every request sends `User-Agent: MagicCollector/<version>` (version read from package metadata) and `Accept: application/json`. | Scryfall headers | now | Unit test on the client with a mocked transport. |
+| C3 | Per-endpoint rate limits: ≥ 500 ms between calls to `/cards/search`, `/cards/named`, `/cards/random`, `/cards/collection`; ≥ 6 s for `/cards/manifest`; ≥ 100 ms for all others. One shared limiter per process (and, online, per server). | Scryfall rate limits | now | Unit test with a fake clock. |
+| C4 | On HTTP 429: stop sending, wait at least 30 s (or `Retry-After` if longer), then retry a limited number of times; after that, fail the operation with a clear user message. Never retry in a tight loop. | Scryfall rate limits | now | Unit test: 429 → wait ≥ 30 s → retry; repeated 429 → error. |
+| C5 | Cache Scryfall data for at least 24 h. Prices are refreshed at most once per 24 h per card (`prices_updated_at`); a refresh skips fresh cards. | Scryfall caching | now | Service test: second refresh within 24 h makes no HTTP call. |
+| C6 | Large lookups use **bulk data**, not the API: bulk card loading, and (online) the daily price refresh for all users. The API is only for small, user-triggered actions (one set, one card, a short list). | Scryfall bulk data | now (loader), online (prices) | Bulk loader uses the bulk endpoint; documented thresholds in `docs/dev/scryfall.md`. |
+| C7 | The footer of every page shows the Fan Content disclaimer, word for word: *"Magic Collector is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC."* plus *"Card data and images provided by Scryfall. Prices are estimates; no guarantee."* The README has the same text. | Fan Content Policy, Scryfall | now | Web test: every page template renders the exact disclaimer. |
+| C8 | Card images are shown unaltered: no cropping of the artist/copyright line, no stretching, no filters, no watermarks or logos over them. Thumbnails scale the whole card (`object-fit: contain`) or use the Scryfall `small`/`thumb` size. | Scryfall images | now | CSS review checklist in `docs/dev/frontend.md`; visual check in the browser for each page that shows card images. |
+| C9 | Where an `art_crop` is shown (e.g. deck tiles), the same view shows "Illustrated by <artist> · © Wizards of the Coast", or the full card image is visible in that view. | Scryfall images | now | Web test: deck tile with an art crop renders the artist credit. |
+| C10 | **No Wizards card images or Scryfall data are committed to the repo.** Remove the 45 card images in `static/group_gallery/`; tile images come from Scryfall image URLs or user uploads. Add a CI check that rejects card-image files in `static/`. | Scryfall data, Fan Content Policy | now (repo is public) | CI: `check-added-large-files` + a path rule. History clean-up is decision Q8. |
+| C11 | **Free access:** card, set and search pages work without login. Accounts are free. No payment, subscription, survey, or email registration is required to see card data. No feature that shows card data sits behind a paid tier. | Scryfall data, Fan Content Policy | online | Web test: anonymous client gets 200 on card/set/search pages. |
+| C12 | **Branding:** the name is plain text, never in the Magic: The Gathering logo style; no Wizards logos, Planeswalker symbol or set symbols as app branding (app icon, manifest icons, header); no use of the Scryfall logo; nothing that suggests endorsement by Wizards or Scryfall. Mana and set symbols may be used to *describe cards*. | Fan Content Policy, Scryfall | now | Review of `static/` icons and `site.webmanifest`; checklist item in the PR template. |
+| C13 | **Add value, no proxy:** public JSON endpoints return only what our UI needs (no bulk card-data export or open card API), and they are rate-limited. | Scryfall data | online | Review of the `api` blueprint; rate-limit tests. |
+| C14 | **No money from the content itself:** ads, sponsorships or donations are allowed only if they don't block access; the app and its content are never sold or licensed. | Fan Content Policy | online | Documented in `SECURITY.md`/`docs/user/hosting.md`; owner decision before any monetisation. |
+
+Also: the app shows card data only as Magic: The Gathering cards (no other games), and we follow a takedown request from Wizards or a block from Scryfall at once (documented in `docs/user/hosting.md`).
+
+### 2.4 Robustness
 
 1. **Connections leak when an exception happens** between `connect()` and `close()`. There are no transactions around multi-step writes. `PRAGMA foreign_keys` is off (SQLite's default), and WAL mode is not set.
 2. **Migrations without versions.** `ALTER TABLE … except: pass` can't be ordered, rolled back or inspected.
@@ -259,13 +285,15 @@ The new setup must be documented for two audiences. Documentation is part of the
 | `docs/dev/dependencies.md` | uv workflow: adding/upgrading/removing deps, dependency groups, lockfile rules, Dependabot PRs, `pip-audit`. |
 | `docs/dev/testing.md` | Test layers (web, services, domain, migrations, JS), fixtures (`seed`, `sample_data`, `db`, logged-in client), mocking Scryfall. Moves the testing section from AGENTS.md here; AGENTS.md links to it. |
 | `docs/dev/security.md` | Secure coding rules: auth required on every route unless marked public, CSRF on every state change, no state change over GET, input via Pydantic schemas, uploads via `storage/uploads.py`, escape in JS (`textContent`/`esc()`), no exception text in responses, CSP-compatible scripts. |
+| `docs/dev/compliance.md` | Requirements C1–C14 in short, with a "do / don't" list for developers (Scryfall calls only via the client, image rules, disclaimer, no committed card images, free access). Links to `scryfall-and-wizards-terms.md`, which moves to `docs/compliance/` when this proposal becomes the spec. |
 | `docs/dev/frontend.md` | Where page JS lives, how templates and `static/js` modules connect, CSRF token in `fetch`, testing JS helpers. |
 | `docs/adr/` | ADRs 0002–0006 (§6). |
 | `AGENTS.md` | Short and current: commands, layer rules, links to the docs above. No facts that go stale (such as line counts). |
 | `GLOSSARY.md` | Kept up to date when new domain terms appear (e.g. *user*, *owner* once accounts exist). |
 
 **Checks so docs stay correct:**
-- The PR template has a "docs updated" checkbox.
+- The PR template has a "docs updated" checkbox and a "complies with C1–C14 (Scryfall / Wizards terms)" checkbox.
+- `AGENTS.md` states the compliance rules in short, so agents follow them too.
 - CI checks Markdown links and checks that every field of `Settings` appears in `configuration.md` and `.env.example`.
 - Public functions in `domain/` and `services/` have docstrings (ruff `D` rules).
 
@@ -278,6 +306,7 @@ Rule for every phase: **the 139 HTTP-seam tests keep passing**, URLs stay the sa
 | Phase | Content | Behaviour change |
 | :- | :--- | :--- |
 | **0. Safety nets** | uv workflow tidy-up (`requires-python`, dependency groups, `[project.scripts]`), ruff/format (one formatting-only commit), mypy baseline, pre-commit, CI, pip-audit, gitleaks, Dependabot, dependency bumps (Flask 3.1, requests 2.32), `AGENTS.md` rename, remove `upstream` remote, licence decision (Q3), doc skeleton. | None |
+| **0a. Compliance fixes now (D14)** | Small, targeted fixes in today's code, before the big move: one shared Scryfall helper in `app.py` with correct headers, per-endpoint pauses and 429 back-off (C2–C4, also used by `load_bulk_cards.py`); 24-hour price-refresh rule (C5); footer and README disclaimer (C7); fix image cropping (C8) and add artist credit for art crops (C9); remove the 45 gallery card images and replace the gallery with Scryfall image URLs (C10); check icons and manifest (C12). Tests for each. Phase 2 later moves this helper into `integrations/scryfall.py` (C1). | Disclaimer in footer; price refresh skips cards updated in the last 24 h; built-in gallery images replaced. |
 | **1. Skeleton** | `src/` layout, `create_app()`, pydantic-settings `Settings`, logging, SQLAlchemy `db.py` (engine, session per request, `unit_of_work()`, SQLite PRAGMAs), Alembic with `0001_baseline` + `stamp` for existing DBs, `conftest.py` uses the factory and `upgrade head`. `app.py` re-exports for compatibility; old `sqlite3` code keeps working against the same file during the move. | None |
 | **2. Domain + integrations** | Move pure functions to `domain/` (with unit tests). One `integrations/scryfall.py` with Pydantic-validated payloads, correct headers, per-endpoint rate limits, 429 back-off and a 24-hour price-refresh rule (fixes T1–T5). The bulk loader becomes a CLI command over shared code; the duplicates are deleted. | None |
 | **2a. Remove Elasticsearch (D2)** | Delete `create_elk_index.py`, `load_bulk_cards_to_elk.py`, `es_search_backend()` and the ES branch of `run_card_search`. Remove the dependency and the `ELASTICSEARCH_*` variables (`.env.example`, README, AGENTS.md, GLOSSARY.md). Tests: drop the port-1 setup and `test_bulk_elk_loader_prepares_normalized_names_and_faces`; check `test_search.py` for ES-specific cases. Keep `search_text.py`. List any feature gaps of the SQLite path (e.g. ranking, accent-insensitive matching). | Small: search uses SQLite only, which is already what happens when ES is down. |
@@ -291,7 +320,7 @@ Rule for every phase: **the 139 HTTP-seam tests keep passing**, URLs stay the sa
 
 Documentation is updated **in every phase** (see §4a). Phase 0 adds the doc skeleton (`CONTRIBUTING.md`, `SECURITY.md`, `docs/user/`, `docs/dev/`, PR template). Phase 1 writes `architecture.md`, `configuration.md`, `database.md` and `dependencies.md`. Phase 3 writes `adding-a-feature.md` and `validation.md`. Phase 4 writes `docs/dev/security.md`. Phase 6 writes `accounts.md`. Phase 7 writes `hosting.md`. Phase 8 only checks that everything is complete.
 
-**Nothing goes online before phases 4, 5 and 6 are done and the open points in `scryfall-and-wizards-terms.md` §4.2 are handled.** Locally, the most important quick security fixes (S1, S2, S3, S7) are small and can go in before phase 3 if we want protection sooner.
+**Phase 0a goes first,** because the app breaks the Scryfall rules today. **Nothing goes online before phases 4, 5 and 6 are done and C11, C13 and C14 are met.** Locally, the most important quick security fixes (S1, S2, S3, S7) are small and can go in before phase 3 if we want protection sooner.
 
 ---
 
@@ -307,6 +336,7 @@ Written in the style of `docs/adr/0001-…` (context and decision, considered op
 | 0005 | Supported deployments (local and online) and the security model: authentication, CSRF, CSP, uploads, rate limits. |
 | 0006 | Pydantic at the boundaries (settings, HTTP input/output, Scryfall data) and uv as the only package manager. |
 | 0007 | Multi-user ownership: owned vs. shared tables, owner-scoped repositories, public card pages, local single-user mode. |
+| 0008 | Compliance with the Scryfall API rules and the Wizards Fan Content Policy as hard requirements (C1–C14), and how they are checked. |
 
 ---
 
@@ -317,5 +347,6 @@ Written in the style of `docs/adr/0001-…` (context and decision, considered op
 3. **Q3. Licence (open).** The repo has **no licence file**, and neither did the original upstream history. Without a licence, the original author keeps all rights to their code. Before we publish or host this version, we should either (a) ask the original author to add a licence (or give written permission), or (b) make sure that their code is fully replaced. Which licence do you want for your own version? I am not a lawyer, so check this if it matters to you.
 4. **Q4. Hosting platform (open, parked by D11).** Decide later. The terms that apply are summarised in [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md).
 5. ~~**Q5. "App".**~~ Decided (D12): a website that works like an app on phones (PWA).
-6. **Q6. Product name and branding (new, before going public).** "Magic" is a Wizards trademark, and the themes are named after a Wizards set (T8). Do you want to pick a public name now, or later before hosting?
-7. **Q7. Sharing (new, to refine later).** What can be shared (decks, binders, the whole collection, wishlists), with whom (link, public, other users), and can others copy a shared deck into their own account?
+6. ~~**Q6. Product name and branding.**~~ Decided (D13): names stay; branding rules C12 apply.
+7. **Q7. Sharing (open, D15).** What can be shared (decks, binders, the whole collection, wishlists), with whom (link, public, other users), and can others copy a shared deck into their own account? Not defined yet.
+8. **Q8. Card images in the public git history (new).** The 45 card images are already on GitHub (`origin/master`, `origin/feature/updates-and-features`). Phase 0a removes them from the current tree. Removing them from the **history** as well needs a history rewrite (e.g. `git filter-repo`) and a **force push**, which changes every commit hash and breaks existing clones and the fork link. Do you want that, or is removing them going forward enough for you?

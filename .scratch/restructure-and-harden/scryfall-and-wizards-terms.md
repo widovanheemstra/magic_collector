@@ -2,6 +2,8 @@
 
 Retrieved: 2026-12-28. Sources are listed at the end. Quotes are verbatim; everything else is a summary.
 
+> **Status: binding.** Decision D14 (2026-12-28): magic_collector must comply with these terms. The requirements that follow from them are C1–C14 in [`proposal.md` §2.4](proposal.md). This file is the source; the proposal is the checklist.
+>
 > This is a summary for planning, not legal advice. The terms can change. Read the sources yourself before the app goes public.
 
 ## 1. Which terms apply
@@ -112,8 +114,8 @@ The policy has no specific rules for apps or digital tools.
 | :- | :--- | :--- | :--- |
 | T6 | Fan Content disclaimer | No disclaimer anywhere in the UI. | Add the exact disclaimer to the footer in `base.html`, and to the README. Add a short line that card data and images come from Scryfall, and that prices are estimates without guarantee. |
 | T7 | No email registration / no paywall for fan content; Scryfall: card data must be accessible anonymously or with free accounts | Online, we plan user accounts (Q1). | **Card, set and search pages stay public without login.** Accounts are free and only needed for personal data (collection, binders, decks). No paid tier that gates card data. Shared items (later) are viewable without login. This also fits the "share things" idea. |
-| T8 | Don't use Wizards' logos and trademarks; don't imply endorsement | The project name contains "Magic", which is a Wizards trademark. The themes are named after the set "Kaldheim". | For a public site, choose a product name and branding that do not use Wizards trademarks or logos and do not suggest an official product. Internal file names don't matter. Decide this before going public. |
-| T9 | Don't republish Scryfall data or Wizards images | `static/group_gallery/` has **45 full card images (all 744 × 1039) committed to git**. If the repo or the site is public, we redistribute them. | Remove the card images from git (and, if the repo becomes public, from the history). Generate tile images at runtime from Scryfall's image URLs, or let users pick a card as a tile and link to its Scryfall image. |
+| T8 | Don't use Wizards' logos and trademarks; don't imply endorsement | The project name contains "Magic". The themes are named after the set "Kaldheim". | **Decided (D13): the names stay.** A search of US trademark records found registrations for "MAGIC THE GATHERING" and claims to "MAGIC (& design)" (the stylised logo), but no plain word mark for "Magic" alone (see sources). Rules that still apply: write the name in plain text, never in the Magic: The Gathering logo style or font; no Wizards logos, Planeswalker symbol or set symbols as our branding; show the disclaimer (T6) and a clear "not affiliated with or endorsed by Wizards of the Coast" line. |
+| T9 | Don't republish Scryfall data or Wizards images | `static/group_gallery/` has **45 full card images (all 744 × 1039) committed to git** (since commit `cd4460f`). **The GitHub repo is public and these images are already pushed** to `origin/master` and `origin/feature/updates-and-features`, so they are being redistributed now. | Remove the card images from the working tree now. Removing them from the git history needs a history rewrite and a force push to GitHub, which you must decide on (proposal Q8). Requirement: C10. Generate tile images at runtime from Scryfall's image URLs, or let users pick a card as a tile and link to its Scryfall image. |
 | T10 | Don't crop/alter card images; credit the artist for art crops | `selection_add_to_deck` uses `art_crop` as a deck tile (`app.py:2976`). CSS crops some images: `.mc-head-cover` is a 44 × 44 `object-fit: cover` (`static/css/app.css:550`), which cuts off the artist and copyright line of a full card image. | Where an art crop is shown, show "Illustrated by <artist> · © Wizards of the Coast" in the same view. Review CSS for cropping, stretching or colour filters on full card images. Add these rules to `docs/dev/frontend.md`. |
 | T11 | Software must add value; no simple proxy | The app adds collection, binders and deck building, so it adds value. But `/api/card_by_name` and similar JSON endpoints, if public, could work as a proxy of Scryfall data. | Public JSON endpoints only return what the UI needs, with rate limits (S12). No general open card-data API. |
 | T12 | Scryfall can block us; Wizards can revoke | Online, one bad client can get the server's IP blocked for all users. | Server-side rate limiter for all Scryfall calls (T1–T3), and the scheduled bulk-data job instead of per-user API calls. |
@@ -123,6 +125,8 @@ The policy has no specific rules for apps or digital tools.
 User accounts mean we store personal data (at least an email address or username and a password hash). If you host in the EU or have EU users, the **GDPR** applies: a privacy policy, a legal basis, account deletion and data export, and a data-processing agreement with the hosting provider. Add this to the hosting phase (phase 7) and to `docs/user/hosting.md`.
 
 ## Sources
+
+- Trademark records (summary from a web search, 2026-12-28): "MAGIC THE GATHERING" registrations, e.g. https://trademarks.justia.com/870/20/magic-the-87020910.html and https://uspto.report/TM/88049038; a 2026 Wizards complaint (W.D. Wash. 2:26-cv-04617) that claims "MAGIC (& design)": https://settlementinsight.com/documents/wawd/2-26-cv-04617/complaint-dkt-1.pdf
 
 - Scryfall API documentation, overview, "Required Headers" and "Use of Scryfall Data and Images": https://scryfall.com/docs/api
 - Scryfall rate limits and caching: https://scryfall.com/docs/api/rate-limits
