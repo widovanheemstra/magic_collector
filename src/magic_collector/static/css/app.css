@@ -460,18 +460,25 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-sidebar-settings:hover { color: var(--act); }
 .mc-sidebar-settings.is-active { color: var(--act); }
 
-.mc-main { flex: 1; min-width: 0; padding: 28px 36px; }
+.mc-main { flex: 1; min-width: 0; padding: 28px 36px 76px; }
 
-/* Legal footer: in normal flow at the end of the page, never covers content. */
+/* Legal footer: fixed to the bottom of the viewport, right of the sidebar on
+   desktop and above the tab bar on mobile. .mc-main reserves room below its
+   content so the footer never covers anything. */
 .mc-legal {
-  margin-top: 40px;
-  padding-top: 14px;
+  position: fixed;
+  left: 220px;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  padding: 6px 36px;
   border-top: 1px solid var(--ln);
+  background: var(--bg);
   color: var(--mu);
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 10.5px;
+  line-height: 1.4;
 }
-.mc-legal p { margin: 0 0 4px; }
+.mc-legal p { margin: 0; }
 .mc-legal a { color: inherit; text-decoration: underline; }
 
 /* ── Mobile tab bar ───────────────────────────────────────────────────── */
@@ -480,7 +487,8 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 
 @media (max-width: 1023.98px) {
   .mc-sidebar { display: none; }
-  .mc-main { padding: 8px 18px 84px; }
+  .mc-main { padding: 8px 18px 190px; }
+  .mc-legal { left: 0; bottom: 66px; padding: 5px 14px; font-size: 10px; }
 
   .mc-tabbar {
     display: grid;
