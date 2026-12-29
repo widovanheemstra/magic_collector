@@ -7,7 +7,7 @@ SQLite, accessed through one SQLAlchemy engine. The schema is owned by Alembic.
 | Module | Job |
 |---|---|
 | `db.py` | Engine from `Settings.database_url`; `get_session()` (one `Session` per app context, closed in `teardown_appcontext`); `unit_of_work()`; `get_raw_connection()` for legacy code; `engine_for(url)` for scripts and the CLI |
-| `schema.py` | SQLAlchemy `Table` definitions. They are Alembic's target metadata. Queries still use raw SQL until tickets 17-21 |
+| `schema.py` | SQLAlchemy `Table` definitions. They are Alembic's target metadata. The catalog and collection surfaces query it through the ORM models (`models/`); decks, selection and search still use raw SQL until tickets 19-21 |
 | `migrate.py` | `upgrade_database(url)`, `is_current(url)`; used by the CLI, the startup check and the tests |
 | `migrations/` | Alembic environment (`env.py`) and revisions. `alembic.ini` at the repo root only points here for `uv run alembic ...` |
 

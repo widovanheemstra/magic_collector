@@ -1,5 +1,5 @@
 <aside class="mc-sidebar" aria-label="Main navigation">
-    <a class="mc-brand" href="{{ url_for('index') }}">
+    <a class="mc-brand" href="{{ url_for('catalog.index') }}">
         <span class="mc-brand-mark" aria-hidden="true"></span>
         <span class="mc-brand-name">Magic Collector</span>
     </a>
@@ -14,18 +14,18 @@
 
     <nav class="mc-nav">
         <a class="mc-nav-item {% if nav_active == 'home' %}is-active{% endif %}" data-spa-exact="/"
-           href="{{ url_for('index') }}">
+           href="{{ url_for('catalog.index') }}">
             <i data-lucide="house" width="16" height="16"></i><span>Home</span>
         </a>
         <a class="mc-nav-item {% if nav_active == 'sets' %}is-active{% endif %}"
            data-spa-exact="/sets" data-spa-prefix="/cards/"
-           href="{{ url_for('view_sets') }}">
+           href="{{ url_for('catalog.view_sets') }}">
             <i data-lucide="copy" width="16" height="16"></i><span>Sets</span>
         </a>
         <div class="mc-nav-group">
             <a class="mc-nav-item {% if nav_active == 'collection' %}is-active{% endif %}"
                data-spa-prefix="/collection"
-               href="{{ url_for('view_collection') }}">
+               href="{{ url_for('collection.view_collection') }}">
                 <i data-lucide="book" width="16" height="16"></i><span>Collection</span>
                 <span class="mc-nav-count">{{ "{:,}".format(sidebar_total_cards) }}</span>
             </a>

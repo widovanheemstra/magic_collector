@@ -5,19 +5,20 @@ bulk loader, so every ingest path shares the same column mapping, name
 normalization, history writes and 24 h price rule.
 """
 
-import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import pydantic
+from sqlalchemy.orm import Session
 
 from magic_collector import db
 from magic_collector.domain.card_names import normalize_card_faces, normalize_card_name
 from magic_collector.domain.pricing import is_price_fresh, utc_now_iso
 from magic_collector.integrations import scryfall
 from magic_collector.integrations.scryfall import ScryfallError, ScryfallRateLimited
+from magic_collector.repositories import cards as cards_repo
 from magic_collector.repositories.history import (
     save_card_keywords,
     save_legalities_history,
@@ -30,76 +31,29 @@ logger = logging.getLogger(__name__)
 COLLECTION_BATCH = 75  # Scryfall's /cards/collection limit
 
 
-def prices_to_store(cursor, card_id, new_prices_json):
+def prices_to_store(
+    session: Session, card_id: str | None, new_prices: Any
+) -> tuple[Any, str, bool]:
     """Apply the 24 h rule to one card being written to ``cards``.
 
-    Returns ``(prices_json, prices_updated_at, kept)``. A card refreshed less
-    than 24 h ago keeps its stored prices and timestamp (``kept`` is True);
+    Returns ``(prices, prices_updated_at, kept)``. A card refreshed less than
+    24 h ago keeps its stored prices and timestamp (``kept`` is True);
     otherwise the new prices are used and stamped now.
     """
-    row = cursor.execute(
-        "SELECT prices, prices_updated_at FROM cards WHERE id = ?", (card_id,)
-    ).fetchone()
-    if row and is_price_fresh(row[1]):
-        return row[0], row[1], True
-    return new_prices_json, utc_now_iso(), False
+    stored = cards_repo.stored_prices(session, card_id) if card_id else None
+    if stored and is_price_fresh(stored[1]):
+        return stored[0], stored[1] or "", True
+    return new_prices, utc_now_iso(), False
 
 
-_COLUMNS = (
-    "id",
-    "name",
-    "mana_cost",
-    "cmc",
-    "type_line",
-    "oracle_text",
-    "power",
-    "toughness",
-    "colors",
-    "color_identity",
-    "legalities",
-    "games",
-    "reserved",
-    "foil",
-    "nonfoil",
-    "finishes",
-    "oversized",
-    "promo",
-    "reprint",
-    "variation",
-    "set_id",
-    "set_code",
-    "set_name",
-    "collector_number",
-    "rarity",
-    "artist",
-    "border_color",
-    "frame",
-    "full_art",
-    "textless",
-    "booster",
-    "story_spotlight",
-    "edhrec_rank",
-    "penny_rank",
-    "prices",
-    "related_uris",
-    "purchase_uris",
-    "image_uris",
-    "card_faces",
-    "prices_updated_at",
-)
-_UPSERT_SQL = "INSERT OR REPLACE INTO cards ({}) VALUES ({})".format(  # noqa: S608 - fixed column names
-    ", ".join(_COLUMNS), ", ".join("?" * len(_COLUMNS))
-)
-
-
-def upsert_card(cursor, card_data, set_code=None):
-    """Insert or replace one Scryfall card and append its history rows.
+def upsert_card(session: Session, card_data: dict[str, Any], set_code: str | None = None) -> bool:
+    """Insert or update one Scryfall card and append its history rows. The caller commits.
 
     ``set_code`` overrides the card's own ``set`` field. A card whose prices
     were refreshed less than 24 h ago keeps its stored prices (and no prices
     history row is written). Returns True when the stored prices were kept.
     """
-    card_id = card_data.get("id")
+    card_id = card_data["id"]
     card_name = normalize_card_name(card_data.get("name", ""))
     oracle_text = card_data.get("oracle_text", "")
     mana_cost = card_data.get("mana_cost", "")
@@ -113,68 +67,64 @@ def upsert_card(cursor, card_data, set_code=None):
         oracle_text = front.get("oracle_text", "") + " \n//\n " + back.get("oracle_text", "")
         mana_cost = front.get("mana_cost", "") + "  // " + back.get("mana_cost", "")
         type_line = front.get("type_line", "") + " // " + back.get("type_line", "")
-        card_faces = json.dumps(faces)
-    else:
-        card_faces = ""
 
     prices, prices_updated_at, prices_kept = prices_to_store(
-        cursor, card_id, json.dumps(card_data.get("prices", {}))
+        session, card_id, card_data.get("prices", {})
     )
 
-    cursor.execute(
-        _UPSERT_SQL,
-        (
-            card_id,
-            card_name,
-            mana_cost,
-            card_data.get("cmc"),
-            type_line,
-            oracle_text,
-            card_data.get("power"),
-            card_data.get("toughness"),
-            json.dumps(card_data.get("colors", [])),
-            json.dumps(card_data.get("color_identity", [])),
-            json.dumps(card_data.get("legalities", {})),
-            json.dumps(card_data.get("games", [])),
-            card_data.get("reserved", False),
-            card_data.get("foil", False),
-            card_data.get("nonfoil", False),
-            json.dumps(card_data.get("finishes", [])),
-            card_data.get("oversized", False),
-            card_data.get("promo", False),
-            card_data.get("reprint", False),
-            card_data.get("variation", False),
-            card_data.get("set_id"),
-            set_code or card_data.get("set"),
-            card_data.get("set_name"),
-            card_data.get("collector_number"),
-            card_data.get("rarity"),
-            card_data.get("artist"),
-            card_data.get("border_color"),
-            card_data.get("frame"),
-            card_data.get("full_art", False),
-            card_data.get("textless", False),
-            card_data.get("booster", False),
-            card_data.get("story_spotlight", False),
-            card_data.get("edhrec_rank"),
-            card_data.get("penny_rank"),
-            prices,
-            json.dumps(card_data.get("related_uris", {})),
-            json.dumps(card_data.get("purchase_uris", {})),
-            json.dumps(card_data.get("image_uris", {})),
-            card_faces,
-            prices_updated_at,
-        ),
+    cards_repo.save_card(
+        session,
+        {
+            "id": card_id,
+            "name": card_name,
+            "mana_cost": mana_cost,
+            "cmc": card_data.get("cmc"),
+            "type_line": type_line,
+            "oracle_text": oracle_text,
+            "power": card_data.get("power"),
+            "toughness": card_data.get("toughness"),
+            "colors": card_data.get("colors", []),
+            "color_identity": card_data.get("color_identity", []),
+            "legalities": card_data.get("legalities", {}),
+            "games": card_data.get("games", []),
+            "reserved": card_data.get("reserved", False),
+            "foil": card_data.get("foil", False),
+            "nonfoil": card_data.get("nonfoil", False),
+            "finishes": card_data.get("finishes", []),
+            "oversized": card_data.get("oversized", False),
+            "promo": card_data.get("promo", False),
+            "reprint": card_data.get("reprint", False),
+            "variation": card_data.get("variation", False),
+            "set_id": card_data.get("set_id"),
+            "set_code": set_code or card_data.get("set"),
+            "set_name": card_data.get("set_name"),
+            "collector_number": card_data.get("collector_number"),
+            "rarity": card_data.get("rarity"),
+            "artist": card_data.get("artist"),
+            "border_color": card_data.get("border_color"),
+            "frame": card_data.get("frame"),
+            "full_art": card_data.get("full_art", False),
+            "textless": card_data.get("textless", False),
+            "booster": card_data.get("booster", False),
+            "story_spotlight": card_data.get("story_spotlight", False),
+            "edhrec_rank": card_data.get("edhrec_rank"),
+            "penny_rank": card_data.get("penny_rank"),
+            "prices": prices,
+            "related_uris": card_data.get("related_uris", {}),
+            "purchase_uris": card_data.get("purchase_uris", {}),
+            "image_uris": card_data.get("image_uris", {}),
+            "card_faces": faces or None,
+            "prices_updated_at": prices_updated_at,
+        },
     )
-
-    if card_id:
-        save_legalities_history(cursor, card_id, card_data.get("legalities", {}))
-        save_card_keywords(cursor, card_id, card_data.get("keywords", []))
-        if not prices_kept:
-            save_prices_history(cursor, card_id, card_data.get("prices", {}))
+    save_legalities_history(session, card_id, card_data.get("legalities", {}))
+    save_card_keywords(session, card_id, card_data.get("keywords", []))
+    if not prices_kept:
+        save_prices_history(session, card_id, card_data.get("prices", {}))
     return prices_kept
 
 
+_BOOLEAN_SET_COLUMNS = {"digital", "foil_only", "nonfoil_only"}
 _SET_COLUMNS = (
     "id",
     "code",
@@ -194,30 +144,24 @@ _SET_COLUMNS = (
     "search_uri",
     "printed_size",
 )
-_BOOLEAN_SET_COLUMNS = {"digital", "foil_only", "nonfoil_only"}
-_UPSERT_SET_SQL = "INSERT OR REPLACE INTO sets ({}) VALUES ({})".format(  # noqa: S608 - fixed column names
-    ", ".join(_SET_COLUMNS), ", ".join("?" * len(_SET_COLUMNS))
-)
 
 
 def store_sets(sets: list[ScryfallSet]) -> int:
     """Write sets to the ``sets`` table; returns how many were stored."""
-    conn = db.get_raw_connection()
-    try:
-        cursor = conn.cursor()
+    with db.unit_of_work() as session:
         for item in sets:
             record = item.as_record()
-            cursor.execute(
-                _UPSERT_SET_SQL,
-                tuple(
-                    record.get(col, False) if col in _BOOLEAN_SET_COLUMNS else record.get(col)
+            cards_repo.save_set(
+                session,
+                {
+                    col: record.get(col, False) if col in _BOOLEAN_SET_COLUMNS else record.get(col)
                     for col in _SET_COLUMNS
-                ),
+                },
             )
-        conn.commit()
-    finally:
-        conn.close()
     return len(sets)
+
+
+_CHUNK = 500  # cards written per transaction
 
 
 def store_cards(
@@ -228,39 +172,41 @@ def store_cards(
 ) -> tuple[int, int]:
     """Write cards through :func:`upsert_card`; returns ``(stored, failed)``.
 
-    A card that cannot be written is counted and skipped, so one bad row does
-    not stop a bulk load.
+    Cards are committed in chunks. A card that cannot be written is counted
+    and skipped, so one bad row does not stop a bulk load.
     """
-    conn = db.get_raw_connection()
     stored = failed = 0
-    try:
-        cursor = conn.cursor()
-        for card in cards:
-            try:
-                upsert_card(cursor, card.as_record(), set_code)
-            except Exception:
-                logger.exception("Could not store card %s", card.name)
-                failed += 1
-                continue
-            stored += 1
-            if on_progress and stored % 1000 == 0:
-                on_progress(stored)
-        conn.commit()
-    finally:
-        conn.close()
+    for start in range(0, len(cards), _CHUNK):
+        chunk = cards[start : start + _CHUNK]
+        try:
+            with db.unit_of_work() as session:
+                for card in chunk:
+                    upsert_card(session, card.as_record(), set_code)
+                session.flush()
+            chunk_stored, chunk_failed = len(chunk), 0
+        except Exception:
+            # Find the bad card(s): redo the chunk one card at a time.
+            chunk_stored = chunk_failed = 0
+            for card in chunk:
+                try:
+                    with db.unit_of_work() as session:
+                        upsert_card(session, card.as_record(), set_code)
+                    chunk_stored += 1
+                except Exception:
+                    logger.exception("Could not store card %s", card.name)
+                    chunk_failed += 1
+        if on_progress and (stored + chunk_stored) // 1000 > stored // 1000:
+            on_progress((stored + chunk_stored) // 1000 * 1000)
+        stored += chunk_stored
+        failed += chunk_failed
     return stored, failed
 
 
 def store_card(card: ScryfallCard | dict[str, Any]) -> bool:
     """Write one card; True when its fresh prices were kept (24 h rule)."""
     record = card.as_record() if isinstance(card, ScryfallCard) else card
-    conn = db.get_raw_connection()
-    try:
-        kept = upsert_card(conn.cursor(), record)
-        conn.commit()
-    finally:
-        conn.close()
-    return kept
+    with db.unit_of_work() as session:
+        return upsert_card(session, record)
 
 
 def sync_sets() -> int:

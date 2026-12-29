@@ -35,7 +35,11 @@ def make_engine(database_url: str) -> Engine:
     ``sqlite3.connect`` calls it replaces, so files can be copied or deleted
     between requests (tests, backups) without a lingering handle.
     """
-    engine = create_engine(database_url, poolclass=NullPool, future=True)
+    # insertmanyvalues off: schema.py declares integer primary keys nullable (as SQLite
+    # reflects them), which SQLAlchemy refuses to use as a batch-insert sentinel.
+    engine = create_engine(
+        database_url, poolclass=NullPool, future=True, use_insertmanyvalues=False
+    )
 
     @event.listens_for(engine, "connect")
     def _set_pragmas(dbapi_connection, _record):

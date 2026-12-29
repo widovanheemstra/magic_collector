@@ -17,7 +17,7 @@
 </div>
 
 <div class="mc-home-stats">
-    <a class="mc-home-stat" href="{{ url_for('view_collection') }}">
+    <a class="mc-home-stat" href="{{ url_for('collection.view_collection') }}">
         <span class="mc-stat-num">{{ "{:,}".format(total_cards) }}</span>
         <span>Collection cards</span>
     </a>
@@ -25,7 +25,7 @@
         <span class="mc-stat-num">{{ currency_symbol }}{{ "%.2f"|format(total_value) }}</span>
         <span>Collection value</span>
     </div>
-    <a class="mc-home-stat" href="{{ url_for('view_collection') }}">
+    <a class="mc-home-stat" href="{{ url_for('collection.view_collection') }}">
         <span class="mc-stat-num">{{ "{:,}".format(total_unique) }}</span>
         <span>Unique cards</span>
     </a>
@@ -49,7 +49,7 @@
     <a class="mc-btn mc-btn-secondary" href="{{ url_for('search_cards') }}">
         <i data-lucide="search" width="15" height="15"></i> Search
     </a>
-    <a class="mc-btn mc-btn-secondary" href="{{ url_for('view_sets') }}">
+    <a class="mc-btn mc-btn-secondary" href="{{ url_for('catalog.view_sets') }}">
         <i data-lucide="library" width="15" height="15"></i> Browse sets
     </a>
 </div>
@@ -60,7 +60,7 @@
         {% if recent_cards %}
         <div class="mc-home-recent">
             {% for card in recent_cards %}
-            <a class="mc-recent-card" href="{{ url_for('view_card_detail', card_id=card.id) }}" title="{{ card.name }}">
+            <a class="mc-recent-card" href="{{ url_for('catalog.view_card_detail', card_id=card.id) }}" title="{{ card.name }}">
                 {% if card.image_uris %}
                 <img src="{{ card.image_uris.get('small') or card.image_uris.get('normal') }}" loading="lazy" alt="{{ card.name }}">
                 {% else %}
@@ -80,7 +80,7 @@
         <ul class="mc-home-sets">
             {% for s in recent_sets %}
             <li>
-                <a href="{{ url_for('view_cards_by_set', set_code=s.code) }}">
+                <a href="{{ url_for('catalog.view_cards_by_set', set_code=s.code) }}">
                     {% if s.icon_svg_uri %}<img src="{{ s.icon_svg_uri }}" width="26" height="26" alt="" loading="lazy">{% endif %}
                     <span class="mc-home-set-name">{{ s.name }}</span>
                     <span class="mc-muted">

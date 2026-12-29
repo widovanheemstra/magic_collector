@@ -1,12 +1,9 @@
 import hashlib
-import json
 import logging
-import os
 import re
 import sqlite3
 from urllib.parse import urlencode
 
-import requests
 from flask import (
     Response,
     current_app,
@@ -14,10 +11,10 @@ from flask import (
     redirect,
     render_template,
     request,
-    stream_with_context,
     url_for,
 )
 
+from magic_collector import db
 from magic_collector.db import get_raw_connection
 from magic_collector.domain.card_images import (
     card_id_from_image_url,
@@ -39,7 +36,7 @@ from magic_collector.domain.deck_rules import (
     merge_deck_entries,
     order_formats,
 )
-from magic_collector.domain.decklist import parse_bulk_add_line, parse_decklist_text
+from magic_collector.domain.decklist import parse_decklist_text
 from magic_collector.domain.jsonfields import parse_json_or_none
 from magic_collector.domain.mana import (
     COLOR_ORDER,
@@ -48,20 +45,18 @@ from magic_collector.domain.mana import (
     symbol_code,
 )
 from magic_collector.domain.pricing import (
-    format_next_refresh,
-    is_price_fresh,
     line_total,
-    next_refresh_at,
     price_from_twins,
     resolve_card_price,
-    utc_now_iso,
 )
 from magic_collector.domain.search_text import normalize_search_text
-from magic_collector.domain.sorting import RARITY_ORDER, collector_key, sort_binder_cards
-from magic_collector.integrations import scryfall as scryfall_client
-from magic_collector.integrations.scryfall import ScryfallError, ScryfallRateLimited
-from magic_collector.services import catalog_sync
+from magic_collector.domain.sorting import RARITY_ORDER
+from magic_collector.integrations.scryfall import ScryfallRateLimited
+from magic_collector.repositories import cards as cards_repo
+from magic_collector.repositories import collection as collection_repo
+from magic_collector.services import catalog_sync, collection
 from magic_collector.web.blueprints import settings as settings_blueprint
+from magic_collector.web.uploads import save_deck_image
 
 logger = logging.getLogger(__name__)
 
@@ -125,80 +120,26 @@ def get_currency():
 
 # Top-level destination for each route, used to highlight the sidebar/tab bar.
 NAV_ACTIVE_BY_ENDPOINT = {
-    "index": "home",
-    "view_collection": "collection",
-    "view_collection_group": "collection",
+    "catalog.index": "home",
+    "collection.view_collection": "collection",
+    "collection.view_collection_group": "collection",
     "decks": "decks",
     "deck_view": "deck_builder",
     "deck_edit": "deck_builder",
     "deck_new": "deck_builder",
-    "view_sets": "sets",
-    "view_cards_by_set": "sets",
+    "catalog.view_sets": "sets",
+    "catalog.view_cards_by_set": "sets",
     "search_cards": "search",
     "settings.view_settings": "settings",
 }
 
 
 def get_sidebar_context():
-    """Navigation data for the shell: custom groups (binders) with counts for
-    pickers, the default group, and collection/deck totals for sidebar badges.
-
-    Returns a dict consumed by _sidebar.html / _tabbar.html.
-    """
-    conn = get_raw_connection()
-    conn.row_factory = sqlite3.Row
-    cursor = conn.cursor()
-
-    default_row = cursor.execute(
-        "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
-    ).fetchone()
-    default_group_id = default_row["id"] if default_row else None
-
-    cursor.execute("SELECT COALESCE(SUM(quantity), 0) FROM user_collection")
-    total_cards = cursor.fetchone()[0]
-    cursor.execute("SELECT COUNT(DISTINCT card_id) FROM user_collection")
-    total_unique = cursor.fetchone()[0]
-    cursor.execute("SELECT COUNT(*) FROM decks")
-    deck_count = cursor.fetchone()[0]
-
-    cursor.execute("""
-        SELECT g.id, g.name, g.image_url
-        FROM collection_groups g
-        WHERE g.set_code IS NULL
-        ORDER BY g.name COLLATE NOCASE
-    """)
-    rows = cursor.fetchall()
-
-    def binder_counts(binder_id):
-        if binder_id == default_group_id:
-            return total_cards, total_unique
-        return get_binder_stats(cursor, binder_id)
-
-    binders = []
-    default_binder = None
-    for r in rows:
-        card_count, unique_count = binder_counts(r["id"])
-        item = {
-            "id": r["id"],
-            "name": r["name"],
-            "image_url": r["image_url"],
-            "card_count": card_count,
-            "unique_count": unique_count,
-        }
-        if r["name"] == "My Collection":
-            default_binder = item
-        else:
-            binders.append(item)
-    conn.close()
-
-    return {
-        "sidebar_binders": binders,
-        "sidebar_default_binder": default_binder,
-        "sidebar_total_cards": total_cards,
-        "sidebar_total_unique": total_unique,
-        "sidebar_deck_count": deck_count,
-        "nav_active": NAV_ACTIVE_BY_ENDPOINT.get(request.endpoint, ""),
-    }
+    """Navigation data for the shell: binders with counts, the pool and deck totals, and the
+    top-level destination to highlight. Consumed by _sidebar.html / _tabbar.html."""
+    context = collection.sidebar_context(db.get_session())
+    context["nav_active"] = NAV_ACTIVE_BY_ENDPOINT.get(request.endpoint, "")
+    return context
 
 
 @routes.context_processor
@@ -206,65 +147,8 @@ def inject_navigation():
     return get_sidebar_context()
 
 
-# Tile images (collection groups and decks): a picked card's Scryfall art crop,
-# a URL, or an upload saved into the entity's own folder.
-ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "gif", "webp", "png", "svg"}
-GROUP_UPLOAD_DIR = "group_images"
-DECK_UPLOAD_DIR = "deck_images"
-
-
-def slugify(text):
-    """Lowercase, hyphenated slug for use in filenames."""
-    slug = re.sub(r"[^a-z0-9]+", "-", text.strip().lower()).strip("-")
-    return slug or "tile"
-
-
-def save_tile_image(file_storage, upload_dir_name, entity_id, name):
-    """Save an uploaded tile image under static/<upload_dir_name>.
-
-    The filename is the entity's name slug plus its id (so a rename doesn't
-    orphan the file and two entities with the same name can't collide).
-    Returns the static URL, or None if the file extension isn't allowed.
-    """
-    ext = file_storage.filename.rsplit(".", 1)[-1].lower() if "." in file_storage.filename else ""
-    if ext not in ALLOWED_IMAGE_EXTENSIONS:
-        return None
-
-    upload_dir = os.path.join(current_app.static_folder, upload_dir_name)
-    os.makedirs(upload_dir, exist_ok=True)
-
-    slug = f"{slugify(name)}-{entity_id}"
-    # Remove any previous upload for this entity under a different extension.
-    for existing in os.listdir(upload_dir):
-        if existing.rsplit(".", 1)[0] == slug:
-            os.remove(os.path.join(upload_dir, existing))
-
-    filename = f"{slug}.{ext}"
-    file_storage.save(os.path.join(upload_dir, filename))
-    return url_for("static", filename=f"{upload_dir_name}/{filename}")
-
-
-def save_group_image(file_storage, group_id, group_name):
-    return save_tile_image(file_storage, GROUP_UPLOAD_DIR, group_id, group_name)
-
-
-def save_deck_image(file_storage, deck_id, deck_name):
-    return save_tile_image(file_storage, DECK_UPLOAD_DIR, deck_id, deck_name)
-
-
 # Custom Jinja2 filters
 routes.template_filter("full_card_image")(is_full_card_image)
-
-
-@routes.template_filter("from_json")
-def from_json_filter(json_string):
-    """Convert JSON string to Python object"""
-    if json_string:
-        try:
-            return json.loads(json_string)
-        except (json.JSONDecodeError, TypeError):
-            return {}
-    return {}
 
 
 @routes.template_filter("strftime")
@@ -363,253 +247,6 @@ def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency="USD", *, cursor
     }
 
 
-def get_default_group_id():
-    """Return the id of the default 'My Collection' group (created by the baseline migration)."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
-    )
-    row = cursor.fetchone()
-    conn.close()
-    return row[0] if row else None
-
-
-def _is_custom_binder(cursor, group_id):
-    """True when group_id is a custom binder (not My Collection, not a set group)."""
-    if group_id is None:
-        return False
-    default_row = cursor.execute(
-        "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
-    ).fetchone()
-    if not default_row or group_id == default_row[0]:
-        return False
-    row = cursor.execute(
-        "SELECT 1 FROM collection_groups WHERE id = ? AND set_code IS NULL", (group_id,)
-    ).fetchone()
-    return bool(row)
-
-
-def _touch_group(cursor, group_id):
-    if group_id is None:
-        row = cursor.execute(
-            "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
-        ).fetchone()
-        group_id = row[0] if row else None
-    if group_id is not None:
-        cursor.execute(
-            "UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (group_id,),
-        )
-
-
-def add_binder_membership(cursor, group_id, card_id):
-    """Record that a card belongs to a binder. Ownership stays in the pool."""
-    if not _is_custom_binder(cursor, group_id):
-        return
-    cursor.execute(
-        "INSERT OR IGNORE INTO binder_cards (group_id, card_id) VALUES (?, ?)",
-        (group_id, card_id),
-    )
-
-
-def remove_binder_membership(cursor, group_id, card_id):
-    """Remove a card from a binder without touching ownership in the pool."""
-    if not _is_custom_binder(cursor, group_id):
-        return
-    cursor.execute(
-        "DELETE FROM binder_cards WHERE group_id = ? AND card_id = ?",
-        (group_id, card_id),
-    )
-
-
-def get_collection_quantity(card_id, is_foil=False):
-    """Pool quantity of a card for one finish."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = ?",
-        (card_id, is_foil),
-    )
-    result = cursor.fetchone()
-    conn.close()
-    return (result[0] if result else 0) or 0
-
-
-def get_binder_stats(cursor, group_id):
-    """Pool copy total and unique-card count for a binder's members."""
-    row = cursor.execute(
-        """
-        SELECT COALESCE(SUM(uc.quantity), 0), COUNT(DISTINCT bc.card_id)
-        FROM binder_cards bc
-        JOIN user_collection uc ON uc.card_id = bc.card_id
-        WHERE bc.group_id = ?
-    """,
-        (group_id,),
-    ).fetchone()
-    return row[0], row[1]
-
-
-def get_binder_owned_rows(cursor, group_id):
-    """(name, prices, quantity, is_foil) pool rows for a binder's members."""
-    return cursor.execute(
-        """
-        SELECT c.name, c.prices, uc.quantity, uc.is_foil
-        FROM binder_cards bc
-        JOIN user_collection uc ON uc.card_id = bc.card_id
-        JOIN cards c ON c.id = uc.card_id
-        WHERE bc.group_id = ?
-    """,
-        (group_id,),
-    ).fetchall()
-
-
-def get_collection_totals(card_id):
-    """Both foil and non-foil pool quantities for a card."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "SELECT is_foil, quantity FROM user_collection WHERE card_id = ?",
-        (card_id,),
-    )
-    results = cursor.fetchall()
-    conn.close()
-
-    non_foil = 0
-    foil = 0
-    for is_foil, quantity in results:
-        if is_foil:
-            foil = quantity
-        else:
-            non_foil = quantity
-    return non_foil, foil
-
-
-def _add_to_collection_cursor(cursor, card_id, quantity, is_foil=False, group_id=None):
-    """Increment a card's pool quantity on an open transaction."""
-    row = cursor.execute(
-        "SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = ?",
-        (card_id, is_foil),
-    ).fetchone()
-    if row:
-        cursor.execute(
-            "UPDATE user_collection SET quantity = ?, updated_at = CURRENT_TIMESTAMP "
-            "WHERE card_id = ? AND is_foil = ?",
-            (row[0] + quantity, card_id, is_foil),
-        )
-    else:
-        cursor.execute(
-            "INSERT INTO user_collection (card_id, quantity, is_foil) VALUES (?, ?, ?)",
-            (card_id, quantity, is_foil),
-        )
-    add_binder_membership(cursor, group_id, card_id)
-    _touch_group(cursor, group_id)
-
-
-def add_to_collection(card_id, quantity, is_foil=False, group_id=None):
-    """Increment a card's quantity in the pool.
-
-    When group_id names a custom binder, also add the card to that binder's
-    membership; ownership itself is always recorded once in the pool.
-    """
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    _add_to_collection_cursor(cursor, card_id, quantity, is_foil, group_id)
-    conn.commit()
-    conn.close()
-    return True
-
-
-def _ensure_minimum_in_collection(cursor, card_id, min_quantity=1, is_foil=False, group_id=None):
-    """Ensure the pool holds at least min_quantity without inflating repeats."""
-    row = cursor.execute(
-        "SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = ?",
-        (card_id, is_foil),
-    ).fetchone()
-    if row:
-        if row[0] < min_quantity:
-            cursor.execute(
-                "UPDATE user_collection SET quantity = ?, updated_at = CURRENT_TIMESTAMP "
-                "WHERE card_id = ? AND is_foil = ?",
-                (min_quantity, card_id, is_foil),
-            )
-    else:
-        cursor.execute(
-            "INSERT INTO user_collection (card_id, quantity, is_foil) VALUES (?, ?, ?)",
-            (card_id, min_quantity, is_foil),
-        )
-    add_binder_membership(cursor, group_id, card_id)
-    _touch_group(cursor, group_id)
-
-
-def ensure_in_collection(card_id, is_foil=False, min_quantity=1):
-    """Insert at min_quantity only if absent. Used for idempotent 'add full set'."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "INSERT OR IGNORE INTO user_collection (card_id, quantity, is_foil) VALUES (?, ?, ?)",
-        (card_id, min_quantity, is_foil),
-    )
-    inserted = cursor.rowcount > 0
-    if inserted:
-        _touch_group(cursor, None)
-    conn.commit()
-    conn.close()
-    return inserted
-
-
-def delete_card_completely(cursor, card_id):
-    """Remove a card's entire ownership and every binder membership."""
-    group_ids = [
-        row[0]
-        for row in cursor.execute(
-            "SELECT DISTINCT group_id FROM binder_cards WHERE card_id = ?", (card_id,)
-        ).fetchall()
-    ]
-    cursor.execute("DELETE FROM user_collection WHERE card_id = ?", (card_id,))
-    cursor.execute("DELETE FROM binder_cards WHERE card_id = ?", (card_id,))
-    for group_id in group_ids:
-        _touch_group(cursor, group_id)
-    _touch_group(cursor, None)
-
-
-def update_collection_quantity(card_id, quantity, is_foil=False, group_id=None):
-    """Set the exact pool quantity of a card; quantity<=0 removes the row.
-
-    Quantity edits change ownership only and never add or remove binder
-    membership, except when the card has no copies left in either finish:
-    then it is completely removed from the collection, including binders.
-    """
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    if quantity <= 0:
-        cursor.execute(
-            "DELETE FROM user_collection WHERE card_id = ? AND is_foil = ?",
-            (card_id, is_foil),
-        )
-        remaining = cursor.execute(
-            "SELECT 1 FROM user_collection WHERE card_id = ? LIMIT 1", (card_id,)
-        ).fetchone()
-        if remaining is None:
-            delete_card_completely(cursor, card_id)
-        else:
-            _touch_group(cursor, group_id)
-        conn.commit()
-        conn.close()
-        return 0
-    cursor.execute(
-        "INSERT INTO user_collection (card_id, quantity, is_foil, updated_at) "
-        "VALUES (?, ?, ?, CURRENT_TIMESTAMP) "
-        "ON CONFLICT(card_id, is_foil) DO UPDATE SET "
-        "quantity = excluded.quantity, updated_at = CURRENT_TIMESTAMP",
-        (card_id, quantity, is_foil),
-    )
-    _touch_group(cursor, group_id)
-    conn.commit()
-    conn.close()
-    return quantity
-
-
 def price_with_fallback(cursor, card_name, prices_json, is_foil=False, currency="USD"):
     """Resolve a card's price; when its own prices are null, use the
     normalized twin's (another card with the same normalized name that has a price)."""
@@ -635,865 +272,6 @@ def favicon():
     return current_app.send_static_file("favicon.ico")
 
 
-@routes.route("/")
-def index():
-    """Home overview: collection stats, binders, recent additions and recent sets."""
-    currency = get_currency()
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    try:
-        cursor.execute("SELECT COALESCE(SUM(quantity), 0) FROM user_collection")
-        total_cards = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(DISTINCT card_id) FROM user_collection")
-        total_unique = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(*) FROM decks")
-        deck_count = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(*) FROM cards")
-        db_cards = cursor.fetchone()[0]
-
-        # Collection value across every binder and both finishes.
-        total_value = 0.0
-        cursor.execute("""
-            SELECT c.name, c.prices, uc.is_foil, SUM(uc.quantity)
-            FROM user_collection uc JOIN cards c ON c.id = uc.card_id
-            GROUP BY uc.card_id, uc.is_foil
-        """)
-        for card_name, prices, is_foil, qty in cursor.fetchall():
-            price = price_with_fallback(cursor, card_name, prices, bool(is_foil), currency)
-            if price:
-                total_value += price * qty
-
-        # Most recent additions (keeps the visual commit order stable).
-        cursor.execute("""
-            SELECT c.*, uc.updated_at FROM user_collection uc
-            JOIN cards c ON c.id = uc.card_id
-            ORDER BY uc.updated_at DESC, uc.id DESC
-            LIMIT 8
-        """)
-        recent_rows = cursor.fetchall()
-        recent_cards = [card_dict_from_row(r, 0, 0, currency, cursor=cursor) for r in recent_rows]
-
-        cursor.execute("""
-            SELECT s.code, s.name, s.released_at, s.icon_svg_uri,
-                   (SELECT COUNT(*) FROM cards c WHERE c.set_code = s.code) AS synced_count
-            FROM sets s
-            ORDER BY s.released_at DESC, s.name
-            LIMIT 6
-        """)
-        recent_sets = [
-            {
-                "code": code,
-                "name": name,
-                "released_at": released_at,
-                "icon_svg_uri": icon_svg_uri,
-                "synced_count": synced_count,
-            }
-            for code, name, released_at, icon_svg_uri, synced_count in cursor.fetchall()
-        ]
-    finally:
-        conn.close()
-
-    return render_template(
-        "index.html",
-        total_cards=total_cards,
-        total_unique=total_unique,
-        deck_count=deck_count,
-        db_cards=db_cards,
-        total_value=total_value,
-        recent_cards=recent_cards,
-        recent_sets=recent_sets,
-    )
-
-
-@routes.route("/sets")
-def view_sets():
-    """View all sets with owned/synced stats."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM sets ORDER BY released_at DESC")
-    raw_sets = cursor.fetchall()
-
-    cursor.execute("""
-        SELECT c.set_code, COUNT(DISTINCT c.id) AS owned_unique,
-               COALESCE(SUM(uc.quantity), 0) AS owned_qty
-        FROM user_collection uc JOIN cards c ON c.id = uc.card_id
-        GROUP BY c.set_code
-    """)
-    owned_map = {code: (unique, qty) for code, unique, qty in cursor.fetchall()}
-    cursor.execute("SELECT set_code, COUNT(*) FROM cards GROUP BY set_code")
-    synced_map = dict(cursor.fetchall())
-    types = sorted({s[3] for s in raw_sets if s[3]})
-    conn.close()
-
-    sets = []
-    for s in raw_sets:
-        owned_unique, owned_qty = owned_map.get(s[1], (0, 0))
-        sets.append(
-            {
-                "id": s[0],
-                "code": s[1],
-                "name": s[2],
-                "set_type": s[3],
-                "released_at": s[4],
-                "card_count": s[8],
-                "icon_svg_uri": s[14],
-                "foil_only": s[10],
-                "digital": s[9],
-                "owned_unique": owned_unique,
-                "owned_qty": owned_qty,
-                "synced": synced_map.get(s[1], 0),
-            }
-        )
-    return render_template("sets.html", sets=sets, set_types=types)
-
-
-@routes.route("/cards/<set_code>")
-def view_cards_by_set(set_code):
-    """View cards for a specific set, with per-card ownership and sorting."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM sets WHERE code = ?", (set_code,))
-    s = cursor.fetchone()
-    if not s:
-        conn.close()
-        return redirect(url_for("view_sets"))
-    currency = get_currency()
-
-    cursor.execute(
-        """
-        SELECT c.*,
-               COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity ELSE 0 END), 0) AS qty_regular,
-               COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity ELSE 0 END), 0) AS qty_foil
-        FROM cards c
-        LEFT JOIN user_collection uc ON uc.card_id = c.id
-        WHERE c.set_code = ?
-        GROUP BY c.id
-    """,
-        (set_code,),
-    )
-    cards = [
-        card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor)
-        for row in cursor.fetchall()
-    ]
-    conn.close()
-
-    sort_mode = request.args.get("sort", "collector")
-    if sort_mode not in ("collector", "name", "price"):
-        sort_mode = "collector"
-    if sort_mode == "name":
-        cards.sort(key=lambda c: c["name"].lower())
-    elif sort_mode == "price":
-        cards.sort(key=lambda c: c["price"] or 0, reverse=True)
-    else:
-        cards.sort(key=collector_key)
-
-    total_owned = sum(c["qty_regular"] + c["qty_foil"] for c in cards)
-    if request.args.get("owned"):
-        cards = [c for c in cards if c["qty_regular"] + c["qty_foil"] > 0]
-
-    set_info = {
-        "code": s[1],
-        "name": s[2],
-        "set_type": s[3],
-        "released_at": s[4],
-        "card_count": s[8],
-        "icon_svg_uri": s[14],
-        "digital": s[9],
-        "foil_only": s[10],
-        "nonfoil_only": s[11],
-        "printed_size": s[16],
-    }
-    total_owned = sum(c["qty_regular"] + c["qty_foil"] for c in cards)
-    return render_template(
-        "cards.html", set_info=set_info, cards=cards, total_owned=total_owned, sort_mode=sort_mode
-    )
-
-
-@routes.route("/card/<card_id>")
-def view_card_detail(card_id):
-    """View detailed information for a specific card"""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-
-    # Get card details
-    cursor.execute("SELECT * FROM cards WHERE id = ?", (card_id,))
-    card = cursor.fetchone()
-
-    # Get set info for this card
-    if card:
-        cursor.execute("SELECT * FROM sets WHERE code = ?", (card[21],))  # set_code is at index 21
-        set_info = cursor.fetchone()
-    else:
-        set_info = None
-
-    # Get collection quantities (both foil and non-foil)
-    if card:
-        non_foil_qty, foil_qty = get_collection_totals(card_id)
-    else:
-        non_foil_qty, foil_qty = 0, 0
-
-    currency = get_currency()
-
-    # Ownership lives in the single pool; binders are membership views.
-    groups_owned = []
-    if card and (non_foil_qty or foil_qty):
-        default_id = get_default_group_id()
-        cursor.execute("SELECT name FROM collection_groups WHERE id = ?", (default_id,))
-        default_row = cursor.fetchone()
-        groups_owned.append(
-            {
-                "group_id": default_id,
-                "group_name": default_row[0] if default_row else "My Collection",
-                "regular": non_foil_qty,
-                "foil": foil_qty,
-            }
-        )
-
-    # All binder groups (custom groups + the default group) for the "Add to" select.
-    cursor.execute("""
-        SELECT g.id, g.name FROM collection_groups g
-        WHERE g.set_code IS NULL
-        ORDER BY (g.name = 'My Collection') DESC, g.name COLLATE NOCASE
-    """)
-    add_groups = [{"id": g_id, "name": g_name} for g_id, g_name in cursor.fetchall()]
-
-    # Custom binders this owned printing can be hand-picked into (membership
-    # only — picking a card never changes its pool quantity).
-    binder_picks = []
-    if card and (non_foil_qty or foil_qty):
-        default_id = get_default_group_id()
-        cursor.execute(
-            """
-            SELECT g.id, g.name,
-                   EXISTS(SELECT 1 FROM binder_cards bc
-                          WHERE bc.group_id = g.id AND bc.card_id = ?) AS member
-            FROM collection_groups g
-            WHERE g.set_code IS NULL AND g.id != ?
-            ORDER BY g.name COLLATE NOCASE
-        """,
-            (card_id, default_id),
-        )
-        binder_picks = [
-            {"id": g_id, "name": g_name, "member": bool(member)}
-            for g_id, g_name, member in cursor.fetchall()
-        ]
-
-    # Decks that use this card name (any printing), with main/side totals.
-    decks_used = []
-    if card:
-        card_name = card[1]
-        cursor.execute(
-            """
-            SELECT d.id, d.name, dc.is_sideboard, COALESCE(SUM(dc.quantity), 0)
-            FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id
-            WHERE dc.card_name = ?
-            GROUP BY d.id, dc.is_sideboard
-        """,
-            (card_name,),
-        )
-        deck_totals = {}
-        for d_id, d_name, is_sideboard, qty in cursor.fetchall():
-            entry = deck_totals.setdefault(d_id, {"id": d_id, "name": d_name, "main": 0, "side": 0})
-            if is_sideboard:
-                entry["side"] = qty
-            else:
-                entry["main"] = qty
-        # Copies owned by this name across the whole collection (any printing, both finishes).
-        cursor.execute(
-            """
-            SELECT COALESCE(SUM(uc.quantity), 0)
-            FROM user_collection uc JOIN cards c ON c.id = uc.card_id
-            WHERE c.name = ?
-        """,
-            (card_name,),
-        )
-        owned_by_name = cursor.fetchone()[0]
-        total_required = sum(d["main"] + d["side"] for d in deck_totals.values())
-        decks_used = []
-        for d in deck_totals.values():
-            required = d["main"] + d["side"]
-            d["owned"] = min(required, owned_by_name)
-            d["owned_total"] = owned_by_name
-            d["shares"] = total_required > owned_by_name
-            decks_used.append(d)
-
-    # Other printings of the same card (same name, different sets) with owned state + price.
-    other_printings = []
-    if card:
-        card_name = card[1]
-        cursor.execute(
-            """
-            SELECT c.id, c.name, c.set_code, c.collector_number, c.image_uris, c.rarity,
-                   c.prices, s.name as set_name, s.released_at
-            FROM cards c
-            JOIN sets s ON c.set_code = s.code
-            WHERE c.name = ? AND c.id != ?
-            ORDER BY s.released_at DESC
-        """,
-            (card_name, card_id),
-        )
-        for row in cursor.fetchall():
-            nf, f = get_collection_totals(row[0])
-            previous_price = price_with_fallback(cursor, row[1], row[6], False, currency)
-            other_printings.append(
-                {
-                    "id": row[0],
-                    "name": row[1],
-                    "set_code": row[2],
-                    "collector_number": row[3],
-                    "image_uris": parse_json_or_none(row[4]),
-                    "rarity": row[5],
-                    "set_name": row[7],
-                    "released_at": row[8],
-                    "owned_total": nf + f,
-                    "non_foil_qty": nf,
-                    "foil_qty": f,
-                    "price": previous_price,
-                }
-            )
-
-    # Legal formats (chips) + the count of non-legal formats.
-    legal_formats = []
-    non_legal_formats = []
-    if card:
-        legalities = parse_json_or_none(card[10]) or {}
-        format_order = [
-            "standard",
-            "pioneer",
-            "modern",
-            "legacy",
-            "vintage",
-            "commander",
-            "pauper",
-            "penny",
-            "brawl",
-            "future",
-            "historic",
-            "gladiator",
-            "premodern",
-            "predh",
-            "alchemy",
-            "explorer",
-            "duel",
-            "oldschool",
-        ]
-        for fmt in format_order:
-            status = legalities.get(fmt)
-            if not status:
-                continue
-            if status == "legal":
-                legal_formats.append(fmt)
-            else:
-                non_legal_formats.append((fmt, status))
-
-    # Prices for the three-cell price strip (both currencies).
-    prices_blob = card[34] if card else None
-    card_name = card[1] if card else None
-    prices_strip = {
-        "eur": price_with_fallback(cursor, card_name, prices_blob, False, "EUR"),
-        "eur_foil": price_with_fallback(cursor, card_name, prices_blob, True, "EUR"),
-        "usd": price_with_fallback(cursor, card_name, prices_blob, False, "USD"),
-    }
-
-    # Check if this is a double-sided card and get card_faces data
-    card_faces_data = None
-    if card and card[38]:  # card_faces field is at index 38
-        try:
-            # Try to parse as JSON first (new format)
-            card_faces_data = json.loads(card[38])
-        except (json.JSONDecodeError, TypeError):
-            # Fallback for old format - try to parse the old string format
-            card_faces_string = card[38]
-            if card_faces_string and " // " in card_faces_string:
-                # Split the faces and create a simple structure for the template
-                face_strings = card_faces_string.split(" // ")
-                card_faces_data = []
-                for i, face_string in enumerate(face_strings):
-                    # Parse the face string format: "Name (Type) |IMG:url"
-                    image_url = None
-                    if " |IMG:" in face_string:
-                        name_type, image_url = face_string.split(" |IMG:", 1)
-                    else:
-                        name_type = face_string
-
-                    # Extract name and type from "Name (Type)"
-                    if " (" in name_type and name_type.endswith(")"):
-                        name = name_type.split(" (")[0]
-                        type_line = name_type.split(" (")[1][:-1]  # Remove closing parenthesis
-                    else:
-                        name = name_type
-                        type_line = ""
-
-                    # Create image_uris structure if we have an image URL
-                    image_uris = None
-                    if image_url:
-                        image_uris = {"normal": image_url, "large": image_url}
-
-                    card_faces_data.append(
-                        {
-                            "name": name,
-                            "type_line": type_line,
-                            "oracle_text": "",  # We don't store oracle text in the old format
-                            "image_uris": image_uris,
-                        }
-                    )
-
-    conn.close()
-
-    # Determine the "back" target based on where the card was opened from.
-    # Originating pages pass a `from` query parameter (plus the relevant id).
-    back_url = None
-    back_label = None
-    from_page = request.args.get("from")
-    if from_page == "collection" and request.args.get("group_id"):
-        back_url = url_for("view_collection_group", group_id=request.args.get("group_id"))
-        back_label = "Back to Collection"
-    elif from_page == "deck" and request.args.get("deck_id"):
-        back_url = url_for("deck_view", deck_id=request.args.get("deck_id"))
-        back_label = "Back to Deck"
-    elif from_page == "set" and request.args.get("set_code"):
-        back_url = url_for("view_cards_by_set", set_code=request.args.get("set_code"))
-        back_label = "Back to Set"
-
-    # Fallback to the card's own set when no origin was provided.
-    if not back_url and set_info:
-        back_url = url_for("view_cards_by_set", set_code=set_info[1])
-        back_label = "Back to Set"
-
-    scryfall_uri = None
-    if card:
-        try:
-            scryfall_uri = (parse_json_or_none(card[35]) or {}).get("scryfall")
-        except Exception:
-            scryfall_uri = None
-        if not scryfall_uri:
-            scryfall_uri = f"https://scryfall.com/cards/{card[21]}/{card[23]}"
-
-    return render_template(
-        "card_detail.html",
-        card=card,
-        set_info=set_info,
-        non_foil_qty=non_foil_qty,
-        foil_qty=foil_qty,
-        card_faces_data=card_faces_data,
-        other_printings=other_printings,
-        groups_owned=groups_owned,
-        add_groups=add_groups,
-        binder_picks=binder_picks,
-        decks_used=decks_used,
-        legal_formats=legal_formats,
-        non_legal_formats=non_legal_formats,
-        prices_strip=prices_strip,
-        scryfall_uri=scryfall_uri,
-        back_url=back_url,
-        back_label=back_label,
-    )
-
-
-@routes.route("/add_to_collection", methods=["POST"])
-def add_to_collection_route():
-    """Add cards to collection"""
-    data = request.get_json()
-    card_id = data.get("card_id")
-    quantity = int(data.get("quantity", 1))
-    is_foil = data.get("is_foil", False)
-    group_id = data.get("group_id")
-
-    if not card_id or quantity <= 0:
-        return jsonify({"success": False, "message": "Invalid card ID or quantity"})
-
-    try:
-        add_to_collection(card_id, quantity, is_foil, group_id=group_id)
-        non_foil_qty, foil_qty = get_collection_totals(card_id)
-        return jsonify(
-            {
-                "success": True,
-                "message": f"Added {quantity} {'foil' if is_foil else 'non-foil'} card(s) to collection",
-                "non_foil_qty": non_foil_qty,
-                "foil_qty": foil_qty,
-            }
-        )
-    except Exception as e:
-        return jsonify({"success": False, "message": f"Error adding to collection: {str(e)}"})
-
-
-@routes.route("/update_collection_quantity", methods=["POST"])
-def update_collection_quantity_route():
-    """Update the exact quantity of a card in collection"""
-    data = request.get_json()
-    card_id = data.get("card_id")
-    quantity = int(data.get("quantity", 0))
-    is_foil = data.get("is_foil", False)
-    group_id = data.get("group_id")
-
-    if not card_id:
-        return jsonify({"success": False, "message": "Invalid card ID"})
-
-    try:
-        new_quantity = update_collection_quantity(card_id, quantity, is_foil, group_id=group_id)
-        non_foil_qty, foil_qty = get_collection_totals(card_id)
-        return jsonify(
-            {
-                "success": True,
-                "message": f"Updated {'foil' if is_foil else 'non-foil'} quantity to {new_quantity}",
-                "new_quantity": new_quantity,
-                "non_foil_qty": non_foil_qty,
-                "foil_qty": foil_qty,
-            }
-        )
-    except Exception as e:
-        return jsonify({"success": False, "message": f"Error updating collection: {str(e)}"})
-
-
-@routes.route("/clear_collection", methods=["POST"])
-def clear_collection_route():
-    """Clear all cards from the user's collection"""
-    try:
-        conn = get_raw_connection()
-        cursor = conn.cursor()
-
-        # Get count before clearing
-        cursor.execute("SELECT COUNT(*) FROM user_collection")
-        count_before = cursor.fetchone()[0]
-
-        # Clear all collection entries and binder membership.
-        cursor.execute("DELETE FROM user_collection")
-        cursor.execute("DELETE FROM binder_cards")
-
-        # Every binder just changed; refresh their recency stamps.
-        cursor.execute("UPDATE collection_groups SET updated_at = CURRENT_TIMESTAMP")
-
-        conn.commit()
-        conn.close()
-
-        return jsonify(
-            {
-                "success": True,
-                "message": f"Successfully cleared {count_before} cards from collection",
-            }
-        )
-    except Exception as e:
-        return jsonify({"success": False, "message": f"Error clearing collection: {str(e)}"})
-
-
-@routes.route("/update_collection_prices", methods=["POST"])
-def update_collection_prices():
-    """Update prices and legality for all cards in the collection.
-
-    Streams newline-delimited JSON events so the page can show how many cards
-    have been updated so far. Each line is a ``progress`` event, an ``error``
-    event (list of ``{card, reason}`` entries), or a final ``done`` event that
-    also carries the full ``error_details`` list.
-    """
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-
-    # Get all unique card IDs from the collection
-    cursor.execute("""
-        SELECT DISTINCT uc.card_id, c.prices_updated_at
-        FROM user_collection uc LEFT JOIN cards c ON c.id = uc.card_id
-    """)
-    all_rows = cursor.fetchall()
-    # Scryfall updates prices once a day: skip cards refreshed less than 24 h ago.
-    fresh_stamps, card_ids = [], []
-    for card_id, stamp in all_rows:
-        if is_price_fresh(stamp):
-            fresh_stamps.append(stamp)
-        else:
-            card_ids.append(card_id)
-    skipped = len(fresh_stamps)
-    total = len(card_ids)
-
-    def generate():
-        updated_count = 0
-        error_count = 0
-        all_errors = []
-
-        # Card ids alone mean nothing to a user; resolve display names (per batch,
-        # to stay well under SQLite's bound-parameter limit) so every error event
-        # can name the card it happened to.
-        name_map = {}
-
-        def label(card_id):
-            return name_map.get(card_id) or card_id
-
-        def classify(exc):
-            """Map an exception to a short, human-readable error reason."""
-            if isinstance(exc, ScryfallRateLimited):
-                return "Scryfall is rate limiting us (HTTP 429); stopped. Try again later"
-            if isinstance(exc, requests.exceptions.Timeout):
-                return "Request timed out after 30s"
-            if isinstance(exc, requests.exceptions.HTTPError):
-                status = getattr(exc.response, "status_code", None)
-                return f"Scryfall returned HTTP {status}" if status else "Scryfall API HTTP error"
-            if isinstance(exc, (requests.exceptions.RequestException, ScryfallError)):
-                return "Network error: could not reach Scryfall"
-            return f"Unexpected error: {exc}"
-
-        if not card_ids:
-            conn.close()
-            if skipped:
-                message = (
-                    "Prices are up to date. Next refresh possible after "
-                    + format_next_refresh(next_refresh_at(fresh_stamps))
-                    + ". "
-                    "We refresh prices at most once per 24 hours."
-                )
-            else:
-                message = "No cards in collection to update"
-            yield (
-                json.dumps(
-                    {
-                        "type": "done",
-                        "success": bool(skipped),
-                        "total": 0,
-                        "updated": 0,
-                        "errors": 0,
-                        "skipped": skipped,
-                        "error_details": [],
-                        "message": message,
-                    }
-                )
-                + "\n"
-            )
-            return
-
-        yield json.dumps({"type": "progress", "updated": 0, "errors": 0, "total": total}) + "\n"
-
-        # Scryfall's bulk endpoint accepts up to 75 identifiers per request,
-        # so batch the lookups instead of one HTTP request per card.
-        for i in range(0, total, 75):
-            batch = card_ids[i : i + 75]
-            batch_errors = []
-            cursor.execute(
-                "SELECT id, name FROM cards WHERE id IN (%s)" % ",".join("?" * len(batch)), batch
-            )
-            name_map.update(dict(cursor.fetchall()))
-            try:
-                response = scryfall_client.request(
-                    "POST",
-                    "/cards/collection",
-                    json={"identifiers": [{"id": cid} for cid in batch]},
-                )
-                response.raise_for_status()
-                result = response.json()
-
-                for card_data in result.get("data", []):
-                    prices = json.dumps(card_data.get("prices", {}))
-                    legalities = json.dumps(card_data.get("legalities", {}))
-
-                    cursor.execute(
-                        """
-                        UPDATE cards
-                        SET prices = ?, legalities = ?, prices_updated_at = ?
-                        WHERE id = ?
-                    """,
-                        (prices, legalities, utc_now_iso(), card_data.get("id")),
-                    )
-                    updated_count += 1
-
-                # Any identifiers Scryfall couldn't resolve are reported here.
-                not_found = result.get("not_found", [])
-                for identifier in not_found:
-                    cid = identifier.get("id") if isinstance(identifier, dict) else None
-                    batch_errors.append(
-                        {
-                            "card": label(cid) if cid else str(identifier),
-                            "reason": "Card not found on Scryfall (deleted or invalid ID)",
-                        }
-                    )
-                error_count += len(not_found)
-                conn.commit()
-
-            except Exception as e:
-                reason = classify(e)
-                logger.warning(f"Error updating batch starting at {i}: {reason}")
-                error_count += len(batch)
-                batch_errors.extend({"card": label(cid), "reason": reason} for cid in batch)
-                if isinstance(e, ScryfallRateLimited):
-                    # Stop the whole run: report the rest as skipped, not retried.
-                    rest = card_ids[i + 75 :]
-                    error_count += len(rest)
-                    batch_errors.extend({"card": label(cid), "reason": reason} for cid in rest)
-                    all_errors.extend(batch_errors)
-                    yield json.dumps({"type": "error", "errors": batch_errors}) + "\n"
-                    break
-
-            all_errors.extend(batch_errors)
-            if batch_errors:
-                yield json.dumps({"type": "error", "errors": batch_errors}) + "\n"
-
-            yield (
-                json.dumps(
-                    {
-                        "type": "progress",
-                        "updated": updated_count,
-                        "errors": error_count,
-                        "total": total,
-                    }
-                )
-                + "\n"
-            )
-
-        conn.close()
-        if error_count:
-            message = (
-                f"Updated prices and legality for {updated_count} cards. "
-                f"{error_count} cards had errors."
-            )
-        else:
-            message = f"Updated prices and legality for {updated_count} cards."
-        if skipped:
-            message += f" {skipped} cards skipped: we refresh prices at most once per 24 hours."
-        yield (
-            json.dumps(
-                {
-                    "type": "done",
-                    "success": error_count == 0,
-                    "total": total,
-                    "updated": updated_count,
-                    "errors": error_count,
-                    "skipped": skipped,
-                    "error_details": all_errors,
-                    "message": message,
-                }
-            )
-            + "\n"
-        )
-
-    return Response(stream_with_context(generate()), mimetype="application/x-ndjson")
-
-
-@routes.route("/collection")
-def view_collection():
-    """Collection overview: binders (custom groups), the By-set table, and an
-    'All cards' flat grid (toggle via ?view=cards). Counts and values come
-    from the single pool only."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    currency = get_currency()
-    view_mode = request.args.get("view", "groups")
-    if view_mode not in ("groups", "cards"):
-        view_mode = "groups"
-
-    default_group_id = get_default_group_id()
-
-    # Header stats across the single pool.
-    cursor.execute("SELECT COALESCE(SUM(quantity), 0) FROM user_collection")
-    total_cards = cursor.fetchone()[0]
-    cursor.execute(
-        "SELECT COUNT(DISTINCT c.name) FROM user_collection uc JOIN cards c ON c.id = uc.card_id"
-    )
-    total_unique = cursor.fetchone()[0]
-
-    def rows_value(rows):
-        value = 0.0
-        for card_name, prices_json, qty, is_foil in rows:
-            price = price_with_fallback(cursor, card_name, prices_json, bool(is_foil), currency)
-            if price and qty:
-                value += price * qty
-        return value
-
-    cursor.execute("""
-        SELECT c.name, c.prices, uc.quantity, uc.is_foil
-        FROM user_collection uc JOIN cards c ON c.id = uc.card_id
-    """)
-    pool_value = rows_value(cursor.fetchall())
-
-    binders = []
-    set_rows = []
-    all_cards = []
-    total_collection_value = pool_value
-
-    if view_mode == "groups":
-        cursor.execute("""
-            SELECT g.id, g.name, g.image_url,
-                   g.image_card_id, (SELECT c.artist FROM cards c WHERE c.id = g.image_card_id)
-            FROM collection_groups g
-            WHERE g.set_code IS NULL
-            ORDER BY g.updated_at DESC
-        """)
-        for g_id, name, image_url, image_card_id, image_artist in cursor.fetchall():
-            if g_id == default_group_id:
-                total_qty, unique_count, value = total_cards, total_unique, pool_value
-            else:
-                total_qty, unique_count = get_binder_stats(cursor, g_id)
-                value = rows_value(get_binder_owned_rows(cursor, g_id))
-            binders.append(
-                {
-                    "id": g_id,
-                    "name": name,
-                    "image_url": image_url,
-                    "image_card_id": image_card_id,
-                    "image_artist": image_artist,
-                    "unique_count": unique_count,
-                    "total_qty": total_qty,
-                    "value": value,
-                }
-            )
-
-        # By-set table: sets covered, derived from the pool only.
-        cursor.execute("""
-            SELECT c.set_code, s.name, s.icon_svg_uri, s.released_at, s.card_count,
-                   COUNT(DISTINCT c.id) AS owned_unique,
-                   COALESCE(SUM(uc.quantity), 0) AS owned_qty
-            FROM user_collection uc
-            JOIN cards c ON c.id = uc.card_id
-            JOIN sets s ON s.code = c.set_code
-            GROUP BY c.set_code
-            ORDER BY owned_qty DESC
-        """)
-        for code, name, icon, released, card_count, owned_unique, owned_qty in cursor.fetchall():
-            cursor.execute(
-                """
-                SELECT c.name, c.prices, uc.quantity, uc.is_foil
-                FROM user_collection uc JOIN cards c ON c.id = uc.card_id
-                WHERE c.set_code = ?
-            """,
-                (code,),
-            )
-            value = rows_value(cursor.fetchall())
-            set_rows.append(
-                {
-                    "code": code,
-                    "name": name,
-                    "icon_svg_uri": icon,
-                    "released_at": released,
-                    "card_count": card_count,
-                    "owned_unique": owned_unique,
-                    "owned_qty": owned_qty,
-                    "value": value,
-                }
-            )
-    else:
-        cursor.execute("""
-            SELECT c.*,
-                   COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity ELSE 0 END), 0) AS qty_regular,
-                   COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity ELSE 0 END), 0) AS qty_foil
-            FROM user_collection uc JOIN cards c ON c.id = uc.card_id
-            GROUP BY c.id
-            ORDER BY c.name, c.collector_number
-        """)
-        for row in cursor.fetchall():
-            all_cards.append(card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor))
-        total_collection_value = sum(c["line_total"] for c in all_cards)
-
-    conn.close()
-    show_all_binders = request.args.get("binders") == "all"
-    return render_template(
-        "collection.html",
-        binders=binders,
-        binders_all=show_all_binders,
-        set_rows=set_rows,
-        all_cards=all_cards,
-        view_mode=view_mode,
-        total_cards=total_cards,
-        total_unique=total_unique,
-        total_collection_value=total_collection_value,
-        default_group_id=default_group_id,
-    )
-
-
 def set_tile_image(cursor, table, row_id, image_url):
     """Store a deck/binder tile image and the card it came from (None for non-card URLs)."""
     assert table in ("decks", "collection_groups")
@@ -1501,150 +279,6 @@ def set_tile_image(cursor, table, row_id, image_url):
         f"UPDATE {table} SET image_url = ?, image_card_id = ? WHERE id = ?",
         (image_url, card_id_from_image_url(image_url), row_id),
     )
-
-
-@routes.route("/collection/<int:group_id>")
-def view_collection_group(group_id):
-    """Show all cards in a single collection group (binder)."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        """
-        SELECT g.id, g.name, g.image_url, g.set_code, s.icon_svg_uri, g.image_card_id,
-               (SELECT c.artist FROM cards c WHERE c.id = g.image_card_id)
-        FROM collection_groups g
-        LEFT JOIN sets s ON s.code = g.set_code
-        WHERE g.id = ?
-    """,
-        (group_id,),
-    )
-    g_row = cursor.fetchone()
-    if not g_row:
-        conn.close()
-        return redirect(url_for("view_collection"))
-
-    currency = get_currency()
-    default_group_id = get_default_group_id()
-    is_default = g_row[0] == default_group_id
-    if is_default:
-        # My Collection is the pool itself.
-        cursor.execute("""
-            SELECT c.*,
-                   COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity ELSE 0 END), 0) AS qty_regular,
-                   COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity ELSE 0 END), 0) AS qty_foil
-            FROM user_collection uc JOIN cards c ON uc.card_id = c.id
-            GROUP BY c.id
-        """)
-    else:
-        # A binder is a view over the pool: membership selects cards, the pool
-        # supplies the quantities.
-        cursor.execute(
-            """
-            SELECT c.*,
-                   COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity ELSE 0 END), 0) AS qty_regular,
-                   COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity ELSE 0 END), 0) AS qty_foil
-            FROM binder_cards bc
-            JOIN user_collection uc ON uc.card_id = bc.card_id
-            JOIN cards c ON uc.card_id = c.id
-            WHERE bc.group_id = ?
-            GROUP BY c.id
-        """,
-            (group_id,),
-        )
-    cards = [
-        card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor)
-        for row in cursor.fetchall()
-    ]
-    conn.close()
-
-    total_unique = len(cards)
-    total_qty = sum(c["qty_regular"] + c["qty_foil"] for c in cards)
-    total_value = sum(c["line_total"] for c in cards)
-
-    sort_mode = request.args.get("sort", "collector_number")
-    if sort_mode not in ("collector_number", "color", "rarity", "price"):
-        sort_mode = "collector_number"
-    cards = sort_binder_cards(cards, sort_mode)
-
-    view_style = request.args.get("view", "grid")
-    if view_style not in ("grid", "list"):
-        view_style = "grid"
-
-    group = {
-        "id": g_row[0],
-        "name": g_row[1],
-        "image_url": g_row[2] or g_row[4],
-        "image_card_id": g_row[5],
-        "image_artist": g_row[6],
-        "set_code": g_row[3],
-        "is_default": is_default,
-    }
-    return render_template(
-        "group_detail.html",
-        group=group,
-        cards=cards,
-        total_unique=total_unique,
-        total_qty=total_qty,
-        total_collection_value=total_value,
-        sort_mode=sort_mode,
-        view_style=view_style,
-    )
-
-
-@routes.route("/collection/<int:group_id>/make_deck")
-def make_deck_from_group(group_id):
-    """Create a deck pre-filled with the binder's cards (by card name, quantities summed)."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    default_group_id = get_default_group_id()
-    cursor.execute("SELECT name FROM collection_groups WHERE id = ?", (group_id,))
-    g = cursor.fetchone()
-    if not g:
-        conn.close()
-        return redirect(url_for("view_collection"))
-    if group_id == default_group_id:
-        cursor.execute("""
-            SELECT c.name, SUM(uc.quantity) AS total, MAX(c.image_uris) AS image_uris
-            FROM user_collection uc JOIN cards c ON c.id = uc.card_id
-            GROUP BY c.name
-        """)
-    else:
-        cursor.execute(
-            """
-            SELECT c.name, SUM(uc.quantity) AS total, MAX(c.image_uris) AS image_uris
-            FROM binder_cards bc
-            JOIN user_collection uc ON uc.card_id = bc.card_id
-            JOIN cards c ON c.id = uc.card_id
-            WHERE bc.group_id = ?
-            GROUP BY c.name
-        """,
-            (group_id,),
-        )
-    rows = cursor.fetchall()
-    if not rows:
-        conn.close()
-        return redirect(url_for("view_collection_group", group_id=group_id))
-
-    image_url = None
-    for _, _, image_uris in rows:
-        parsed = parse_json_or_none(image_uris)
-        if parsed and (parsed.get("art_crop") or parsed.get("normal") or parsed.get("large")):
-            image_url = parsed.get("art_crop") or parsed.get("normal") or parsed.get("large")
-            break
-
-    cursor.execute(
-        "INSERT INTO decks (name, description, format) VALUES (?, ?, ?)",
-        (f"Deck: {g[0]}", f'Created from the "{g[0]}" binder.', None),
-    )
-    deck_id = cursor.lastrowid
-    set_tile_image(cursor, "decks", deck_id, image_url)
-    cursor.executemany(
-        "INSERT INTO deck_cards (deck_id, card_name, quantity, is_sideboard) VALUES (?, ?, ?, ?)",
-        [(deck_id, name, qty, 0) for name, qty, _ in rows],
-    )
-    conn.commit()
-    conn.close()
-    return redirect(url_for("deck_view", deck_id=deck_id))
 
 
 def run_card_search(args, per_page=60):
@@ -1948,56 +582,6 @@ def search_cards():
     )
 
 
-@routes.route("/fetch_sets", methods=["POST"])
-def fetch_sets():
-    """Fetch and store sets from Scryfall API"""
-    try:
-        count = catalog_sync.sync_sets()
-    except ScryfallRateLimited as e:
-        return jsonify({"success": False, "message": str(e)})
-    except ScryfallError as e:
-        logger.warning("Error fetching sets: %s", e)
-        return jsonify({"success": False, "message": "Failed to fetch sets"})
-    return jsonify({"success": True, "message": f"Fetched and stored {count} sets"})
-
-
-@routes.route("/fetch_cards/<set_code>", methods=["POST"])
-def fetch_cards(set_code):
-    """Fetch and store cards for a specific set"""
-    try:
-        count = catalog_sync.sync_set_cards(set_code)
-    except ScryfallRateLimited as e:
-        return jsonify({"success": False, "message": str(e)})
-    except ScryfallError as e:
-        logger.warning("Error fetching cards for set %s: %s", set_code, e)
-        count = 0
-    if count:
-        return jsonify(
-            {
-                "success": True,
-                "message": f"Fetched and stored {count} cards for set {set_code}",
-            }
-        )
-    return jsonify({"success": False, "message": f"Failed to fetch cards for set {set_code}"})
-
-
-@routes.route("/api/card_names")
-def api_card_names():
-    """Return up to 8 distinct card names starting with the query (for autocomplete)."""
-    q = normalize_card_name((request.args.get("q") or "").strip())
-    if len(q) < 2:
-        return jsonify({"names": []})
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "SELECT DISTINCT name FROM cards WHERE name LIKE ? ORDER BY name LIMIT 8",
-        (f"{q}%",),
-    )
-    names = [r[0] for r in cursor.fetchall()]
-    conn.close()
-    return jsonify({"names": names})
-
-
 @routes.route("/api/card_search")
 def card_search_api():
     """Search cards for the deck-builder add panel and the tile card picker.
@@ -2056,155 +640,6 @@ def card_search_api():
     return jsonify({"results": results[:15]})
 
 
-@routes.route("/api/card_by_name")
-def api_card_by_name():
-    """Return card detail JSON for the most recent printing of a name.
-
-    Used by the deck view to show card details inline. Prefers a printing that
-    has an image; otherwise falls back to the most recently added record.
-    """
-    name = normalize_card_name((request.args.get("name") or "").strip())
-    if not name:
-        return jsonify({"success": False, "message": "Missing name"}), 400
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        """
-        SELECT id, name, mana_cost, cmc, type_line, oracle_text, power, toughness,
-               set_code, set_name, collector_number, rarity, artist,
-               legalities, prices, image_uris, card_faces
-        FROM cards
-        WHERE name = ?
-        ORDER BY (image_uris IS NULL OR image_uris = ''), created_at DESC
-        LIMIT 1
-    """,
-        (name,),
-    )
-    row = cursor.fetchone()
-    conn.close()
-    if not row:
-        return jsonify(
-            {"success": False, "message": f'Card "{name}" is not in the local database'}
-        ), 404
-
-    def parse(s):
-        if not s:
-            return None
-        try:
-            return json.loads(s)
-        except (ValueError, TypeError):
-            return None
-
-    card = {
-        "id": row[0],
-        "name": row[1],
-        "mana_cost": row[2],
-        "cmc": row[3],
-        "type_line": row[4],
-        "oracle_text": row[5],
-        "power": row[6],
-        "toughness": row[7],
-        "set_code": row[8],
-        "set_name": row[9],
-        "collector_number": row[10],
-        "rarity": row[11],
-        "artist": row[12],
-        "legalities": parse(row[13]),
-        "prices": parse(row[14]),
-        "image_uris": parse(row[15]),
-        "card_faces": parse(row[16]),
-    }
-    return jsonify({"success": True, "card": card})
-
-
-@routes.route("/add_set_to_collection/<set_code>", methods=["POST"])
-def add_set_to_collection(set_code):
-    """Add 1x of every card in a set to the collection pool.
-
-    Auto-fetches cards from Scryfall if they aren't loaded locally yet.
-    Idempotent: cards already present in the pool are left alone.
-    """
-    try:
-        conn = get_raw_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT name, foil_only FROM sets WHERE code = ?", (set_code,))
-        set_row = cursor.fetchone()
-        conn.close()
-        if not set_row:
-            return jsonify(
-                {"success": False, "message": f"Set {set_code} not found. Refresh sets first."}
-            )
-        foil_only = bool(set_row[1])
-
-        # Ensure cards are loaded locally; auto-fetch from Scryfall if not.
-        conn = get_raw_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM cards WHERE set_code = ?", (set_code,))
-        card_count = cursor.fetchone()[0]
-        conn.close()
-        if card_count == 0:
-            try:
-                fetched = catalog_sync.sync_set_cards(set_code)
-            except ScryfallRateLimited:
-                raise
-            except ScryfallError as e:
-                logger.warning("Error fetching cards for set %s: %s", set_code, e)
-                fetched = 0
-            if not fetched:
-                return jsonify(
-                    {
-                        "success": False,
-                        "message": f"No cards available for set {set_code} from Scryfall",
-                    }
-                )
-
-        conn = get_raw_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT id FROM cards WHERE set_code = ?", (set_code,))
-        card_ids = [row[0] for row in cursor.fetchall()]
-        conn.close()
-
-        added = 0
-        for card_id in card_ids:
-            if ensure_in_collection(card_id, is_foil=foil_only, min_quantity=1):
-                added += 1
-
-        return jsonify(
-            {
-                "success": True,
-                "added": added,
-                "already_present": len(card_ids) - added,
-                "message": f"Added {added} new card(s) to My Collection; {len(card_ids) - added} already present.",
-            }
-        )
-    except Exception as e:
-        return jsonify({"success": False, "message": f"Error adding set to collection: {str(e)}"})
-
-
-@routes.route("/collection_groups", methods=["POST"])
-def create_collection_group():
-    """Create a custom (non-set) collection group."""
-    name = (request.form.get("name") or "").strip()
-    image_url = (request.form.get("image_url") or "").strip() or None
-    if not name:
-        return redirect(url_for("view_collection"))
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute("INSERT INTO collection_groups (name) VALUES (?)", (name,))
-    group_id = cursor.lastrowid
-    set_tile_image(cursor, "collection_groups", group_id, image_url)
-    conn.commit()
-
-    upload = request.files.get("image_file")
-    if upload and upload.filename:
-        saved_url = save_group_image(upload, group_id, name)
-        if saved_url:
-            set_tile_image(cursor, "collection_groups", group_id, saved_url)
-            conn.commit()
-    conn.close()
-    return redirect(url_for("view_collection_group", group_id=group_id))
-
-
 def _selection_card_ids(data):
     """Deduplicated card ids from a selection action payload, in input order."""
     raw = data.get("card_ids") or []
@@ -2253,7 +688,7 @@ def selection_options():
     """Existing binders and decks for the reusable selection-mode pickers."""
     conn = get_raw_connection()
     cursor = conn.cursor()
-    default_id = get_default_group_id()
+    default_id = collection_repo.default_group_id(db.get_session())
     binders = [
         {"id": row[0], "name": row[1]}
         for row in cursor.execute(
@@ -2318,10 +753,10 @@ def selection_collection_add():
     if not cards:
         conn.close()
         return jsonify({"success": False, "message": "No valid cards selected"}), 400
-    for card_id, _name in cards:
-        _add_to_collection_cursor(cursor, card_id, 1, is_foil=False, group_id=None)
-    conn.commit()
     conn.close()
+    with db.unit_of_work() as session:
+        for card_id, _name in cards:
+            collection.add_to_pool(session, card_id, 1, is_foil=False)
     return jsonify(
         {
             "success": True,
@@ -2353,10 +788,10 @@ def selection_collection_delete():
                 "message": "Selected cards are not in My Collection",
             }
         ), 400
-    for card_id in owned:
-        delete_card_completely(cursor, card_id)
-    conn.commit()
     conn.close()
+    with db.unit_of_work() as session:
+        for card_id in owned:
+            collection.remove_completely(session, card_id)
     return jsonify(
         {
             "success": True,
@@ -2391,25 +826,22 @@ def selection_add_to_binder():
                 "message": "Selected cards are not in My Collection yet",
             }
         ), 400
-    if new_name:
-        cursor.execute("INSERT INTO collection_groups (name) VALUES (?)", (new_name,))
-        binder_id = cursor.lastrowid
-    else:
+    conn.close()
+    if not new_name:
         try:
             binder_id = int(binder_id)
         except (TypeError, ValueError):
-            conn.close()
             return jsonify(
                 {"success": False, "message": "Choose a binder or enter a new name"}
             ), 400
-        if not _is_custom_binder(cursor, binder_id):
-            conn.close()
+        if not collection.is_custom_binder(db.get_session(), binder_id):
             return jsonify({"success": False, "message": "Binder not found"}), 400
-    for card_id, _name in members:
-        add_binder_membership(cursor, binder_id, card_id)
-    _touch_group(cursor, binder_id)
-    conn.commit()
-    conn.close()
+    with db.unit_of_work() as session:
+        if new_name:
+            binder_id = collection.create_binder(session, new_name)
+        for card_id, _name in members:
+            collection.add_membership(session, binder_id, card_id)
+        collection.touch_binder(session, binder_id)
     return jsonify(
         {
             "success": True,
@@ -2516,91 +948,6 @@ def selection_export():
         mimetype="text/plain",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
-
-
-@routes.route("/collection_groups/<int:group_id>/cards/add", methods=["POST"])
-def add_card_to_collection_group(group_id):
-    """Hand-pick an owned pool card into a binder (membership only)."""
-    data = request.get_json(silent=True) or request.form
-    card_id = data.get("card_id")
-    if not card_id:
-        return jsonify({"success": False, "message": "Invalid card ID"}), 400
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    if not _is_custom_binder(cursor, group_id):
-        conn.close()
-        return jsonify({"success": False, "message": "Not a custom binder"}), 400
-    non_foil_qty, foil_qty = get_collection_totals(card_id)
-    if non_foil_qty + foil_qty <= 0:
-        conn.close()
-        return jsonify({"success": False, "message": "Card is not in My Collection"}), 400
-    add_binder_membership(cursor, group_id, card_id)
-    _touch_group(cursor, group_id)
-    conn.commit()
-    conn.close()
-    return jsonify({"success": True, "message": "Added to binder"})
-
-
-@routes.route("/collection_groups/<int:group_id>/cards/remove", methods=["POST"])
-def remove_card_from_collection_group(group_id):
-    """Remove a card from a binder. Membership only; pool ownership is kept."""
-    data = request.get_json(silent=True) or request.form
-    card_id = data.get("card_id")
-    if not card_id:
-        return jsonify({"success": False, "message": "Invalid card ID"}), 400
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    if not _is_custom_binder(cursor, group_id):
-        conn.close()
-        return jsonify({"success": False, "message": "Not a custom binder"}), 400
-    remove_binder_membership(cursor, group_id, card_id)
-    _touch_group(cursor, group_id)
-    conn.commit()
-    conn.close()
-    return jsonify({"success": True, "message": "Removed from binder"})
-
-
-@routes.route("/collection_groups/<int:group_id>/update", methods=["POST"])
-def update_collection_group(group_id):
-    """Rename a group or override its image."""
-    name = (request.form.get("name") or "").strip()
-    image_url = (request.form.get("image_url") or "").strip() or None
-    if not name:
-        return redirect(url_for("view_collection_group", group_id=group_id))
-
-    upload = request.files.get("image_file")
-    if upload and upload.filename:
-        saved_url = save_group_image(upload, group_id, name)
-        if saved_url:
-            image_url = saved_url
-
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "UPDATE collection_groups SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        (name, group_id),
-    )
-    set_tile_image(cursor, "collection_groups", group_id, image_url)
-    conn.commit()
-    conn.close()
-    return redirect(url_for("view_collection_group", group_id=group_id))
-
-
-@routes.route("/collection_groups/<int:group_id>/delete", methods=["POST"])
-def delete_collection_group(group_id):
-    """Delete a binder and its membership. Pool ownership is never changed."""
-    default_id = get_default_group_id()
-    if group_id == default_id:
-        return jsonify(
-            {"success": False, "message": 'The default "My Collection" group cannot be deleted.'}
-        ), 400
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM binder_cards WHERE group_id = ?", (group_id,))
-    cursor.execute("DELETE FROM collection_groups WHERE id = ?", (group_id,))
-    conn.commit()
-    conn.close()
-    return jsonify({"success": True, "message": "Group deleted"})
 
 
 def view_theme_demo():
@@ -2925,29 +1272,6 @@ def delete_all_decks():
         )
     except Exception as e:
         return jsonify({"success": False, "message": f"Error deleting decks: {str(e)}"})
-
-
-@routes.route("/refresh_card/<card_id>")
-def refresh_card(card_id):
-    """Refresh card data from Scryfall API"""
-    try:
-        prices_kept = catalog_sync.refresh_card(card_id)
-        if prices_kept is None:
-            return "Card not found in Scryfall API", 404
-
-        note = (
-            " Its prices were skipped: we refresh prices at most once per 24 hours."
-            if prices_kept
-            else ""
-        )
-        return (
-            f"Card {card_id} refreshed successfully.{note} <a href='/card/{card_id}'>View card</a>"
-        )
-
-    except ScryfallRateLimited as e:
-        return str(e), 429
-    except Exception as e:
-        return f"Error refreshing card: {str(e)}", 500
 
 
 def get_stored_deck_formats(cursor):
@@ -3284,44 +1608,22 @@ def add_deck_to_collection(deck_id):
             missing_set = set(catalog_sync.sync_missing_cards(list(missing_set)))
 
         group_name = f"Deck: {deck_name}"
-        conn = get_raw_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = ?", (group_name,)
-        )
-        row = cursor.fetchone()
-        if row:
-            group_id = row[0]
-        else:
-            cursor.execute("INSERT INTO collection_groups (name) VALUES (?)", (group_name,))
-            group_id = cursor.lastrowid
-
-        added = 0
-        for card_name, quantity in card_totals:
-            if card_name in missing_set:
-                continue
-            cursor.execute(
-                """
-                SELECT id FROM cards WHERE name = ?
-                ORDER BY (image_uris IS NULL OR image_uris = ''), created_at DESC
-                LIMIT 1
-            """,
-                (card_name,),
-            )
-            card_row = cursor.fetchone()
-            if not card_row:
-                missing_set.add(card_name)
-                continue
-            card_id = card_row[0]
-            # Ownership goes to the pool (ensure at least the deck's count);
-            # the "Deck:" binder records membership only.
-            _ensure_minimum_in_collection(
-                cursor, card_id, min_quantity=quantity, is_foil=False, group_id=group_id
-            )
-            added += 1
-
-        conn.commit()
-        conn.close()
+        with db.unit_of_work() as session:
+            group_id = collection.deck_binder(session, deck_name)
+            added = 0
+            for card_name, quantity in card_totals:
+                if card_name in missing_set:
+                    continue
+                card = cards_repo.best_printing_by_name(session, card_name)
+                if card is None:
+                    missing_set.add(card_name)
+                    continue
+                # Ownership goes to the pool (ensure at least the deck's count);
+                # the "Deck:" binder records membership only.
+                collection.ensure_minimum(
+                    session, card.id, min_quantity=quantity, is_foil=False, group_id=group_id
+                )
+                added += 1
 
         return jsonify(
             {
@@ -3654,127 +1956,6 @@ def rate_limited_response(error):
 @routes.errorhandler(ScryfallRateLimited)
 def handle_scryfall_rate_limited(error):
     return rate_limited_response(error)
-
-
-def resolve_bulk_add_card(name_part, set_code=None, collector_number=None):
-    """Resolve a parsed bulk-add line fragment to the best matching card row."""
-    name_part = normalize_card_name(name_part)
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    if set_code and collector_number:
-        cursor.execute(
-            """
-            SELECT id, name, set_code FROM cards
-            WHERE name = ? COLLATE NOCASE AND set_code = ? AND collector_number = ?
-            LIMIT 1
-        """,
-            (name_part, set_code, collector_number),
-        )
-    elif set_code:
-        cursor.execute(
-            """
-            SELECT id, name, set_code FROM cards
-            WHERE name = ? COLLATE NOCASE AND set_code = ?
-            ORDER BY (image_uris IS NULL OR image_uris = ''), created_at DESC
-            LIMIT 1
-        """,
-            (name_part, set_code),
-        )
-    else:
-        cursor.execute(
-            """
-            SELECT id, name, set_code FROM cards
-            WHERE name = ? COLLATE NOCASE
-            ORDER BY (image_uris IS NULL OR image_uris = ''), created_at DESC
-            LIMIT 1
-        """,
-            (name_part,),
-        )
-    row = cursor.fetchone()
-    conn.close()
-    return row
-
-
-@routes.route("/api/resolve_cards", methods=["POST"])
-def resolve_cards_api():
-    """Parse + resolve Bulk Add lines into a preview list for the add-cards modal."""
-    data = request.get_json() or {}
-    lines = data.get("lines") or []
-    force_foil = bool(data.get("force_foil"))
-    rows = []
-    for line in lines:
-        parsed = parse_bulk_add_line(line)
-        if parsed is None:
-            continue
-        is_foil = parsed["is_foil"] or force_foil
-        card = resolve_bulk_add_card(
-            parsed["name_part"], parsed["set_code"], parsed["collector_number"]
-        )
-        note = None
-        if not card and parsed["set_code"]:
-            card = resolve_bulk_add_card(parsed["name_part"])
-            if card:
-                note = (
-                    f"Printing ({parsed['set_code']}) not found locally; matched {card[2]} instead"
-                )
-        if not card:
-            rows.append(
-                {
-                    "ok": False,
-                    "line": line.strip(),
-                    "quantity": parsed["quantity"],
-                    "is_foil": is_foil,
-                    "message": "Not found",
-                    "name_part": parsed["name_part"],
-                }
-            )
-            continue
-        rows.append(
-            {
-                "ok": True,
-                "line": line.strip(),
-                "card_id": card[0],
-                "name": card[1],
-                "set_code": card[2],
-                "quantity": parsed["quantity"],
-                "is_foil": is_foil,
-                "note": note,
-            }
-        )
-    total = sum(r["quantity"] for r in rows if r["ok"])
-    return jsonify({"success": True, "rows": rows, "total": total})
-
-
-@routes.route("/bulk_add", methods=["POST"])
-def bulk_add_route():
-    """Add resolved cards to a binder (additive; merges into existing rows)."""
-    data = request.get_json() or {}
-    group_id = data.get("group_id")
-    cards = data.get("cards") or []
-    if group_id is None:
-        return jsonify({"success": False, "message": "No target binder selected"})
-    conn = get_raw_connection()
-    if not conn.execute("SELECT 1 FROM collection_groups WHERE id = ?", (group_id,)).fetchone():
-        conn.close()
-        return jsonify({"success": False, "message": "Binder not found"}), 404
-    conn.close()
-
-    added = 0
-    for item in cards:
-        card_id = item.get("card_id")
-        qty = int(item.get("quantity", 1))
-        is_foil = bool(item.get("is_foil", False))
-        if not card_id or qty <= 0:
-            continue
-        add_to_collection(card_id, qty, is_foil, group_id=group_id)
-        added += 1
-    return jsonify(
-        {
-            "success": True,
-            "added": added,
-            "message": f"Added {added} card{'s' if added != 1 else ''}",
-        }
-    )
 
 
 @routes.route("/update_deck", methods=["POST"])

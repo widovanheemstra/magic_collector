@@ -5,6 +5,7 @@ Timestamps are UTC ISO-8601 strings stored in ``cards.prices_updated_at``.
 
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from magic_collector.domain.jsonfields import parse_json_or_none
 
@@ -43,10 +44,8 @@ def format_next_refresh(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%d %H:%M UTC")
 
 
-def price_from_json(
-    prices_json: str | None, is_foil: bool = False, currency: str = "USD"
-) -> float | None:
-    """Extract the appropriate price from a prices JSON blob (foil/non-foil, USD/EUR)."""
+def price_from_json(prices_json: Any, is_foil: bool = False, currency: str = "USD") -> float | None:
+    """Extract the appropriate price from a prices JSON blob, as text or already decoded (foil/non-foil, USD/EUR)."""
     if not prices_json:
         return None
     currency_key = "eur" if currency == "EUR" else "usd"
@@ -65,8 +64,8 @@ def price_from_json(
 
 
 def resolve_card_price(
-    own_prices_json: str | None,
-    twin_prices_json: str | None = None,
+    own_prices_json: Any,
+    twin_prices_json: Any = None,
     is_foil: bool = False,
     currency: str = "USD",
 ) -> float | None:
@@ -82,8 +81,8 @@ def resolve_card_price(
 
 
 def price_from_twins(
-    prices_json: str | None,
-    twin_prices: Sequence[str],
+    prices_json: Any,
+    twin_prices: Sequence[Any],
     is_foil: bool = False,
     currency: str = "USD",
 ) -> float | None:

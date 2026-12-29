@@ -66,8 +66,8 @@ def backfill_a_prefix_cards():
         card_data = fetch_card_record(card_id)
         if card_data:
             store_card(card_data)
-            # INSERT OR REPLACE resets created_at; keep the original timestamp so
-            # the row is corrected in place without changing best-card tie-breaking.
+            # Keep the original timestamp so the row is corrected in place without
+            # changing best-card tie-breaking.
             if created_at:
                 conn = db.get_raw_connection()
                 conn.execute("UPDATE cards SET created_at = ? WHERE id = ?", (created_at, card_id))

@@ -31,9 +31,13 @@ def create_app(settings: Settings | None = None) -> Flask:
             settings.database_path,
         )
 
+    from magic_collector.web.blueprints import catalog as catalog_blueprint
+    from magic_collector.web.blueprints import collection as collection_blueprint
     from magic_collector.web.blueprints import settings as settings_blueprint
 
     app.register_blueprint(settings_blueprint.bp)
+    app.register_blueprint(catalog_blueprint.bp)
+    app.register_blueprint(collection_blueprint.bp)
     legacy.configure(settings)
     legacy.routes.install(app)
     if settings.debug:

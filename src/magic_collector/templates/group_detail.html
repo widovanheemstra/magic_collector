@@ -12,10 +12,10 @@
         {% endif %}
         <div>
             <nav class="mc-breadcrumb">
-                <a href="{{ url_for('view_collection') }}">Collection</a>
+                <a href="{{ url_for('collection.view_collection') }}">Collection</a>
                 <span>/</span>
                 {% if group.set_code %}
-                <a href="{{ url_for('view_sets') }}">Sets</a>
+                <a href="{{ url_for('catalog.view_sets') }}">Sets</a>
                 <span>/</span>
                 {% endif %}
                 <span>{{ group.name }}</span>
@@ -31,7 +31,7 @@
     </div>
     <div class="mc-page-actions">
         {% if not group.set_code and cards %}
-        <a class="mc-btn mc-btn-secondary" href="{{ url_for('make_deck_from_group', group_id=group.id) }}">
+        <a class="mc-btn mc-btn-secondary" href="{{ url_for('collection.make_deck_from_group', group_id=group.id) }}">
             <i data-lucide="copy" width="15" height="15"></i> Make a deck from this binder
         </a>
         {% endif %}
@@ -55,16 +55,16 @@
         <div class="mc-seg" role="group" aria-label="Sort cards">
             {% for key, label in [('collector_number', 'Collector #'), ('color', 'Color'), ('rarity', 'Rarity'), ('price', 'Price')] %}
             <a class="mc-seg-opt {% if sort_mode == key %}is-active{% endif %}"
-               href="{{ url_for('view_collection_group', group_id=group.id, sort=key, view=view_style) }}">{{ label }}</a>
+               href="{{ url_for('collection.view_collection_group', group_id=group.id, sort=key, view=view_style) }}">{{ label }}</a>
             {% endfor %}
         </div>
         <div class="mc-seg" role="group" aria-label="View mode">
             <a class="mc-seg-opt {% if view_style == 'grid' %}is-active{% endif %}"
-               href="{{ url_for('view_collection_group', group_id=group.id, sort=sort_mode, view='grid') }}">
+               href="{{ url_for('collection.view_collection_group', group_id=group.id, sort=sort_mode, view='grid') }}">
                 <i data-lucide="layout-grid" width="14" height="14"></i> Grid
             </a>
             <a class="mc-seg-opt {% if view_style == 'list' %}is-active{% endif %}"
-               href="{{ url_for('view_collection_group', group_id=group.id, sort=sort_mode, view='list') }}">
+               href="{{ url_for('collection.view_collection_group', group_id=group.id, sort=sort_mode, view='list') }}">
                 <i data-lucide="list" width="14" height="14"></i> List
             </a>
         </div>
@@ -75,7 +75,7 @@
 {% if view_style == 'grid' %}
 <div class="mc-grid mc-grid-cards" id="cardsGrid" style="--cols:6;">
     {% for card in cards %}
-    {% set link_url = url_for('view_card_detail', card_id=card.id, from='collection', group_id=group.id) %}
+    {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from='collection', group_id=group.id) %}
     {% set show_steppers = True %}
     {% set show_remove_from_binder = not group.is_default %}
     {% include "_card_tile.html" %}
@@ -108,7 +108,7 @@
                     {% if img %}
                     <img src="{{ img }}" alt="" class="mc-img-thumb mc-img-thumb-md">
                     {% endif %}
-                    <a href="{{ url_for('view_card_detail', card_id=card.id, from='collection', group_id=group.id) }}" class="mc-card-name">{{ card.name }}</a>
+                    <a href="{{ url_for('catalog.view_card_detail', card_id=card.id, from='collection', group_id=group.id) }}" class="mc-card-name">{{ card.name }}</a>
                     {% if not group.is_default %}
                     <button type="button" class="mc-icobtn" data-remove-binder-card="{{ card.id }}" title="Remove from binder" aria-label="Remove from binder">
                         <i data-lucide="x" width="13" height="13"></i>
@@ -161,7 +161,7 @@
 {# Edit group modal (rename + image) #}
 <div class="modal fade" id="editGroupModal" tabindex="-1">
   <div class="modal-dialog">
-    <form class="modal-content rounded-0" method="POST" action="{{ url_for('update_collection_group', group_id=group.id) }}" enctype="multipart/form-data">
+    <form class="modal-content rounded-0" method="POST" action="{{ url_for('collection.update_collection_group', group_id=group.id) }}" enctype="multipart/form-data">
       <div class="modal-header border-0 pb-0">
         <h5 class="modal-title">Edit group</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -340,7 +340,7 @@ if (deleteBtn) {
         fetch('/collection_groups/{{ group.id }}/delete', { method: 'POST' })
             .then(r => r.json())
             .then(d => {
-                if (d.success) (window.spaNavigate || (u => location.href = u))('{{ url_for("view_collection") }}');
+                if (d.success) (window.spaNavigate || (u => location.href = u))('{{ url_for("collection.view_collection") }}');
                 else alert(d.message);
             });
     });

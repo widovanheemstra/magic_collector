@@ -18,6 +18,7 @@ import pytest
 
 from magic_collector import legacy as app_module
 from magic_collector.domain import card_names
+from magic_collector.integrations import scryfall as scryfall_client
 from magic_collector.schemas.scryfall import ScryfallCard
 from magic_collector.services.a_prefix_backfill import backfill_a_prefix_cards
 from magic_collector.services.catalog_sync import store_cards
@@ -339,7 +340,7 @@ def test_deck_add_card_normalizes_entered_name_and_syncs_card(
     seed.set("war", "War of the Spark")
     payload = _card_payload(card_id="a-teferi", name="A-Teferi, Time Raveler", set_code="war")
     monkeypatch.setattr(
-        app_module.scryfall_client.requests,
+        scryfall_client.requests,
         "request",
         lambda *args, **kwargs: _collection_response(payload),
     )
@@ -380,7 +381,7 @@ def test_paste_decklist_normalizes_entered_a_prefix_names(client, seed, monkeypa
     seed.set("war", "War of the Spark")
     payload = _card_payload(card_id="a-teferi", name="A-Teferi, Time Raveler", set_code="war")
     monkeypatch.setattr(
-        app_module.scryfall_client.requests,
+        scryfall_client.requests,
         "request",
         lambda *args, **kwargs: _collection_response(payload),
     )
@@ -417,7 +418,7 @@ def test_deck_validation_accepts_formerly_a_card_by_normalized_name(
 
     # The card exists locally: no Scryfall lookup may happen.
     monkeypatch.setattr(
-        app_module.scryfall_client.requests,
+        scryfall_client.requests,
         "request",
         lambda *a, **k: pytest.fail("unexpected Scryfall call"),
     )

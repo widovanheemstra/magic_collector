@@ -32,9 +32,9 @@
     </div>
     <div class="mc-seg" role="group" aria-label="Collection view">
         <a class="mc-seg-opt {% if view_mode == 'groups' %}is-active{% endif %}"
-           href="{{ url_for('view_collection') }}">Binders &amp; sets</a>
+           href="{{ url_for('collection.view_collection') }}">Binders &amp; sets</a>
         <a class="mc-seg-opt {% if view_mode == 'cards' %}is-active{% endif %}"
-           href="{{ url_for('view_collection', view='cards') }}">All cards</a>
+           href="{{ url_for('collection.view_collection', view='cards') }}">All cards</a>
     </div>
 </div>
 
@@ -44,7 +44,7 @@
         {% for g in binders %}
         <a class="mc-binder-box" data-filter-name="{{ g.name|lower }}"
            {% if not binders_all and loop.index0 >= 5 %}data-beyond="1" style="display:none"{% endif %}
-           href="{{ url_for('view_collection_group', group_id=g.id) }}">
+           href="{{ url_for('collection.view_collection_group', group_id=g.id) }}">
             {% if g.image_url and g.image_url.startswith(('/static/', 'http')) %}
             <span class="mc-binder-cover{% if g.image_url|full_card_image %} mc-cover-contain{% endif %}" style="background-image:url('{{ g.image_url }}');"></span>
             {% else %}
@@ -60,7 +60,7 @@
     </div>
     {% if not binders_all and binders|length > 5 %}
     <div class="mc-binders-more">
-        <a href="{{ url_for('view_collection', binders='all') }}">
+        <a href="{{ url_for('collection.view_collection', binders='all') }}">
             View all {{ binders|length }} binders
             <i data-lucide="arrow-right" width="13" height="13"></i>
         </a>
@@ -89,7 +89,7 @@
             {% for s in set_rows %}
             {% set pct = (s.owned_unique / s.card_count * 100)|round|int if s.card_count else 100 %}
             <tr data-filter-name="{{ s.name|lower }} {{ s.code|lower }}"
-                onclick="location.href='{{ url_for('view_cards_by_set', set_code=s.code) }}?owned=1';" class="mc-row-click">
+                onclick="location.href='{{ url_for('catalog.view_cards_by_set', set_code=s.code) }}?owned=1';" class="mc-row-click">
                 <td>
                     {% if s.icon_svg_uri %}
                     <img src="{{ s.icon_svg_uri }}" alt="" class="mc-set-icon" width="18" height="18">
@@ -116,7 +116,7 @@
     {% if all_cards %}
     <div class="mc-grid mc-grid-cards" id="cardsGrid" style="--cols:7;">
         {% for card in all_cards %}
-            {% set link_url = url_for('view_card_detail', card_id=card.id, from='collection') %}
+            {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from='collection') %}
             {% include "_card_tile.html" %}
         {% endfor %}
     </div>
@@ -127,7 +127,7 @@
 
 <div class="modal fade" id="newGroupModal" tabindex="-1">
   <div class="modal-dialog">
-    <form class="modal-content rounded-0" method="POST" action="{{ url_for('create_collection_group') }}" enctype="multipart/form-data">
+    <form class="modal-content rounded-0" method="POST" action="{{ url_for('collection.create_collection_group') }}" enctype="multipart/form-data">
       <div class="modal-header border-0 pb-0">
         <h5 class="modal-title">New binder</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

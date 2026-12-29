@@ -1,52 +1,57 @@
 """Append-only history tables: legalities, keywords and prices per card."""
 
+from collections.abc import Iterable, Mapping
+from typing import Any
 
-def save_legalities_history(cursor, card_id, legalities_data):
-    """Save legalities history for a card"""
-    if legalities_data and isinstance(legalities_data, dict):
-        for format_name, status in legalities_data.items():
-            cursor.execute(
-                """
-                INSERT INTO card_legalities_history (card_id, format_name, legality_status)
-                VALUES (?, ?, ?)
-            """,
-                (card_id, format_name, status),
-            )
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from magic_collector.models import CardKeyword, CardLegalityHistory, CardPriceHistory
 
 
-def save_card_keywords(cursor, card_id, keywords):
-    """Replace a card's keyword abilities in card_keywords."""
+def save_legalities_history(
+    session: Session, card_id: str, legalities: Mapping[str, Any] | None
+) -> None:
+    """Append one legality row per format. The caller commits."""
+    if not legalities or not isinstance(legalities, dict):
+        return
+    session.add_all(
+        CardLegalityHistory(card_id=card_id, format_name=fmt, legality_status=status)
+        for fmt, status in legalities.items()
+    )
+
+
+def save_card_keywords(session: Session, card_id: str, keywords: Iterable[Any] | None) -> None:
+    """Replace a card's keyword abilities in ``card_keywords``. The caller commits."""
     if not card_id:
         return
-    cursor.execute("DELETE FROM card_keywords WHERE card_id = ?", (card_id,))
-    for keyword in keywords or []:
-        name = str(keyword).strip()
-        if name:
-            cursor.execute(
-                "INSERT OR IGNORE INTO card_keywords (card_id, keyword) VALUES (?, ?)",
-                (card_id, name),
-            )
+    session.execute(delete(CardKeyword).where(CardKeyword.card_id == card_id))
+    names = {str(keyword).strip() for keyword in keywords or []}
+    session.add_all(CardKeyword(card_id=card_id, keyword=name) for name in sorted(names) if name)
 
 
-def save_prices_history(cursor, card_id, prices_data):
-    """Save prices history for a card"""
-    if prices_data and isinstance(prices_data, dict):
-        for price_type, price_value in prices_data.items():
-            if price_value is not None:
-                # Determine currency based on price type
-                currency = (
-                    "USD"
-                    if "usd" in price_type.lower()
-                    else "EUR"
-                    if "eur" in price_type.lower()
-                    else "TIX"
-                    if "tix" in price_type.lower()
-                    else "Unknown"
-                )
-                cursor.execute(
-                    """
-                    INSERT INTO card_prices_history (card_id, price_type, price_value, currency)
-                    VALUES (?, ?, ?, ?)
-                """,
-                    (card_id, price_type, str(price_value), currency),
-                )
+def _currency_of(price_type: str) -> str:
+    lowered = price_type.lower()
+    if "usd" in lowered:
+        return "USD"
+    if "eur" in lowered:
+        return "EUR"
+    if "tix" in lowered:
+        return "TIX"
+    return "Unknown"
+
+
+def save_prices_history(session: Session, card_id: str, prices: Mapping[str, Any] | None) -> None:
+    """Append one price row per non-null price type. The caller commits."""
+    if not prices or not isinstance(prices, dict):
+        return
+    session.add_all(
+        CardPriceHistory(
+            card_id=card_id,
+            price_type=price_type,
+            price_value=str(price_value),
+            currency=_currency_of(price_type),
+        )
+        for price_type, price_value in prices.items()
+        if price_value is not None
+    )

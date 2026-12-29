@@ -5,6 +5,9 @@ or column added here needs a migration (and the other way round). Queries still
 use raw SQL until the surface tickets (17-21) move them onto these tables.
 """
 
+import json
+from typing import Any
+
 from sqlalchemy import (
     REAL,
     TIMESTAMP,
@@ -17,11 +20,41 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     Table,
     Text,
+    TypeDecorator,
     UniqueConstraint,
     text,
 )
 
 metadata = MetaData()
+
+
+class JsonText(TypeDecorator[Any]):
+    """JSON value kept in a TEXT column (decision D10: no SQLite-only JSON functions).
+
+    The ORM reads it as a Python object (dict or list) and writes one as JSON
+    text. The column stays ``TEXT`` in the database, so rows written as JSON
+    strings by the ingest code and by older versions read back unchanged, and
+    no migration is needed. Empty or invalid text reads as ``None``.
+    """
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> str | None:
+        """Serialise a Python value; text is assumed to be JSON already."""
+        if value is None or isinstance(value, str):
+            return value
+        return json.dumps(value)
+
+    def process_result_value(self, value: str | None, dialect: Any) -> Any:
+        """Decode stored JSON text, or ``None`` when it is empty or invalid."""
+        if not value:
+            return None
+        try:
+            return json.loads(value)
+        except (TypeError, ValueError):
+            return None
+
 
 _NOW = text("CURRENT_TIMESTAMP")
 
@@ -64,14 +97,14 @@ cards = Table(
     Column("oracle_text", Text),
     Column("power", Text),
     Column("toughness", Text),
-    Column("colors", Text),
-    Column("color_identity", Text),
-    Column("legalities", Text),
-    Column("games", Text),
+    Column("colors", JsonText),
+    Column("color_identity", JsonText),
+    Column("legalities", JsonText),
+    Column("games", JsonText),
     Column("reserved", Boolean),
     Column("foil", Boolean),
     Column("nonfoil", Boolean),
-    Column("finishes", Text),
+    Column("finishes", JsonText),
     Column("oversized", Boolean),
     Column("promo", Boolean),
     Column("reprint", Boolean),
@@ -90,11 +123,11 @@ cards = Table(
     Column("story_spotlight", Boolean),
     Column("edhrec_rank", Integer),
     Column("penny_rank", Integer),
-    Column("prices", Text),
-    Column("related_uris", Text),
-    Column("purchase_uris", Text),
-    Column("image_uris", Text),
-    Column("card_faces", Text),
+    Column("prices", JsonText),
+    Column("related_uris", JsonText),
+    Column("purchase_uris", JsonText),
+    Column("image_uris", JsonText),
+    Column("card_faces", JsonText),
     _created_at(),
     Column("prices_updated_at", Text),
     Index("idx_cards_name", "name"),

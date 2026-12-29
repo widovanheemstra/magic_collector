@@ -25,7 +25,7 @@
 
 <div class="mc-grid mc-grid-cards" id="searchResults" style="--cols:6;">
     {% for card in results %}
-    {% set link_url = url_for('view_card_detail', card_id=card.id, from='search') %}
+    {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from='search') %}
     {% set show_add = True %}
     {% include "_card_tile.html" %}
     {% endfor %}

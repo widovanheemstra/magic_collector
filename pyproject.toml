@@ -85,6 +85,12 @@ module = [
     "magic_collector.schemas.*",
     "magic_collector.services.preferences",
     "magic_collector.services.database_stats",
+    "magic_collector.services.catalog",
+    "magic_collector.services.collection",
+    "magic_collector.services.bulk_add",
+    "magic_collector.services.price_refresh",
+    "magic_collector.services.pricing",
+    "magic_collector.services.card_views",
 ]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true

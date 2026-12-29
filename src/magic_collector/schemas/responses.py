@@ -1,8 +1,10 @@
 """Response schemas: JSON bodies are built from these, never from ad-hoc dicts."""
 
-from pydantic import BaseModel, ConfigDict
+from typing import Any
 
-from magic_collector.schemas.requests import FieldError
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from magic_collector.schemas.requests import FieldError, field_errors
 
 
 class DatabaseStats(BaseModel):
@@ -31,6 +33,138 @@ class MessageResponse(BaseModel):
 
 
 class ErrorsResponse(BaseModel):
-    """Answer to invalid JSON input (HTTP 400)."""
+    """Answer to invalid JSON input (HTTP 400).
+
+    ``success`` and ``message`` repeat the errors in the shape the page scripts
+    already read from every failed call.
+    """
 
     errors: list[FieldError]
+    success: bool = False
+    message: str = ""
+
+    @classmethod
+    def from_validation(cls, exc: ValidationError) -> "ErrorsResponse":
+        """Build the answer for a request that failed validation."""
+        errors = field_errors(exc)
+        message = "; ".join(f"Invalid {e.field}: {e.message}" for e in errors)
+        return cls(errors=errors, message=message)
+
+
+# --- Catalog -------------------------------------------------------------------------
+
+
+class NamesResponse(BaseModel):
+    """``GET /api/card_names``: autocomplete names."""
+
+    names: list[str]
+
+
+class AddedResponse(BaseModel):
+    """A write that added things: how many, and a message to show."""
+
+    success: bool = True
+    added: int
+    message: str
+    already_present: int | None = None
+
+
+class CardPayload(BaseModel):
+    """The card detail ``GET /api/card_by_name`` returns."""
+
+    id: str
+    name: str | None
+    mana_cost: str | None
+    cmc: float | None
+    type_line: str | None
+    oracle_text: str | None
+    power: str | None
+    toughness: str | None
+    set_code: str | None
+    set_name: str | None
+    collector_number: str | None
+    rarity: str | None
+    artist: str | None
+    legalities: dict[str, Any] | None
+    prices: dict[str, Any] | None
+    image_uris: dict[str, Any] | None
+    card_faces: list[dict[str, Any]] | None
+
+
+class CardByNameResponse(BaseModel):
+    """``GET /api/card_by_name`` on success."""
+
+    success: bool = True
+    card: CardPayload
+
+
+# --- Collection ----------------------------------------------------------------------
+
+
+class QuantityResponse(BaseModel):
+    """Pool quantities of a card after a change."""
+
+    success: bool = True
+    message: str
+    non_foil_qty: int
+    foil_qty: int
+    new_quantity: int | None = None
+
+
+class ResolvedLine(BaseModel):
+    """One bulk-add line, resolved to a stored printing or reported as not found."""
+
+    ok: bool
+    line: str
+    quantity: int
+    is_foil: bool
+    card_id: str | None = None
+    name: str | None = None
+    set_code: str | None = None
+    note: str | None = None
+    message: str | None = None
+    name_part: str | None = None
+
+
+class ResolveCardsResponse(BaseModel):
+    """``POST /api/resolve_cards``: the preview list."""
+
+    success: bool = True
+    rows: list[ResolvedLine]
+    total: int
+
+
+class PriceRefreshError(BaseModel):
+    """One card the price refresh could not update."""
+
+    card: str
+    reason: str
+
+
+class PriceProgressEvent(BaseModel):
+    """NDJSON ``progress`` line of ``POST /update_collection_prices``."""
+
+    type: str = "progress"
+    updated: int
+    errors: int
+    total: int
+
+
+class PriceErrorEvent(BaseModel):
+    """NDJSON ``error`` line: the cards of one batch that failed."""
+
+    type: str = "error"
+    errors: list[PriceRefreshError]
+
+
+class PriceDoneEvent(BaseModel):
+    """Final NDJSON ``done`` line of the price refresh."""
+
+    type: str = "done"
+    success: bool
+    total: int
+    updated: int
+    errors: int
+    skipped: int
+    error_details: list[PriceRefreshError]
+    message: str

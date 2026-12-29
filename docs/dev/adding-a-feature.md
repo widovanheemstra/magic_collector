@@ -1,6 +1,6 @@
 # Adding a feature
 
-The steps to add a page or an action, from test to docs. The worked example is the settings surface (ticket 16): display currency, theme, the settings page and the database counts. Copy its shape.
+The steps to add a page or an action, from test to docs. The worked example is the settings surface (ticket 16): display currency, theme, the settings page and the database counts. Copy its shape. The catalog and collection surfaces (tickets 17-18) show the same shape at a larger size: a service that never commits, a blueprint that wraps writes in `db.unit_of_work()`, and request schemas that answer 400 with `{"errors": [...]}`.
 
 ## Write the test first
 

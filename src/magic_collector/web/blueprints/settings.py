@@ -35,7 +35,7 @@ def inject_settings() -> dict[str, str]:
 
 
 def _back() -> Response:
-    return redirect(request.referrer or url_for("index"))
+    return redirect(request.referrer or url_for("catalog.index"))
 
 
 def _flash_invalid(exc: ValidationError) -> None:

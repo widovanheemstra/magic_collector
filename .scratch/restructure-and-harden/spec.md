@@ -126,8 +126,8 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [14](issues/14-scryfall-integration-module.md) | Scryfall integration module, Pydantic payloads and bulk loader CLI | 01, 11, 13 | done |
 | [15](issues/15-remove-elasticsearch.md) | Remove Elasticsearch | 11 | done |
 | [16](issues/16-surface-settings.md) | Move settings (currency, theme, settings page, database stats) to the new layers | 12, 13 | done |
-| [17](issues/17-surface-sets-cards.md) | Move sets, set cards and card detail to the new layers | 14, 16 | ready-for-agent |
-| [18](issues/18-surface-collection-binders.md) | Move collection, binders and bulk add to the new layers | 17 | ready-for-agent |
+| [17](issues/17-surface-sets-cards.md) | Move sets, set cards and card detail to the new layers | 14, 16 | done |
+| [18](issues/18-surface-collection-binders.md) | Move collection, binders and bulk add to the new layers | 17 | done |
 | [19](issues/19-surface-selection.md) | Move selection mode endpoints to the new layers | 18 | ready-for-agent |
 | [20](issues/20-surface-decks.md) | Move decks and the deck builder to the new layers | 18 | ready-for-agent |
 | [21](issues/21-surface-search.md) | Move card search to the new layers | 15, 17 | ready-for-agent |
