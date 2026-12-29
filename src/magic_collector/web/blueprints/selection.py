@@ -18,6 +18,7 @@ from magic_collector.schemas.requests import (
 from magic_collector.services import selection
 from magic_collector.services.errors import ServiceError
 from magic_collector.web import limits
+from magic_collector.web.auth import current_owner_id
 from magic_collector.web.validation import json_errors, parse_json, service_failure
 
 bp = Blueprint("selection", __name__)
@@ -43,14 +44,17 @@ def _run_write[Body: SelectionRequest](
 @limits.public_api
 def selection_options() -> ResponseReturnValue:
     """Existing binders and decks for the reusable selection-mode pickers."""
-    return selection.options(db.get_session()).model_dump()
+    return selection.options(db.get_session(), owner=current_owner_id()).model_dump()
 
 
 @bp.route("/api/selection/collection/preview", methods=["POST"])
 def selection_collection_preview() -> ResponseReturnValue:
     """Before/after My Collection quantities for the batch add confirmation."""
     return _run_write(
-        SelectionRequest, lambda session, body: selection.preview_add(session, body.card_ids)
+        SelectionRequest,
+        lambda session, body: selection.preview_add(
+            session, body.card_ids, owner=current_owner_id()
+        ),
     )
 
 
@@ -58,7 +62,10 @@ def selection_collection_preview() -> ResponseReturnValue:
 def selection_collection_add() -> ResponseReturnValue:
     """Add 1 non-foil copy of each selected card to My Collection (the pool)."""
     return _run_write(
-        SelectionRequest, lambda session, body: selection.add_to_collection(session, body.card_ids)
+        SelectionRequest,
+        lambda session, body: selection.add_to_collection(
+            session, body.card_ids, owner=current_owner_id()
+        ),
     )
 
 
@@ -67,7 +74,9 @@ def selection_collection_delete() -> ResponseReturnValue:
     """Completely remove selected owned cards from My Collection and binders."""
     return _run_write(
         SelectionRequest,
-        lambda session, body: selection.delete_from_collection(session, body.card_ids),
+        lambda session, body: selection.delete_from_collection(
+            session, body.card_ids, owner=current_owner_id()
+        ),
     )
 
 
@@ -77,7 +86,11 @@ def selection_add_to_binder() -> ResponseReturnValue:
     return _run_write(
         BinderSelectionRequest,
         lambda session, body: selection.add_to_binder(
-            session, body.card_ids, new_name=body.new_name, binder_id=body.binder_id
+            session,
+            body.card_ids,
+            new_name=body.new_name,
+            binder_id=body.binder_id,
+            owner=current_owner_id(),
         ),
     )
 
@@ -88,7 +101,11 @@ def selection_add_to_deck() -> ResponseReturnValue:
     return _run_write(
         DeckSelectionRequest,
         lambda session, body: selection.add_to_deck(
-            session, body.card_ids, new_name=body.new_name, deck_id=body.deck_id
+            session,
+            body.card_ids,
+            new_name=body.new_name,
+            deck_id=body.deck_id,
+            owner=current_owner_id(),
         ),
     )
 

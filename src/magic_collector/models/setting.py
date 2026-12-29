@@ -13,3 +13,4 @@ class Setting(Base):
 
     key: Mapped[str]
     value: Mapped[str | None]
+    owner_id: Mapped[int]

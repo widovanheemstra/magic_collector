@@ -12,6 +12,7 @@ from magic_collector.schemas.requests import CurrencyChoice, ThemeChoice
 from magic_collector.schemas.responses import DatabaseStatsResponse
 from magic_collector.services import database_stats, preferences
 from magic_collector.web import limits
+from magic_collector.web.auth import current_owner_id, viewer_id
 from magic_collector.web.context import current_currency
 from magic_collector.web.security import safe_referrer
 from magic_collector.web.validation import flash_invalid
@@ -29,7 +30,7 @@ def inject_settings() -> dict[str, str]:
     return {
         "currency": currency,
         "currency_symbol": preferences.CURRENCY_SYMBOLS[currency],
-        "theme": preferences.get_theme(session),
+        "theme": preferences.get_theme(session, owner=viewer_id()),
     }
 
 
@@ -39,15 +40,21 @@ def _back() -> Response:
 
 @bp.route("/set_currency/<currency>", methods=["POST"])
 def set_currency(currency: str) -> ResponseReturnValue:
-    """Persist the display currency and return to the referring page."""
+    """Store the display currency and return to the referring page.
+
+    Public: a signed-in user's choice is saved in their settings; an anonymous
+    visitor's lives only in the cookie.
+    """
     try:
         choice = CurrencyChoice.model_validate({"currency": currency})
     except ValidationError as exc:
         flash_invalid(exc)
         return _back()
-    preferences.save_currency(db.get_session(), choice.currency)
+    owner = viewer_id()
+    if owner is not None:
+        preferences.save_currency(db.get_session(), choice.currency, owner=owner)
     resp = _back()
-    # The cookie is kept for compatibility with older pages.
+    # The cookie carries the choice for anonymous visitors (and older pages).
     resp.set_cookie(
         "currency",
         choice.currency,
@@ -67,7 +74,7 @@ def set_theme(theme: str) -> ResponseReturnValue:
     except ValidationError as exc:
         flash_invalid(exc)
         return _back()
-    preferences.save_theme(db.get_session(), choice.theme)
+    preferences.save_theme(db.get_session(), choice.theme, owner=current_owner_id())
     return _back()
 
 
@@ -77,8 +84,8 @@ def view_settings() -> ResponseReturnValue:
     session = db.get_session()
     return render_template(
         "settings.html",
-        stats=database_stats.get_database_stats(session),
-        current_theme=preferences.get_theme(session),
+        stats=database_stats.get_database_stats(session, owner=current_owner_id()),
+        current_theme=preferences.get_theme(session, owner=current_owner_id()),
         current_currency=current_currency(),
     )
 
@@ -87,5 +94,5 @@ def view_settings() -> ResponseReturnValue:
 @limits.public_api
 def get_database_stats() -> ResponseReturnValue:
     """Database statistics as JSON."""
-    stats = database_stats.get_database_stats(db.get_session())
+    stats = database_stats.get_database_stats(db.get_session(), owner=current_owner_id())
     return DatabaseStatsResponse(stats=stats).model_dump()

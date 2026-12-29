@@ -104,8 +104,13 @@ def test_upgrade_adopts_a_pre_alembic_database_without_touching_data(tmp_path):
     # Revision 0002 appends collection_groups.image_card_id (NULL here); nothing else changes.
     with closing(sqlite3.connect(path)) as conn:
         assert conn.execute("SELECT image_card_id FROM collection_groups").fetchall() == [(None,)]
+    # 0005 (ticket 29) appends owner_id and gives every row to a new built-in "local" user.
+    users = after.pop("users")  # added by 0004 (ticket 28)
+    assert [(u[0], u[1], u[3]) for u in users] == [(1, "local", None)]
+    for table in ("collection_groups", "user_collection"):
+        assert {row[-1] for row in after[table]} == {1}
+        after[table] = [row[:-1] for row in after[table]]
     after["collection_groups"] = [row[:-1] for row in after["collection_groups"]]
-    after.pop("users")  # added by 0004 (ticket 28)
     assert after == before
     assert migrate.is_current(_url(tmp_path))
 
@@ -217,3 +222,39 @@ def test_gallery_tile_urls_fall_back_to_the_default_tile(tmp_path):
             )
         )
     assert rows == {"Old": None, "Mine": "/static/group_images/m.png"}
+
+
+def test_owner_migration_keeps_an_existing_first_user_and_settings(tmp_path):
+    """0005 gives every row to the first user, and keys settings by (owner, key)."""
+    path = tmp_path / "m.db"
+    url = _url(tmp_path)
+    command.upgrade(migrate._config(url), "0004_users")
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute("INSERT INTO users (id, username, is_admin) VALUES (7, 'owner', 1)")
+        conn.execute("INSERT INTO settings (key, value) VALUES ('theme', 'dark')")
+        conn.execute("INSERT INTO decks (name) VALUES ('Burn')")
+        conn.commit()
+
+    command.upgrade(migrate._config(url), "head")
+
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT username FROM users").fetchall() == [("owner",)]
+        assert conn.execute("SELECT key, value, owner_id FROM settings").fetchall() == [
+            ("theme", "dark", 7)
+        ]
+        assert conn.execute("SELECT owner_id FROM decks").fetchall() == [(7,)]
+        assert conn.execute("SELECT owner_id FROM collection_groups").fetchall() == [(7,)]
+        conn.execute("INSERT INTO users (id, username, is_admin) VALUES (8, 'other', 0)")
+        # Uniqueness is per owner now: a second user may have the same setting and set group.
+        conn.execute("INSERT INTO settings (key, value, owner_id) VALUES ('theme', 'light', 8)")
+        conn.execute("INSERT INTO sets (id, code, name) VALUES ('S1', 'tst', 'Test Set')")
+        conn.execute(
+            "INSERT INTO collection_groups (name, set_code, owner_id) VALUES ('T', 'tst', 7)"
+        )
+        conn.execute(
+            "INSERT INTO collection_groups (name, set_code, owner_id) VALUES ('T', 'tst', 8)"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO collection_groups (name, set_code, owner_id) VALUES ('T', 'tst', 8)"
+            )

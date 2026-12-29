@@ -3,8 +3,9 @@
 Functions take a ``Session`` and never commit; the caller wraps a write in
 ``db.unit_of_work()``. Cards missing from the local catalog are fetched from
 Scryfall through ``catalog_sync`` before a deck uses them. Failures raise
-:class:`ServiceError`. ``owner`` is ignored until ticket 29. Reads (the deck
-list and builder page) live in ``services/deck_pages.py``.
+:class:`ServiceError`. Every function works on one owner's decks (ticket 29):
+another user's deck is ``DeckNotFound`` (404). Reads (the deck list and
+builder page) live in ``services/deck_pages.py``.
 """
 
 from collections.abc import Sequence
@@ -60,14 +61,16 @@ def _sync_missing(session: Session, names: Sequence[str]) -> list[str]:
     return catalog_sync.sync_missing_cards(missing) if missing else []
 
 
-def _cover_from_card(session: Session, deck_id: int, name: str | None) -> None:
+def _cover_from_card(session: Session, deck_id: int, name: str | None, *, owner: int) -> None:
     """Use the art of a card name as the deck cover."""
     card = cards_repo.best_printing_by_name(session, name) if name else None
     images = (card.image_uris if card else None) or {}
-    repo.set_cover_from_url(session, deck_id, images.get("art_crop") or images.get("normal"))
+    repo.set_cover_from_url(
+        session, deck_id, images.get("art_crop") or images.get("normal"), owner=owner
+    )
 
 
-def create_from_json(session: Session, request: AddDeckRequest, *, owner: int | None = None) -> int:
+def create_from_json(session: Session, request: AddDeckRequest, *, owner: int) -> int:
     """Create a deck from a JSON body; returns its id."""
     deck_id = repo.create_deck(
         session,
@@ -85,28 +88,30 @@ def create_from_json(session: Session, request: AddDeckRequest, *, owner: int | 
                 for line in lines
                 if (name := normalize_card_name(line.name)) is not None and name
             ],
+            owner=owner,
         )
     return deck_id
 
 
-def delete(session: Session, deck_id: int, *, owner: int | None = None) -> None:
+def delete(session: Session, deck_id: int, *, owner: int) -> None:
     """Delete a deck and its cards."""
+    require_deck(session, deck_id, owner)
     repo.delete_deck(session, deck_id, owner=owner)
 
 
-def delete_all(session: Session, *, owner: int | None = None) -> int:
+def delete_all(session: Session, *, owner: int) -> int:
     """Delete every deck; returns how many were deleted."""
     return repo.delete_all_decks(session, owner=owner)
 
 
-def clear(session: Session, deck_id: int, *, owner: int | None = None) -> None:
+def clear(session: Session, deck_id: int, *, owner: int) -> None:
     """Remove every card from a deck, keeping the deck."""
     require_deck(session, deck_id, owner)
     repo.clear_cards(session, deck_id, owner=owner)
     repo.touch_deck(session, deck_id, owner=owner)
 
 
-def rename(session: Session, deck_id: int, name: str, *, owner: int | None = None) -> None:
+def rename(session: Session, deck_id: int, name: str, *, owner: int) -> None:
     """Rename a deck."""
     require_deck(session, deck_id, owner)
     repo.rename_deck(session, deck_id, name, owner=owner)
@@ -118,7 +123,7 @@ def set_card(
     change: DeckCardChange,
     currency: str,
     *,
-    owner: int | None = None,
+    owner: int,
 ) -> DeckCardSavedResponse:
     """Set, remove or move one card row of a deck, by name.
 
@@ -126,6 +131,7 @@ def set_card(
     zone: the destination row is set and the source row deleted together. A name
     not yet stored locally is fetched from Scryfall first.
     """
+    require_deck(session, deck_id, owner)
     name = normalize_card_name(change.name) or ""
     if not name:
         raise ServiceError("Card name is required")
@@ -138,7 +144,9 @@ def set_card(
     else:
         row = repo.get_card_row(session, deck_id, name, change.is_sideboard, owner=owner)
         if row is None:
-            repo.add_cards(session, deck_id, [(name, change.quantity, change.is_sideboard)])
+            repo.add_cards(
+                session, deck_id, [(name, change.quantity, change.is_sideboard)], owner=owner
+            )
         else:
             row.quantity = change.quantity
         if change.move:
@@ -148,7 +156,7 @@ def set_card(
     deck = require_deck(session, deck_id, owner)
     if not deck.image_url:
         # The first added card's art becomes the cover until the user changes it.
-        _cover_from_card(session, deck_id, name)
+        _cover_from_card(session, deck_id, name, owner=owner)
     repo.touch_deck(session, deck_id, owner=owner)
     main_total, side_total = repo.zone_totals(session, deck_id, owner=owner)
     return DeckCardSavedResponse(
@@ -158,9 +166,7 @@ def set_card(
     )
 
 
-def save_draft(
-    session: Session, request: DraftDeckRequest, *, owner: int | None = None
-) -> DraftSavedResponse:
+def save_draft(session: Session, request: DraftDeckRequest, *, owner: int) -> DraftSavedResponse:
     """Persist the unsaved template deck. Cards Scryfall does not know are dropped and reported."""
     merged: dict[tuple[str, bool], int] = {}
     for line in request.cards:
@@ -180,23 +186,23 @@ def save_draft(
         image_card_id=card_id_from_image_url(request.image_url),
         owner=owner,
     )
-    repo.add_cards(session, deck_id, [(n, q, side) for (n, side), q in merged.items()])
+    repo.add_cards(session, deck_id, [(n, q, side) for (n, side), q in merged.items()], owner=owner)
     if not request.image_url and merged:
-        _cover_from_card(session, deck_id, sorted({key[0] for key in merged})[0])
+        _cover_from_card(session, deck_id, sorted({key[0] for key in merged})[0], owner=owner)
     return DraftSavedResponse(
         deck_id=deck_id, missing_cards=sorted(still_missing), name=request.name
     )
 
 
-def save_form(
-    session: Session, form: UpdateDeckForm, *, owner: int | None = None
-) -> DeckSavedResponse:
+def save_form(session: Session, form: UpdateDeckForm, *, owner: int) -> DeckSavedResponse:
     """Create or update a deck from the editor form.
 
     A header-only form updates name, description, format and image and leaves
     the cards. A form with card lists replaces the cards (or creates the deck);
     names Scryfall does not know are dropped and reported in ``missing_cards``.
     """
+    if form.deck_id:
+        require_deck(session, form.deck_id, owner)
     if form.header_only:
         if form.deck_id is None:
             raise ServiceError("Deck ID is required")
@@ -252,16 +258,13 @@ def save_form(
     )
 
 
-def set_uploaded_cover(
-    session: Session, deck_id: int, image_url: str, *, owner: int | None = None
-) -> None:
+def set_uploaded_cover(session: Session, deck_id: int, image_url: str, *, owner: int) -> None:
     """Use an uploaded image as the deck cover."""
+    require_deck(session, deck_id, owner)
     repo.set_cover_from_url(session, deck_id, image_url, owner=owner)
 
 
-def add_to_collection(
-    session: Session, deck_id: int, *, owner: int | None = None
-) -> DeckCollectionResponse:
+def add_to_collection(session: Session, deck_id: int, *, owner: int) -> DeckCollectionResponse:
     """Make the pool hold the deck's cards, with membership in the "Deck: <name>" binder.
 
     A card already owned at or above the deck's quantity is left alone, so

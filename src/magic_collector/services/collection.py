@@ -5,8 +5,9 @@ My Collection is the only place quantities are recorded, split by finish
 double-count. Every foil and timestamp rule lives here.
 
 Functions take a ``Session`` and never commit: the caller wraps a multi-step
-write in ``db.unit_of_work()`` so it commits (or rolls back) as one. ``owner``
-is accepted everywhere and ignored until ticket 29 (decision D21).
+write in ``db.unit_of_work()`` so it commits (or rolls back) as one. Every
+function works on one owner's data (ticket 29, decision D21): reads take
+``owner=None`` for an anonymous visitor (who owns nothing), writes need a user.
 """
 
 from dataclasses import dataclass
@@ -35,7 +36,7 @@ class BinderError(ServiceError):
 # --- The pool: quantities ---------------------------------------------------------
 
 
-def get_quantities(session: Session, card_id: str, *, owner: int | None = None) -> tuple[int, int]:
+def get_quantities(session: Session, card_id: str, *, owner: int | None) -> tuple[int, int]:
     """Pool quantities of a card as ``(non-foil, foil)``."""
     return repo.card_quantities(session, card_id, owner=owner)
 
@@ -47,13 +48,15 @@ def add_to_pool(
     is_foil: bool = False,
     group_id: int | None = None,
     *,
-    owner: int | None = None,
+    owner: int,
 ) -> None:
     """Add ``quantity`` copies to the pool.
 
     When ``group_id`` names a custom binder the card also becomes a member of
     it. Ownership itself is always recorded once, in the pool.
     """
+    if group_id is not None:
+        require_group(session, group_id, owner=owner)
     entry = repo.get_entry(session, card_id, is_foil, owner=owner)
     if entry is None:
         repo.add_entry(session, card_id, quantity, is_foil, owner=owner)
@@ -70,7 +73,7 @@ def ensure_minimum(
     is_foil: bool = False,
     group_id: int | None = None,
     *,
-    owner: int | None = None,
+    owner: int,
 ) -> None:
     """Make the pool hold at least ``min_quantity`` copies without inflating repeats."""
     entry = repo.get_entry(session, card_id, is_foil, owner=owner)
@@ -88,7 +91,7 @@ def ensure_in_pool(
     is_foil: bool = False,
     min_quantity: int = 1,
     *,
-    owner: int | None = None,
+    owner: int,
 ) -> bool:
     """Insert the card at ``min_quantity`` only when that finish is absent.
 
@@ -108,7 +111,7 @@ def set_quantity(
     is_foil: bool = False,
     group_id: int | None = None,
     *,
-    owner: int | None = None,
+    owner: int,
 ) -> int:
     """Set the exact pool quantity of one finish; ``quantity <= 0`` removes the row.
 
@@ -116,6 +119,8 @@ def set_quantity(
     membership, except when no copy is left in either finish: the card then
     leaves the collection completely, binders included. Returns the new quantity.
     """
+    if group_id is not None:
+        require_group(session, group_id, owner=owner)
     if quantity <= 0:
         repo.delete_entry(session, card_id, is_foil, owner=owner)
         if repo.has_entries(session, card_id, owner=owner):
@@ -133,16 +138,16 @@ def set_quantity(
     return quantity
 
 
-def remove_completely(session: Session, card_id: str, *, owner: int | None = None) -> None:
+def remove_completely(session: Session, card_id: str, *, owner: int) -> None:
     """Remove a card's whole ownership and every binder membership."""
-    group_ids = repo.binder_ids_of_card(session, card_id)
+    group_ids = repo.binder_ids_of_card(session, card_id, owner=owner)
     repo.delete_card_entries(session, card_id, owner=owner)
     for group_id in group_ids:
         repo.touch_group(session, group_id, owner=owner)
     repo.touch_group(session, None, owner=owner)
 
 
-def clear(session: Session, *, owner: int | None = None) -> int:
+def clear(session: Session, *, owner: int) -> int:
     """Empty the pool and every binder; returns how many pool rows were removed."""
     return repo.clear_pool(session, owner=owner)
 
@@ -150,62 +155,68 @@ def clear(session: Session, *, owner: int | None = None) -> int:
 # --- Binders: membership ----------------------------------------------------------
 
 
-def _record_membership(
-    session: Session, group_id: int | None, card_id: str, *, owner: int | None = None
-) -> None:
+def _record_membership(session: Session, group_id: int | None, card_id: str, *, owner: int) -> None:
     if repo.is_custom_binder(session, group_id, owner=owner):
         assert group_id is not None  # noqa: S101 - narrowed by is_custom_binder
-        repo.add_membership(session, group_id, card_id)
+        repo.add_membership(session, group_id, card_id, owner=owner)
     repo.touch_group(session, group_id, owner=owner)
 
 
-def add_membership(
-    session: Session, group_id: int, card_id: str, *, owner: int | None = None
-) -> None:
+def add_membership(session: Session, group_id: int, card_id: str, *, owner: int) -> None:
     """Make a card a member of a custom binder (no-op for other groups)."""
     if repo.is_custom_binder(session, group_id, owner=owner):
-        repo.add_membership(session, group_id, card_id)
+        repo.add_membership(session, group_id, card_id, owner=owner)
 
 
-def is_custom_binder(session: Session, group_id: int | None, *, owner: int | None = None) -> bool:
+def is_custom_binder(session: Session, group_id: int | None, *, owner: int | None) -> bool:
     """True when ``group_id`` is a custom binder."""
     return repo.is_custom_binder(session, group_id, owner=owner)
 
 
-def touch_binder(session: Session, group_id: int | None, *, owner: int | None = None) -> None:
+def touch_binder(session: Session, group_id: int | None, *, owner: int) -> None:
     """Stamp a binder (None: My Collection) as changed now."""
     repo.touch_group(session, group_id, owner=owner)
 
 
-def pick_card_into_binder(
-    session: Session, group_id: int, card_id: str, *, owner: int | None = None
-) -> None:
+def pick_card_into_binder(session: Session, group_id: int, card_id: str, *, owner: int) -> None:
     """Hand-pick an owned pool card into a binder (membership only)."""
+    require_group(session, group_id, owner=owner)
     if not repo.is_custom_binder(session, group_id, owner=owner):
         raise BinderError("Not a custom binder")
     non_foil, foil = repo.card_quantities(session, card_id, owner=owner)
     if non_foil + foil <= 0:
         raise BinderError("Card is not in My Collection")
-    repo.add_membership(session, group_id, card_id)
+    repo.add_membership(session, group_id, card_id, owner=owner)
     repo.touch_group(session, group_id, owner=owner)
 
 
-def unpick_card_from_binder(
-    session: Session, group_id: int, card_id: str, *, owner: int | None = None
-) -> None:
+def unpick_card_from_binder(session: Session, group_id: int, card_id: str, *, owner: int) -> None:
     """Remove a card from a binder. Membership only; pool ownership is kept."""
+    require_group(session, group_id, owner=owner)
     if not repo.is_custom_binder(session, group_id, owner=owner):
         raise BinderError("Not a custom binder")
-    repo.remove_membership(session, group_id, card_id)
+    repo.remove_membership(session, group_id, card_id, owner=owner)
     repo.touch_group(session, group_id, owner=owner)
 
 
 # --- Binders: create, edit, delete --------------------------------------------------
 
 
-def create_binder(
-    session: Session, name: str, image_url: str | None = None, *, owner: int | None = None
-) -> int:
+def ensure_default_group(session: Session, *, owner: int) -> int:
+    """The owner's My Collection, created when the owner has none yet (a new user)."""
+    group_id = repo.default_group_id(session, owner=owner)
+    if group_id is None:
+        group_id = repo.create_group(session, repo.DEFAULT_GROUP_NAME, owner=owner)
+    return group_id
+
+
+def require_group(session: Session, group_id: int, *, owner: int | None) -> None:
+    """Raise ``BinderError`` (404) unless the group is one of the owner's."""
+    if repo.get_group(session, group_id, owner=owner) is None:
+        raise BinderError("Collection group not found", 404)
+
+
+def create_binder(session: Session, name: str, image_url: str | None = None, *, owner: int) -> int:
     """Create a custom binder with an optional tile image URL; returns its id."""
     group_id = repo.create_group(session, name, owner=owner)
     set_binder_image(session, group_id, image_url, owner=owner)
@@ -218,24 +229,24 @@ def update_binder(
     name: str,
     image_url: str | None,
     *,
-    owner: int | None = None,
+    owner: int,
 ) -> None:
     """Rename a binder and set its tile image."""
+    require_group(session, group_id, owner=owner)
     repo.rename_group(session, group_id, name, owner=owner)
     set_binder_image(session, group_id, image_url, owner=owner)
 
 
-def set_binder_image(
-    session: Session, group_id: int, image_url: str | None, *, owner: int | None = None
-) -> None:
+def set_binder_image(session: Session, group_id: int, image_url: str | None, *, owner: int) -> None:
     """Store a binder's tile image and, for a Scryfall image, the card it came from."""
     repo.set_group_image(
         session, group_id, image_url, card_id_from_image_url(image_url), owner=owner
     )
 
 
-def delete_binder(session: Session, group_id: int, *, owner: int | None = None) -> None:
+def delete_binder(session: Session, group_id: int, *, owner: int) -> None:
     """Delete a binder and its membership. Pool ownership is never changed."""
+    require_group(session, group_id, owner=owner)
     if group_id == repo.default_group_id(session, owner=owner):
         raise BinderError('The default "My Collection" group cannot be deleted.')
     repo.delete_group(session, group_id, owner=owner)
@@ -244,7 +255,7 @@ def delete_binder(session: Session, group_id: int, *, owner: int | None = None) 
 # --- Views --------------------------------------------------------------------------
 
 
-def sidebar_context(session: Session, *, owner: int | None = None) -> dict[str, Any]:
+def sidebar_context(session: Session, *, owner: int | None) -> dict[str, Any]:
     """Navigation data for the shell: binders with counts, and the pool and deck totals."""
     default_id = repo.default_group_id(session, owner=owner)
     total_cards, total_unique, _names = repo.pool_totals(session, owner=owner)
@@ -277,7 +288,7 @@ def sidebar_context(session: Session, *, owner: int | None = None) -> dict[str, 
 
 
 def overview(
-    session: Session, currency: str, view_mode: str, *, owner: int | None = None
+    session: Session, currency: str, view_mode: str, *, owner: int | None
 ) -> dict[str, Any]:
     """Template context of ``/collection``: binders and the by-set table, or every owned card.
 
@@ -358,7 +369,7 @@ def binder_detail(
     currency: str,
     sort_mode: str,
     *,
-    owner: int | None = None,
+    owner: int | None,
 ) -> dict[str, Any] | None:
     """Template context of ``/collection/<id>``, or None when the group does not exist.
 
@@ -400,9 +411,7 @@ class MakeDeckResult:
     deck_id: int | None = None
 
 
-def make_deck_from_binder(
-    session: Session, group_id: int, *, owner: int | None = None
-) -> MakeDeckResult:
+def make_deck_from_binder(session: Session, group_id: int, *, owner: int) -> MakeDeckResult:
     """Create a deck holding a binder's cards by name (quantities summed)."""
     group = repo.get_group(session, group_id, owner=owner)
     if group is None:
@@ -431,7 +440,7 @@ def make_deck_from_binder(
     return MakeDeckResult("created", deck_id)
 
 
-def deck_binder(session: Session, deck_name: str, *, owner: int | None = None) -> int:
+def deck_binder(session: Session, deck_name: str, *, owner: int) -> int:
     """The "Deck: <name>" binder for a deck, created when it does not exist yet."""
     group_name = f"Deck: {deck_name}"
     group = repo.find_custom_group_by_name(session, group_name, owner=owner)

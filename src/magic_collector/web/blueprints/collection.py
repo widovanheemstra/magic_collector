@@ -1,10 +1,11 @@
 """Collection surface: the pool, binders as views, quantities, price refresh and bulk add."""
 
-from collections.abc import Callable
+from typing import Protocol
 
 from flask import (
     Blueprint,
     Response,
+    abort,
     flash,
     redirect,
     render_template,
@@ -29,6 +30,7 @@ from magic_collector.schemas.responses import AddedResponse, MessageResponse, Qu
 from magic_collector.services import bulk_add, collection, price_refresh
 from magic_collector.services.collection import SORT_MODES, VIEW_STYLES, BinderError
 from magic_collector.web import limits
+from magic_collector.web.auth import current_owner_id
 from magic_collector.web.context import current_currency
 from magic_collector.web.uploads import UploadRejected, prepared_upload, store
 from magic_collector.web.validation import (
@@ -51,11 +53,20 @@ def add_to_collection() -> ResponseReturnValue:
         body = AddToCollectionRequest.model_validate(json_body())
     except ValidationError as exc:
         return json_errors(exc)
-    with db.unit_of_work() as session:
-        collection.add_to_pool(
-            session, body.card_id, body.quantity, body.is_foil, group_id=body.group_id
-        )
-        non_foil, foil = collection.get_quantities(session, body.card_id)
+    owner = current_owner_id()
+    try:
+        with db.unit_of_work() as session:
+            collection.add_to_pool(
+                session,
+                body.card_id,
+                body.quantity,
+                body.is_foil,
+                group_id=body.group_id,
+                owner=owner,
+            )
+            non_foil, foil = collection.get_quantities(session, body.card_id, owner=owner)
+    except BinderError as error:
+        return service_failure(error)
     finish = "foil" if body.is_foil else "non-foil"
     return QuantityResponse(
         message=f"Added {body.quantity} {finish} card(s) to collection",
@@ -71,11 +82,20 @@ def update_collection_quantity() -> ResponseReturnValue:
         body = UpdateQuantityRequest.model_validate(json_body())
     except ValidationError as exc:
         return json_errors(exc)
-    with db.unit_of_work() as session:
-        new_quantity = collection.set_quantity(
-            session, body.card_id, body.quantity, body.is_foil, group_id=body.group_id
-        )
-        non_foil, foil = collection.get_quantities(session, body.card_id)
+    owner = current_owner_id()
+    try:
+        with db.unit_of_work() as session:
+            new_quantity = collection.set_quantity(
+                session,
+                body.card_id,
+                body.quantity,
+                body.is_foil,
+                group_id=body.group_id,
+                owner=owner,
+            )
+            non_foil, foil = collection.get_quantities(session, body.card_id, owner=owner)
+    except BinderError as error:
+        return service_failure(error)
     finish = "foil" if body.is_foil else "non-foil"
     return QuantityResponse(
         message=f"Updated {finish} quantity to {new_quantity}",
@@ -89,7 +109,7 @@ def update_collection_quantity() -> ResponseReturnValue:
 def clear_collection() -> ResponseReturnValue:
     """Clear every card from the collection and every binder."""
     with db.unit_of_work() as session:
-        count = collection.clear(session)
+        count = collection.clear(session, owner=current_owner_id())
     return MessageResponse(
         success=True, message=f"Successfully cleared {count} cards from collection"
     ).model_dump()
@@ -103,7 +123,7 @@ def update_collection_prices() -> ResponseReturnValue:
     Cards refreshed less than 24 h ago are skipped and reported as ``skipped``.
     """
     session = db.get_session()
-    plan = price_refresh.plan_refresh(session)
+    plan = price_refresh.plan_refresh(session, owner=current_owner_id())
     return Response(
         stream_with_context(price_refresh.refresh_events(session, plan)),
         mimetype="application/x-ndjson",
@@ -119,7 +139,9 @@ def view_collection() -> ResponseReturnValue:
     view_mode = request.args.get("view", "groups")
     if view_mode not in ("groups", "cards"):
         view_mode = "groups"
-    context = collection.overview(db.get_session(), current_currency(), view_mode)
+    context = collection.overview(
+        db.get_session(), current_currency(), view_mode, owner=current_owner_id()
+    )
     return render_template(
         "collection.html",
         view_mode=view_mode,
@@ -137,9 +159,11 @@ def view_collection_group(group_id: int) -> ResponseReturnValue:
     view_style = request.args.get("view", "grid")
     if view_style not in VIEW_STYLES:
         view_style = "grid"
-    context = collection.binder_detail(db.get_session(), group_id, current_currency(), sort_mode)
+    context = collection.binder_detail(
+        db.get_session(), group_id, current_currency(), sort_mode, owner=current_owner_id()
+    )
     if context is None:
-        return redirect(url_for("collection.view_collection"))
+        abort(404)  # missing, or another user's binder
     return render_template(
         "group_detail.html", sort_mode=sort_mode, view_style=view_style, **context
     )
@@ -149,9 +173,9 @@ def view_collection_group(group_id: int) -> ResponseReturnValue:
 def make_deck_from_group(group_id: int) -> ResponseReturnValue:
     """Create a deck pre-filled with the binder's cards (by name, quantities summed)."""
     with db.unit_of_work() as session:
-        result = collection.make_deck_from_binder(session, group_id)
+        result = collection.make_deck_from_binder(session, group_id, owner=current_owner_id())
     if result.outcome == "missing":
-        return redirect(url_for("collection.view_collection"))
+        abort(404)
     if result.outcome == "empty":
         return redirect(url_for("collection.view_collection_group", group_id=group_id))
     return redirect(url_for("decks.deck_view", deck_id=result.deck_id))
@@ -179,18 +203,21 @@ def create_collection_group() -> ResponseReturnValue:
     except UploadRejected as exc:
         flash(f"Image not saved: {exc}", "error")
         return redirect(url_for("collection.view_collection"))
+    owner = current_owner_id()
     with db.unit_of_work() as session:
-        group_id = collection.create_binder(session, form.name, form.image_url)
+        group_id = collection.create_binder(session, form.name, form.image_url, owner=owner)
     if image:
         saved_url = store("binders", group_id, image)
         with db.unit_of_work() as session:
-            collection.set_binder_image(session, group_id, saved_url)
+            collection.set_binder_image(session, group_id, saved_url, owner=owner)
     return redirect(url_for("collection.view_collection_group", group_id=group_id))
 
 
-def _binder_card(
-    group_id: int, action: Callable[[Session, int, str], None], success_message: str
-) -> ResponseReturnValue:
+class _BinderAction(Protocol):
+    def __call__(self, session: Session, group_id: int, card_id: str, *, owner: int) -> None: ...
+
+
+def _binder_card(group_id: int, action: _BinderAction, success_message: str) -> ResponseReturnValue:
     """Run a binder membership change for the card id in the JSON body or form."""
     try:
         body = BinderCardRequest.model_validate(
@@ -200,7 +227,7 @@ def _binder_card(
         return json_errors(exc)
     try:
         with db.unit_of_work() as session:
-            action(session, group_id, body.card_id)
+            action(session, group_id, body.card_id, owner=current_owner_id())
     except BinderError as error:
         return service_failure(error)
     return MessageResponse(success=True, message=success_message).model_dump()
@@ -232,12 +259,16 @@ def update_collection_group(group_id: int) -> ResponseReturnValue:
     except UploadRejected as exc:
         flash(f"Image not saved: {exc}", "error")
         return redirect(back)
-    with db.unit_of_work() as session:
-        collection.update_binder(session, group_id, form.name, form.image_url)
+    owner = current_owner_id()
+    try:
+        with db.unit_of_work() as session:
+            collection.update_binder(session, group_id, form.name, form.image_url, owner=owner)
+    except BinderError:
+        abort(404)  # missing, or another user's binder
     if image:
         saved_url = store("binders", group_id, image)
         with db.unit_of_work() as session:
-            collection.set_binder_image(session, group_id, saved_url)
+            collection.set_binder_image(session, group_id, saved_url, owner=owner)
     return redirect(back)
 
 
@@ -246,7 +277,7 @@ def delete_collection_group(group_id: int) -> ResponseReturnValue:
     """Delete a binder and its membership. Pool ownership is never changed."""
     try:
         with db.unit_of_work() as session:
-            collection.delete_binder(session, group_id)
+            collection.delete_binder(session, group_id, owner=current_owner_id())
     except BinderError as error:
         return service_failure(error)
     return MessageResponse(success=True, message="Group deleted").model_dump()
@@ -275,7 +306,9 @@ def bulk_add_cards() -> ResponseReturnValue:
         return json_errors(exc)
     try:
         with db.unit_of_work() as session:
-            added = bulk_add.bulk_add(session, body.group_id, list(body.cards))
+            added = bulk_add.bulk_add(
+                session, body.group_id, list(body.cards), owner=current_owner_id()
+            )
     except BinderError as error:
         return service_failure(error)
     return AddedResponse(

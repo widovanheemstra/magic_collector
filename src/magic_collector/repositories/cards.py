@@ -1,7 +1,7 @@
 """Queries for the Scryfall mirror: sets, cards, pricing twins and printings.
 
-Owned data (the pool quantities joined in here) takes an ``owner`` argument
-that is ignored until ticket 29 (decision D21). No SQLite-specific SQL
+Owned data (the pool quantities joined in here) is scoped to the ``owner``
+argument (ticket 29, decision D21); an anonymous visitor owns nothing. No SQLite-specific SQL
 (decision D10): only portable ``select``, ``func``, ``case`` and ``session.get``.
 """
 
@@ -12,6 +12,7 @@ from sqlalchemy import ColumnElement, Result, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from magic_collector.models import Card, CardLegalityHistory, CardSet, CollectionEntry
+from magic_collector.repositories.ownership import pool_of
 
 
 def _rows(result: Result[Any]) -> list[tuple[Any, ...]]:
@@ -66,7 +67,7 @@ def synced_counts(session: Session) -> dict[str | None, int]:
 
 
 def owned_counts_by_set(
-    session: Session, *, owner: int | None = None
+    session: Session, *, owner: int | None
 ) -> dict[str | None, tuple[int, int]]:
     """``{set_code: (unique printings owned, copies owned)}`` from the pool."""
     rows = session.execute(
@@ -76,6 +77,7 @@ def owned_counts_by_set(
             func.coalesce(func.sum(CollectionEntry.quantity), 0),
         )
         .join(CollectionEntry, CollectionEntry.card_id == Card.id)
+        .where(pool_of(owner))
         .group_by(Card.set_code)
     ).all()
     return {code: (unique, qty) for code, unique, qty in rows}
@@ -105,12 +107,12 @@ def card_ids_in_set(session: Session, set_code: str) -> list[str]:
 
 
 def cards_in_set_with_quantities(
-    session: Session, set_code: str, *, owner: int | None = None
+    session: Session, set_code: str, *, owner: int | None
 ) -> list[tuple[Card, int, int]]:
     """Cards of a set with their pool quantities ``(card, non-foil, foil)``."""
     rows = session.execute(
         select(Card, _qty(False), _qty(True))
-        .outerjoin(CollectionEntry, CollectionEntry.card_id == Card.id)
+        .outerjoin(CollectionEntry, (CollectionEntry.card_id == Card.id) & pool_of(owner))
         .where(Card.set_code == set_code)
         .group_by(Card.id)
     ).all()

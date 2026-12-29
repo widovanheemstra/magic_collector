@@ -1,7 +1,8 @@
 """Browsing the catalog: the home overview, sets, a set's cards, card detail and name lookups.
 
 Reads only, plus "add a whole set to the collection". Fetching from Scryfall
-lives in ``catalog_sync``. ``owner`` is accepted and ignored until ticket 29.
+lives in ``catalog_sync``. Ownership facts are the ``owner``'s; an anonymous
+visitor (``owner=None``) sees the catalog with nothing owned.
 """
 
 import logging
@@ -48,7 +49,7 @@ FORMAT_ORDER = (
 AUTOCOMPLETE_LIMIT = 8
 
 
-def home_overview(session: Session, currency: str, *, owner: int | None = None) -> dict[str, Any]:
+def home_overview(session: Session, currency: str, *, owner: int | None) -> dict[str, Any]:
     """Template context of the home page: totals, collection value, recent cards and sets."""
     total_cards, total_unique, _names = collection_repo.pool_totals(session, owner=owner)
     value = rows_value(session, collection_repo.pool_value_rows(session, owner=owner), currency)
@@ -77,7 +78,7 @@ def home_overview(session: Session, currency: str, *, owner: int | None = None) 
     }
 
 
-def sets_overview(session: Session, *, owner: int | None = None) -> dict[str, Any]:
+def sets_overview(session: Session, *, owner: int | None) -> dict[str, Any]:
     """Template context of ``/sets``: every set with owned and synced counts."""
     owned = cards_repo.owned_counts_by_set(session, owner=owner)
     synced = cards_repo.synced_counts(session)
@@ -111,7 +112,7 @@ def set_cards(
     sort_mode: str,
     owned_only: bool,
     *,
-    owner: int | None = None,
+    owner: int | None,
 ) -> dict[str, Any] | None:
     """Template context of ``/cards/<set>``, or None when the set is unknown."""
     card_set = cards_repo.get_set_by_code(session, set_code)
@@ -173,7 +174,7 @@ class CardDetail:
 
 
 def card_detail(
-    session: Session, card_id: str, currency: str, *, owner: int | None = None
+    session: Session, card_id: str, currency: str, *, owner: int | None
 ) -> CardDetail | None:
     """The card page data, or None when the card is unknown."""
     card = cards_repo.get_card(session, card_id)
@@ -251,7 +252,7 @@ def _decks_using(session: Session, card_name: str, *, owner: int | None) -> list
     """Decks that list this card name (any printing), with main and side totals."""
     totals: dict[int, dict[str, Any]] = {}
     for deck_id, deck_name, is_sideboard, quantity in collection_repo.deck_usage(
-        session, card_name
+        session, card_name, owner=owner
     ):
         entry = totals.setdefault(deck_id, {"id": deck_id, "name": deck_name, "main": 0, "side": 0})
         entry["side" if is_sideboard else "main"] = quantity
@@ -337,9 +338,7 @@ class AddSetResult:
     already_present: int = 0
 
 
-def add_set_to_collection(
-    session: Session, set_code: str, *, owner: int | None = None
-) -> AddSetResult:
+def add_set_to_collection(session: Session, set_code: str, *, owner: int) -> AddSetResult:
     """Add one copy of every card of a set to the pool (idempotent).
 
     Cards that are not stored locally yet are fetched from Scryfall first. A

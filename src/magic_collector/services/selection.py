@@ -33,7 +33,7 @@ def _selected_cards(session: Session, card_ids: list[str]) -> list[tuple[str, st
     return cards
 
 
-def options(session: Session, *, owner: int | None = None) -> SelectionOptionsResponse:
+def options(session: Session, *, owner: int | None) -> SelectionOptionsResponse:
     """The binders (not My Collection) and decks the pickers offer."""
     default_id = collection_repo.default_group_id(session, owner=owner)
     binders = [
@@ -45,9 +45,7 @@ def options(session: Session, *, owner: int | None = None) -> SelectionOptionsRe
     return SelectionOptionsResponse(binders=binders, decks=decks)
 
 
-def preview_add(
-    session: Session, card_ids: list[str], *, owner: int | None = None
-) -> PreviewResponse:
+def preview_add(session: Session, card_ids: list[str], *, owner: int | None) -> PreviewResponse:
     """Before and after non-foil quantities for adding one copy of each selected card."""
     items = []
     for card_id, name in _selected_cards(session, card_ids):
@@ -57,7 +55,7 @@ def preview_add(
 
 
 def add_to_collection(
-    session: Session, card_ids: list[str], *, owner: int | None = None
+    session: Session, card_ids: list[str], *, owner: int
 ) -> SelectionResultResponse:
     """Add one non-foil copy of each selected card to My Collection."""
     cards = _selected_cards(session, card_ids)
@@ -69,7 +67,7 @@ def add_to_collection(
 
 
 def delete_from_collection(
-    session: Session, card_ids: list[str], *, owner: int | None = None
+    session: Session, card_ids: list[str], *, owner: int
 ) -> SelectionResultResponse:
     """Completely remove the selected owned cards from My Collection and binders."""
     cards = _selected_cards(session, card_ids)
@@ -89,7 +87,7 @@ def add_to_binder(
     *,
     new_name: str,
     binder_id: int | None,
-    owner: int | None = None,
+    owner: int,
 ) -> SelectionResultResponse:
     """Add the owned selected cards to a binder, creating the binder when ``new_name`` is given."""
     cards = _selected_cards(session, card_ids)
@@ -102,7 +100,7 @@ def add_to_binder(
     elif binder_id is None:
         raise ServiceError("Choose a binder or enter a new name")
     elif not collection.is_custom_binder(session, binder_id, owner=owner):
-        raise ServiceError("Binder not found")
+        raise ServiceError("Binder not found", 404)
     for card_id in members:
         collection.add_membership(session, binder_id, card_id, owner=owner)
     collection.touch_binder(session, binder_id, owner=owner)
@@ -126,7 +124,7 @@ def add_to_deck(
     *,
     new_name: str,
     deck_id: int | None,
-    owner: int | None = None,
+    owner: int,
 ) -> SelectionResultResponse:
     """Add one main-deck copy of each selected card to a deck, creating it when named."""
     cards = _selected_cards(session, card_ids)
@@ -135,7 +133,7 @@ def add_to_deck(
     elif deck_id is None:
         raise ServiceError("Choose a deck or enter a new name")
     elif decks_repo.get_deck(session, deck_id, owner=owner) is None:
-        raise ServiceError("Deck not found")
+        raise ServiceError("Deck not found", 404)
     for _card_id, name in cards:
         if name is None:
             continue

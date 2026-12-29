@@ -19,6 +19,7 @@ class CollectionEntry(Base):
     is_foil: Mapped[bool | None]
     added_at: Mapped[datetime | None]
     updated_at: Mapped[datetime | None]
+    owner_id: Mapped[int]
 
 
 class CollectionGroup(Base):
@@ -33,6 +34,7 @@ class CollectionGroup(Base):
     set_code: Mapped[str | None]
     created_at: Mapped[datetime | None]
     updated_at: Mapped[datetime | None]
+    owner_id: Mapped[int]
 
 
 class BinderCard(Base):

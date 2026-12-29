@@ -36,6 +36,7 @@ PUBLIC_ENDPOINTS = frozenset(
         "catalog.view_card_detail",
         "catalog.api_card_names",
         "catalog.api_card_by_name",
+        "settings.set_currency",  # an anonymous visitor's choice lives in a cookie only
         "search.search_cards",
         "search.card_search_api",
         "accounts.login",
@@ -111,6 +112,12 @@ def _guard() -> ResponseReturnValue | None:
         return error_response(401, "Log in to use this.")
     target = request.full_path if request.method == "GET" else None
     return redirect(url_for("accounts.login", next=target.rstrip("?") if target else None))
+
+
+def viewer_id() -> int | None:
+    """The signed-in user's id, or None for an anonymous visitor (public pages)."""
+    owner = current_user.id
+    return int(owner) if owner is not None else None
 
 
 def current_owner_id() -> int:

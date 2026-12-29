@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from magic_collector.models import User
 from magic_collector.repositories import users
+from magic_collector.services import collection
 from magic_collector.services.errors import ServiceError
 
 _hasher = PasswordHasher()
@@ -84,7 +85,8 @@ def create_user(
 
 
 def _create_own_collection(session: Session, user: User) -> None:
-    """Hook for per-user data a new account starts with (My Collection, ticket 29)."""
+    """Every new account starts with its own, empty My Collection (ticket 29)."""
+    collection.ensure_default_group(session, owner=user.id)
 
 
 def change_password(session: Session, user: User, current: str, new: str) -> None:

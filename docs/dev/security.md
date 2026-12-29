@@ -32,6 +32,7 @@ The app runs locally today and is built to be hosted later (spec D3). It guards 
 - The session is cleared on login and logout. Logout is POST only (CSRF-protected).
 - Login and sign-up posts are rate limited (`RATE_LIMIT_LOGIN`).
 - `AUTH_MODE=local-single-user` signs every request in as the built-in local user through a Flask-Login request loader. `config.py` refuses that mode on a non-loopback host.
+- Ownership (ticket 29): every owned query is scoped to the signed-in user (`docs/dev/database.md`, "Ownership in queries"). Another user's rows answer 404, the same as missing rows, so ids do not leak. Uploads are served only to the user whose binder or deck uses them. `tests/web/test_ownership.py` checks every owned route.
 - Tests: `client` is signed in as the test user (`TEST_USERNAME`); `anon_client` is not. `client.login_as(id)` and `client.logout()` switch users.
 
 ## No state changes over GET

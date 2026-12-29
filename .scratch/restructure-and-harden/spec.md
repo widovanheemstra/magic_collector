@@ -138,7 +138,7 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [26](issues/26-strict-csp.md) | Strict Content-Security-Policy | 24, 25 | ready-for-human |
 | [27](issues/27-mobile-pwa.md) | Mobile layout and installable PWA | 25 | ready-for-agent |
 | [28](issues/28-users-and-login.md) | User accounts, login and local single-user mode | 19, 20, 21, 22 | done |
-| [29](issues/29-per-user-ownership.md) | Per-user collections, binders, decks and settings | 28 | ready-for-agent |
+| [29](issues/29-per-user-ownership.md) | Per-user collections, binders, decks and settings | 28 | done |
 | [30](issues/30-documentation-pass.md) | Final documentation pass and changelog | 01–29, 32 (except 31) | ready-for-agent |
 | [31](issues/31-card-images-git-history.md) | Decide on removing card images from the git history | 05 | needs-info |
 | [32](issues/32-strict-type-checks.md) | Set the correct strict type checks | 13 | ready-for-agent |

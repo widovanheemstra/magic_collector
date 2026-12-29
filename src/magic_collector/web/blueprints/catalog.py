@@ -18,6 +18,7 @@ from magic_collector.schemas.responses import (
 )
 from magic_collector.services import catalog, catalog_sync
 from magic_collector.web import limits
+from magic_collector.web.auth import current_owner_id, viewer_id
 from magic_collector.web.context import current_currency
 from magic_collector.web.validation import json_errors
 
@@ -32,14 +33,17 @@ RATE_LIMITED_MESSAGE = "Scryfall is rate limiting us (HTTP 429). Wait a few minu
 def index() -> ResponseReturnValue:
     """Home overview: collection stats, binders, recent additions and recent sets."""
     return render_template(
-        "index.html", **catalog.home_overview(db.get_session(), current_currency())
+        "index.html",
+        **catalog.home_overview(db.get_session(), current_currency(), owner=current_owner_id()),
     )
 
 
 @bp.route("/sets")
 def view_sets() -> ResponseReturnValue:
     """View all sets with owned/synced stats."""
-    return render_template("sets.html", **catalog.sets_overview(db.get_session()))
+    return render_template(
+        "sets.html", **catalog.sets_overview(db.get_session(), owner=viewer_id())
+    )
 
 
 @bp.route("/cards/<set_code>")
@@ -51,6 +55,7 @@ def view_cards_by_set(set_code: str) -> ResponseReturnValue:
         current_currency(),
         request.args.get("sort", "collector"),
         owned_only=bool(request.args.get("owned")),
+        owner=viewer_id(),
     )
     if context is None:
         return redirect(url_for("catalog.view_sets"))
@@ -78,7 +83,7 @@ def _back_link(set_code: str | None) -> tuple[str | None, str | None]:
 @bp.route("/card/<card_id>")
 def view_card_detail(card_id: str) -> ResponseReturnValue:
     """View detailed information for a specific card."""
-    detail = catalog.card_detail(db.get_session(), card_id, current_currency())
+    detail = catalog.card_detail(db.get_session(), card_id, current_currency(), owner=viewer_id())
     if detail is None:
         return render_template("card_detail.html", card=None)
     back_url, back_label = _back_link(detail.set_info.code if detail.set_info else None)
@@ -167,7 +172,7 @@ def add_set_to_collection(set_code: str) -> ResponseReturnValue:
     except ValidationError as exc:
         return json_errors(exc)
     with db.unit_of_work() as session:
-        result = catalog.add_set_to_collection(session, choice.set_code)
+        result = catalog.add_set_to_collection(session, choice.set_code, owner=current_owner_id())
     if not result.success:
         return MessageResponse(success=False, message=result.message).model_dump()
     return AddedResponse(

@@ -162,7 +162,10 @@ def fresh_db():
             "INSERT INTO users (id, username, password_hash, is_admin) VALUES (?, ?, ?, 1)",
             (TEST_USER_ID, TEST_USERNAME, _test_password_hash()),
         )
-        conn.execute("INSERT INTO collection_groups (name) VALUES ('My Collection')")
+        conn.execute(
+            "INSERT INTO collection_groups (name, owner_id) VALUES ('My Collection', ?)",
+            (TEST_USER_ID,),
+        )
         conn.commit()
     yield
 
@@ -322,21 +325,40 @@ class Seed:
                 conn.commit()
         return row["id"]
 
-    def binder(self, name):
+    def user(self, username="other", password_hash=None, is_admin=False):
+        """Create another user with their own My Collection; returns the user id."""
+        with closing(connect()) as conn:
+            conn.execute(
+                "INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, ?)",
+                (username, password_hash, int(is_admin)),
+            )
+            user_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            conn.execute(
+                "INSERT INTO collection_groups (name, owner_id) VALUES ('My Collection', ?)",
+                (user_id,),
+            )
+            conn.commit()
+            return user_id
+
+    def binder(self, name, owner=TEST_USER_ID):
         """Create a custom binder (hand-picked selection); returns its id."""
         with closing(connect()) as conn:
-            conn.execute("INSERT INTO collection_groups (name) VALUES (?)", (name,))
+            conn.execute(
+                "INSERT INTO collection_groups (name, owner_id) VALUES (?, ?)", (name, owner)
+            )
             conn.commit()
             return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
 
-    def my_collection(self):
-        """Id of My Collection, the pool row the baseline migration creates."""
+    def my_collection(self, owner=TEST_USER_ID):
+        """Id of the owner's My Collection (the pool's group)."""
         with closing(connect()) as conn:
             return conn.execute(
-                "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
+                "SELECT id FROM collection_groups WHERE set_code IS NULL "
+                "AND name = 'My Collection' AND owner_id = ?",
+                (owner,),
             ).fetchone()[0]
 
-    def quantity(self, card_id, quantity, is_foil=False, group_id=None):
+    def quantity(self, card_id, quantity, is_foil=False, group_id=None, owner=TEST_USER_ID):
         """Add `quantity` copies of a card to the pool (foil/non-foil split).
 
         My Collection is the default target. When `group_id` names a custom
@@ -346,14 +368,16 @@ class Seed:
         with closing(connect()) as conn:
             if group_id is None:
                 group_id = conn.execute(
-                    "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"
+                    "SELECT id FROM collection_groups WHERE set_code IS NULL "
+                    "AND name = 'My Collection' AND owner_id = ?",
+                    (owner,),
                 ).fetchone()["id"]
             conn.execute(
-                "INSERT INTO user_collection (card_id, quantity, is_foil) "
-                "VALUES (?, ?, ?) "
-                "ON CONFLICT(card_id, is_foil) "
+                "INSERT INTO user_collection (card_id, quantity, is_foil, owner_id) "
+                "VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(owner_id, card_id, is_foil) "
                 "DO UPDATE SET quantity = quantity + excluded.quantity",
-                (card_id, quantity, int(is_foil)),
+                (card_id, quantity, int(is_foil), owner),
             )
             group_row = conn.execute(
                 "SELECT set_code, name FROM collection_groups WHERE id = ?", (group_id,)
@@ -365,15 +389,17 @@ class Seed:
                 )
             conn.commit()
 
-    def deck(self, name, main=(), sideboard=(), format="standard", description=""):
+    def deck(
+        self, name, main=(), sideboard=(), format="standard", description="", owner=TEST_USER_ID
+    ):
         """Create a deck with main/sideboard card rows; returns the deck id.
 
         Card entries are (name, quantity) tuples or plain names (quantity 1).
         """
         with closing(connect()) as conn:
             conn.execute(
-                "INSERT INTO decks (name, description, format) VALUES (?, ?, ?)",
-                (name, description, format),
+                "INSERT INTO decks (name, description, format, owner_id) VALUES (?, ?, ?, ?)",
+                (name, description, format, owner),
             )
             deck_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
             for entries, is_sideboard in ((main, 0), (sideboard, 1)):

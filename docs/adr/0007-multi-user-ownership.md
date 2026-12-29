@@ -24,3 +24,7 @@ The surface tickets (16–21) move code to the new layers and give repositories 
 
 - Sharing will be a separate record (item, owner, visibility) added later; read-only share pages must not expose other data of the owner.
 - Local single-user mode ([ADR 0005](0005-deployments-and-security-model.md)) uses one built-in owner.
+
+## Status
+
+Implemented in ticket 29 (revision `0005_owner_id`). Anonymous visitors are `owner=None` and own nothing.

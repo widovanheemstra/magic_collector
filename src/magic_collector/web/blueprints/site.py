@@ -7,6 +7,7 @@ from flask.typing import ResponseReturnValue
 
 from magic_collector import db
 from magic_collector.services import collection
+from magic_collector.web.auth import viewer_id
 from magic_collector.web.headers import THEME_DEMO_CSP
 
 bp = Blueprint("site", __name__)
@@ -36,7 +37,7 @@ def favicon() -> ResponseReturnValue:
 @bp.app_context_processor
 def inject_navigation() -> dict[str, Any]:
     """Navigation data for the shell: binders with counts, totals and the active destination."""
-    context = collection.sidebar_context(db.get_session())
+    context = collection.sidebar_context(db.get_session(), owner=viewer_id())
     context["nav_active"] = NAV_ACTIVE_BY_ENDPOINT.get(request.endpoint or "", "")
     return context
 

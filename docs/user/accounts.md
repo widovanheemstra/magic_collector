@@ -29,6 +29,12 @@ Visitors can create their own account on `/signup` only when `ALLOW_SIGNUP=true`
 - If you forget a password, an administrator sets a new one: `uv run magic-collector set-password alice`.
 - The built-in local user has no password. To log in as that user after a switch to `accounts` mode, give it one with `set-password` first.
 
+## Data from before accounts
+
+Upgrading a database from before accounts (`magic-collector db upgrade`) gives every collection row, binder, deck and setting to the first user. When there is no user yet, the upgrade creates the built-in `local` user for them. In `local-single-user` mode nothing changes for you. To use that data in `accounts` mode, give the local user a password (`magic-collector set-password local`) and log in as `local`. New accounts start with their own empty My Collection.
+
 ## What is private
 
-Card pages, set pages and search are public: anyone can use them without an account. Everything else needs a login: the home page (anonymous visitors go to Sets), the collection, binders, decks, settings, uploads and the routes that fetch data from Scryfall. When you are not logged in, a private page sends you to the login page and back afterwards. A script call gets HTTP 401.
+Each user has their own collection, binders, decks and settings (theme and currency). Nobody else can see or change them: another user's binder or deck answers "not found". Uploaded tile images are served only to their owner. The card catalog is shared.
+
+Card pages, set pages and search are public: anyone can use them without an account. Without an account they show nothing as owned, and an anonymous visitor's currency choice is kept in a cookie only. Everything else needs a login: the home page (anonymous visitors go to Sets), the collection, binders, decks, settings, uploads and the routes that fetch data from Scryfall. When you are not logged in, a private page sends you to the login page and back afterwards. A script call gets HTTP 401.

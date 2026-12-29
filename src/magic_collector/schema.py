@@ -60,6 +60,11 @@ class JsonText(TypeDecorator[Any]):
 _NOW = text("CURRENT_TIMESTAMP")
 
 
+def _owner() -> Column[int]:
+    """The user who owns the row (ticket 29). Added by revision 0005, so it comes last."""
+    return Column("owner_id", Integer, ForeignKey("users.id"), nullable=False)
+
+
 def _created_at(name="created_at"):
     return Column(name, TIMESTAMP, server_default=_NOW)
 
@@ -177,7 +182,8 @@ user_collection = Table(
     Column("is_foil", Boolean, server_default=text("FALSE")),
     _created_at("added_at"),
     _created_at("updated_at"),
-    UniqueConstraint("card_id", "is_foil"),
+    _owner(),
+    UniqueConstraint("owner_id", "card_id", "is_foil", name="uq_user_collection_owner_card_finish"),
     Index("idx_user_collection_card_id", "card_id"),
     sqlite_autoincrement=True,
 )
@@ -193,6 +199,8 @@ decks = Table(
     _created_at("updated_at"),
     Column("image_url", Text),
     Column("image_card_id", Text),
+    _owner(),
+    Index("idx_decks_owner_id", "owner_id"),
     sqlite_autoincrement=True,
 )
 
@@ -216,9 +224,11 @@ collection_groups = Table(
     Column("name", Text, nullable=False),
     Column("image_url", Text),
     Column("image_card_id", Text),
-    Column("set_code", Text, ForeignKey("sets.code"), unique=True),
+    Column("set_code", Text, ForeignKey("sets.code")),
     _created_at(),
     _created_at("updated_at"),
+    _owner(),
+    UniqueConstraint("owner_id", "set_code", name="uq_collection_groups_owner_set"),
     sqlite_autoincrement=True,
 )
 
@@ -240,8 +250,10 @@ binder_cards = Table(
 settings = Table(
     "settings",
     metadata,
-    Column("key", Text, primary_key=True, nullable=True),
+    Column("key", Text, nullable=False),
     Column("value", Text),
+    _owner(),
+    PrimaryKeyConstraint("owner_id", "key", name="pk_settings"),
 )
 
 users = Table(

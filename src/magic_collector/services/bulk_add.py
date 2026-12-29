@@ -76,9 +76,7 @@ def resolve_lines(session: Session, lines: list[str], force_foil: bool) -> Resol
     return ResolveCardsResponse(rows=rows, total=sum(r.quantity for r in rows if r.ok))
 
 
-def bulk_add(
-    session: Session, group_id: int, items: list[BulkAddItem], *, owner: int | None = None
-) -> int:
+def bulk_add(session: Session, group_id: int, items: list[BulkAddItem], *, owner: int) -> int:
     """Add resolved cards to the pool and the binder; returns how many lines were added.
 
     Additive: quantities merge into existing pool rows. Items without a card id

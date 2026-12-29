@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from magic_collector.domain.mana import COLOR_ORDER
 from magic_collector.domain.search_text import normalize_search_text
 from magic_collector.models import Card, CardKeyword, CardSet, CollectionEntry
+from magic_collector.repositories.ownership import pool_of
 from magic_collector.schemas.requests import SearchQuery
 
 
@@ -46,7 +47,7 @@ def _qty(is_foil: bool) -> ColumnElement[int]:
     )
 
 
-def _conditions(query: SearchQuery) -> list[ColumnElement[bool]]:
+def _conditions(query: SearchQuery, owner: int | None) -> list[ColumnElement[bool]]:
     """The filters SQL can apply portably."""
     conds: list[ColumnElement[bool]] = []
     if query.q:
@@ -78,7 +79,7 @@ def _conditions(query: SearchQuery) -> list[ColumnElement[bool]]:
     if query.owned:
         conds.append(
             select(CollectionEntry.id)
-            .where(CollectionEntry.card_id == Card.id)
+            .where(CollectionEntry.card_id == Card.id, pool_of(owner))
             .correlate(Card)
             .exists()
         )
@@ -111,7 +112,9 @@ def _price_matcher(query: SearchQuery, price_key: str) -> Callable[[Any], bool]:
     return matches
 
 
-def _candidate_ids(session: Session, query: SearchQuery, price_key: str) -> list[str]:
+def _candidate_ids(
+    session: Session, query: SearchQuery, price_key: str, owner: int | None
+) -> list[str]:
     """Ids passing every filter, in result order, when some filter needs Python."""
     keyword_match = (
         select(CardKeyword.card_id)
@@ -129,7 +132,7 @@ def _candidate_ids(session: Session, query: SearchQuery, price_key: str) -> list
     )
     rows = session.execute(
         select(Card.id, Card.oracle_text, Card.prices, keyword_match, any_keyword)
-        .where(*_conditions(query))
+        .where(*_conditions(query, owner))
         .order_by(func.lower(Card.name), Card.id)
     )
     text = normalize_search_text(query.card_text)
@@ -156,10 +159,12 @@ class SearchPage:
     rows: list[tuple[Card, int, int]]
 
 
-def _with_quantities(session: Session, where: Sequence[ColumnElement[bool]]) -> Any:
+def _with_quantities(
+    session: Session, where: Sequence[ColumnElement[bool]], owner: int | None
+) -> Any:
     return (
         select(Card, _qty(False), _qty(True))
-        .outerjoin(CollectionEntry, CollectionEntry.card_id == Card.id)
+        .outerjoin(CollectionEntry, (CollectionEntry.card_id == Card.id) & pool_of(owner))
         .where(*where)
         .group_by(Card.id)
     )
@@ -172,26 +177,26 @@ def search_cards(
     price_key: str,
     page: int,
     per_page: int,
-    owner: int | None = None,
+    owner: int | None,
 ) -> SearchPage:
     """Run a search and return one page of cards with their pool quantities."""
     if _needs_python(query):
-        ids = _candidate_ids(session, query, price_key)
+        ids = _candidate_ids(session, query, price_key, owner)
         page_ids = ids[(page - 1) * per_page : page * per_page]
         if not page_ids:
             return SearchPage(len(ids), [])
         found = {
             card.id: (card, int(regular), int(foil))
             for card, regular, foil in session.execute(
-                _with_quantities(session, [Card.id.in_(page_ids)])
+                _with_quantities(session, [Card.id.in_(page_ids)], owner)
             )
         }
         return SearchPage(len(ids), [found[i] for i in page_ids if i in found])
 
-    conds = _conditions(query)
+    conds = _conditions(query, owner)
     total = session.scalar(select(func.count()).select_from(Card).where(*conds)) or 0
     rows = session.execute(
-        _with_quantities(session, conds)
+        _with_quantities(session, conds, owner)
         .order_by(func.lower(Card.name), Card.id)
         .limit(per_page)
         .offset((page - 1) * per_page)
@@ -200,13 +205,13 @@ def search_cards(
 
 
 def picker_matches(
-    session: Session, text: str, limit: int, *, owner: int | None = None
+    session: Session, text: str, limit: int, *, owner: int | None
 ) -> list[tuple[Card, int]]:
     """Cards whose name or type line contains ``text``, with copies owned, by name."""
     pattern = like_pattern(text)
     rows = session.execute(
         select(Card, _qty(False) + _qty(True))
-        .outerjoin(CollectionEntry, CollectionEntry.card_id == Card.id)
+        .outerjoin(CollectionEntry, (CollectionEntry.card_id == Card.id) & pool_of(owner))
         .where(
             or_(
                 Card.name.ilike(pattern, escape="\\"),
@@ -220,12 +225,12 @@ def picker_matches(
     return [(card, int(owned)) for card, owned in rows]
 
 
-def set_picker_rows(session: Session, *, owner: int | None = None) -> list[tuple[str, str, bool]]:
+def set_picker_rows(session: Session, *, owner: int | None) -> list[tuple[str, str, bool]]:
     """Every set as ``(code, name, owned)``; owned means a card of it is in the pool."""
     owned = (
         select(CollectionEntry.id)
         .join(Card, Card.id == CollectionEntry.card_id)
-        .where(Card.set_code == CardSet.code)
+        .where(Card.set_code == CardSet.code, pool_of(owner))
         .correlate(CardSet)
         .exists()
     )

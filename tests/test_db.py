@@ -30,20 +30,24 @@ def test_connections_enforce_foreign_keys_and_use_wal():
 
 def test_unit_of_work_commits_on_success():
     with _APP.app_context(), db.unit_of_work() as session:
-        session.execute(text("INSERT INTO settings (key, value) VALUES ('uow', 'yes')"))
+        session.execute(
+            text("INSERT INTO settings (key, value, owner_id) VALUES ('uow', 'yes', 1)")
+        )
     assert _setting("uow") == "yes"
 
 
 def test_unit_of_work_rolls_back_on_error():
     with _APP.app_context(), pytest.raises(RuntimeError), db.unit_of_work() as session:
-        session.execute(text("INSERT INTO settings (key, value) VALUES ('uow', 'no')"))
+        session.execute(text("INSERT INTO settings (key, value, owner_id) VALUES ('uow', 'no', 1)"))
         raise RuntimeError("boom")
     assert _setting("uow") is None
 
 
 def test_unit_of_work_works_outside_an_app_context():
     with db.unit_of_work() as session:
-        session.execute(text("INSERT INTO settings (key, value) VALUES ('uow', 'ctx')"))
+        session.execute(
+            text("INSERT INTO settings (key, value, owner_id) VALUES ('uow', 'ctx', 1)")
+        )
     assert _setting("uow") == "ctx"
 
 
@@ -63,7 +67,9 @@ def test_legacy_code_shares_the_request_session_connection():
     (one writer, no lock fight) and closing it does not end the session's."""
     with _APP.app_context():
         session = db.get_session()
-        session.execute(text("INSERT INTO settings (key, value) VALUES ('shared', '1')"))
+        session.execute(
+            text("INSERT INTO settings (key, value, owner_id) VALUES ('shared', '1', 1)")
+        )
         raw = db.get_raw_connection()
         assert raw.execute("SELECT value FROM settings WHERE key = 'shared'").fetchone() == ("1",)
         raw.close()

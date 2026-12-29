@@ -47,7 +47,7 @@ class DeckNotFound(ServiceError):
         super().__init__("Deck not found", status=404)
 
 
-def require_deck(session: Session, deck_id: int, owner: int | None = None) -> Deck:
+def require_deck(session: Session, deck_id: int, owner: int | None) -> Deck:
     deck = repo.get_deck(session, deck_id, owner=owner)
     if deck is None:
         raise DeckNotFound
@@ -77,9 +77,7 @@ def best_prices(session: Session, names: Sequence[str], currency: str = "USD") -
     }
 
 
-def value_of(
-    session: Session, deck_id: int, currency: str = "USD", *, owner: int | None = None
-) -> float:
+def value_of(session: Session, deck_id: int, currency: str = "USD", *, owner: int | None) -> float:
     """Sum of best-printing price x quantity for every card of a deck (main and sideboard)."""
     totals = repo.name_totals(session, deck_id, owner=owner)
     return deck_value(totals, best_prices(session, [name for name, _ in totals], currency))
@@ -88,7 +86,7 @@ def value_of(
 # --- Deck list ----------------------------------------------------------------------------------
 
 
-def deck_list(session: Session, currency: str, *, owner: int | None = None) -> list[dict[str, Any]]:
+def deck_list(session: Session, currency: str, *, owner: int | None) -> list[dict[str, Any]]:
     """Every deck with its totals, value, ownership and colour pips (template ``decks.html``)."""
     main_by_deck: dict[int, list[tuple[str, int]]] = {}
     side_by_deck: dict[int, list[tuple[str, int]]] = {}
@@ -147,7 +145,7 @@ def deck_list(session: Session, currency: str, *, owner: int | None = None) -> l
 
 
 def card_rows(
-    session: Session, deck_id: int, currency: str = "USD", *, owner: int | None = None
+    session: Session, deck_id: int, currency: str = "USD", *, owner: int | None
 ) -> list[dict[str, Any]]:
     """Rows of the deck builder: per (name, zone) with the best printing's details,
     copies owned by name, price and cover image."""
@@ -176,7 +174,7 @@ def card_rows(
     return build_deck_rows(merged, best, owned, existing)
 
 
-def color_letters(session: Session, deck_id: int, *, owner: int | None = None) -> str:
+def color_letters(session: Session, deck_id: int, *, owner: int | None) -> str:
     """The distinct WUBRG colour letters across a deck's cards, in WUBRG order."""
     names = list(
         dict.fromkeys(
@@ -236,7 +234,7 @@ def deck_page(
     group_mode: str,
     missing: list[str],
     *,
-    owner: int | None = None,
+    owner: int | None,
 ) -> dict[str, Any]:
     """Template context of ``/deck/<id>``; raises :class:`DeckNotFound`."""
     found = repo.deck_with_artist(session, deck_id, owner=owner)
@@ -308,7 +306,7 @@ def deck_page(
     }
 
 
-def new_deck_page(session: Session, *, owner: int | None = None) -> dict[str, Any]:
+def new_deck_page(session: Session, *, owner: int | None) -> dict[str, Any]:
     """Template context of ``/deck/new``: an unsaved template deck."""
     deck_data = {
         "id": None,
@@ -348,7 +346,7 @@ def warnings_preview(
     currency: str,
     format_override: str | None,
     *,
-    owner: int | None = None,
+    owner: int | None,
 ) -> DeckWarningsResponse:
     """Playability warnings for a format without saving the deck; raises :class:`DeckNotFound`."""
     deck = require_deck(session, deck_id, owner)

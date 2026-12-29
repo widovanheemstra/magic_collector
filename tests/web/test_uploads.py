@@ -177,13 +177,15 @@ def test_old_static_uploads_are_moved_and_svgs_cleared(tmp_path, session, db, se
     (static / "group_images" / "mine-1.png").write_bytes(image_bytes())
     (static / "deck_images" / "evil-1.svg").write_bytes(SVG)
     db.execute(
-        "INSERT INTO collection_groups (name, image_url) VALUES ('Old', '/static/group_images/mine-1.png')"
+        "INSERT INTO collection_groups (name, image_url, owner_id) "
+        "VALUES ('Old', '/static/group_images/mine-1.png', 1)"
     )
     db.execute(
-        "INSERT INTO collection_groups (name, image_url) VALUES ('Gone', '/static/group_images/missing.png')"
+        "INSERT INTO collection_groups (name, image_url, owner_id) "
+        "VALUES ('Gone', '/static/group_images/missing.png', 1)"
     )
     db.execute(
-        "INSERT INTO decks (name, image_url) VALUES ('Evil', '/static/deck_images/evil-1.svg')"
+        "INSERT INTO decks (name, image_url, owner_id) VALUES ('Evil', '/static/deck_images/evil-1.svg', 1)"
     )
     db.commit()
 

@@ -8,6 +8,7 @@ from magic_collector import db
 from magic_collector.schemas.requests import CardPickerQuery, SearchQuery
 from magic_collector.services import search
 from magic_collector.web import limits
+from magic_collector.web.auth import viewer_id
 from magic_collector.web.context import current_currency
 from magic_collector.web.validation import json_errors
 
@@ -18,7 +19,7 @@ bp = Blueprint("search", __name__)
 def search_cards() -> ResponseReturnValue:
     """Advanced search: free text, structured fields and filters over the cards table."""
     context = search.search_page(
-        db.get_session(), SearchQuery.from_args(request.args), current_currency()
+        db.get_session(), SearchQuery.from_args(request.args), current_currency(), owner=viewer_id()
     )
     return render_template("search.html", **context)
 
@@ -36,4 +37,6 @@ def card_search_api() -> ResponseReturnValue:
         )
     except ValidationError as exc:
         return json_errors(exc)
-    return search.card_picker(db.get_session(), query, current_currency()).model_dump()
+    return search.card_picker(
+        db.get_session(), query, current_currency(), owner=viewer_id()
+    ).model_dump()

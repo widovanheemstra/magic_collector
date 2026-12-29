@@ -52,7 +52,7 @@ def run_search(
     currency: str,
     *,
     per_page: int = SEARCH_PAGE_SIZE,
-    owner: int | None = None,
+    owner: int | None,
 ) -> SearchResults:
     """Run a search; the requested page is clamped to the last page."""
     key = price_key(currency)
@@ -82,7 +82,7 @@ def _set_tag_label(name: str) -> str:
 
 
 def search_page(
-    session: Session, query: SearchQuery, currency: str, *, owner: int | None = None
+    session: Session, query: SearchQuery, currency: str, *, owner: int | None
 ) -> dict[str, Any]:
     """Template context of ``/search``."""
     res = run_search(session, query, currency, owner=owner)
@@ -147,7 +147,7 @@ def _first_image(view: dict[str, Any]) -> str | None:
 
 
 def deck_search(
-    session: Session, query: SearchQuery, currency: str, *, owner: int | None = None
+    session: Session, query: SearchQuery, currency: str, *, owner: int | None
 ) -> DeckSearchResponse:
     """Advanced-search results for the deck builder's search panel."""
     res = run_search(session, query, currency, owner=owner)
@@ -170,7 +170,7 @@ def deck_search(
 
 
 def card_picker(
-    session: Session, query: CardPickerQuery, currency: str, *, owner: int | None = None
+    session: Session, query: CardPickerQuery, currency: str, *, owner: int | None
 ) -> CardPickerResponse:
     """Up to 15 cards matching the typed text, for the deck add panel and tile picker."""
     text = normalize_card_name(query.q) or ""

@@ -48,7 +48,7 @@ class RefreshPlan:
         return len(self.fresh_stamps)
 
 
-def plan_refresh(session: Session, *, owner: int | None = None) -> RefreshPlan:
+def plan_refresh(session: Session, *, owner: int | None) -> RefreshPlan:
     """Split the owned cards into those to refresh and those refreshed within 24 h."""
     card_ids: list[str] = []
     fresh: list[str | None] = []

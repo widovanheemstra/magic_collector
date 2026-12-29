@@ -18,6 +18,7 @@ from magic_collector.schemas.responses import DeckRenamedResponse, MessageRespon
 from magic_collector.services import deck_pages, decks, search
 from magic_collector.services.errors import ServiceError
 from magic_collector.web import limits
+from magic_collector.web.auth import current_owner_id
 from magic_collector.web.context import current_currency
 from magic_collector.web.uploads import UploadRejected, prepared_upload, store
 from magic_collector.web.validation import json_body, json_errors, service_failure
@@ -29,7 +30,8 @@ bp = Blueprint("decks", __name__)
 def view_decks() -> ResponseReturnValue:
     """All decks with ownership stats."""
     return render_template(
-        "decks.html", decks=deck_pages.deck_list(db.get_session(), current_currency())
+        "decks.html",
+        decks=deck_pages.deck_list(db.get_session(), current_currency(), owner=current_owner_id()),
     )
 
 
@@ -41,7 +43,7 @@ def add_deck() -> ResponseReturnValue:
     except ValidationError as exc:
         return json_errors(exc)
     with db.unit_of_work() as session:
-        decks.create_from_json(session, body)
+        decks.create_from_json(session, body, owner=current_owner_id())
     return MessageResponse(success=True, message="Deck added successfully").model_dump()
 
 
@@ -52,8 +54,11 @@ def delete_deck() -> ResponseReturnValue:
         body = DeckIdRequest.model_validate(json_body())
     except ValidationError as exc:
         return json_errors(exc)
-    with db.unit_of_work() as session:
-        decks.delete(session, body.deck_id)
+    try:
+        with db.unit_of_work() as session:
+            decks.delete(session, body.deck_id, owner=current_owner_id())
+    except ServiceError as error:
+        return service_failure(error)
     return MessageResponse(success=True, message="Deck deleted successfully").model_dump()
 
 
@@ -61,7 +66,7 @@ def delete_deck() -> ResponseReturnValue:
 def delete_all_decks() -> ResponseReturnValue:
     """Delete every deck."""
     with db.unit_of_work() as session:
-        count = decks.delete_all(session)
+        count = decks.delete_all(session, owner=current_owner_id())
     return MessageResponse(
         success=True, message=f"Successfully deleted {count} decks from the database"
     ).model_dump()
@@ -72,7 +77,7 @@ def clear_deck(deck_id: int) -> ResponseReturnValue:
     """Remove every card from a deck without deleting the deck."""
     try:
         with db.unit_of_work() as session:
-            decks.clear(session, deck_id)
+            decks.clear(session, deck_id, owner=current_owner_id())
     except ServiceError as error:
         return service_failure(error)
     return MessageResponse(success=True, message="Deck emptied").model_dump()
@@ -84,7 +89,11 @@ def deck_warnings_api(deck_id: int) -> ResponseReturnValue:
     """Preview playability warnings for a format without saving the deck."""
     try:
         result = deck_pages.warnings_preview(
-            db.get_session(), deck_id, current_currency(), request.args.get("format")
+            db.get_session(),
+            deck_id,
+            current_currency(),
+            request.args.get("format"),
+            owner=current_owner_id(),
         )
     except deck_pages.DeckNotFound:
         return jsonify({"warnings": [], "error": "Deck not found"}), 404
@@ -102,6 +111,7 @@ def deck_view(deck_id: int) -> ResponseReturnValue:
             current_currency(),
             request.args.get("group", "type"),
             missing,
+            owner=current_owner_id(),
         )
     except deck_pages.DeckNotFound:
         return "Deck not found", 404
@@ -117,7 +127,7 @@ def deck_edit(deck_id: int) -> ResponseReturnValue:
 @bp.route("/deck/new")
 def deck_new() -> ResponseReturnValue:
     """Open an unsaved template deck in the builder (not stored until saved)."""
-    context = deck_pages.new_deck_page(db.get_session())
+    context = deck_pages.new_deck_page(db.get_session(), owner=current_owner_id())
     return render_template("deck_view.html", currency=current_currency(), **context)
 
 
@@ -130,7 +140,9 @@ def deck_cards(deck_id: int) -> ResponseReturnValue:
         return json_errors(exc)
     try:
         with db.unit_of_work() as session:
-            result = decks.set_card(session, deck_id, change, current_currency())
+            result = decks.set_card(
+                session, deck_id, change, current_currency(), owner=current_owner_id()
+            )
     except ServiceError as error:
         return service_failure(error)
     return result.model_dump()
@@ -141,7 +153,7 @@ def add_deck_to_collection(deck_id: int) -> ResponseReturnValue:
     """Make the pool hold the deck's cards, in a "Deck: <name>" binder."""
     try:
         with db.unit_of_work() as session:
-            result = decks.add_to_collection(session, deck_id)
+            result = decks.add_to_collection(session, deck_id, owner=current_owner_id())
     except ServiceError as error:
         return service_failure(error)
     return result.model_dump()
@@ -155,7 +167,7 @@ def save_deck_draft() -> ResponseReturnValue:
     except ValidationError as exc:
         return json_errors(exc)
     with db.unit_of_work() as session:
-        result = decks.save_draft(session, body)
+        result = decks.save_draft(session, body, owner=current_owner_id())
     return result.model_dump()
 
 
@@ -168,7 +180,7 @@ def deck_rename_api(deck_id: int) -> ResponseReturnValue:
         return json_errors(exc)
     try:
         with db.unit_of_work() as session:
-            decks.rename(session, deck_id, body.name)
+            decks.rename(session, deck_id, body.name, owner=current_owner_id())
     except ServiceError as error:
         return service_failure(error)
     return DeckRenamedResponse(name=body.name).model_dump()
@@ -182,7 +194,9 @@ def deck_advanced_search_api() -> ResponseReturnValue:
         query = SearchQuery.from_args(request.args, strict=True)
     except ValidationError as exc:
         return json_errors(exc)
-    return search.deck_search(db.get_session(), query, current_currency()).model_dump()
+    return search.deck_search(
+        db.get_session(), query, current_currency(), owner=current_owner_id()
+    ).model_dump()
 
 
 @bp.route("/update_deck", methods=["POST"])
@@ -198,7 +212,7 @@ def update_deck() -> ResponseReturnValue:
         return service_failure(ServiceError(f"Image not saved: {exc}"))
     try:
         with db.unit_of_work() as session:
-            result = decks.save_form(session, form)
+            result = decks.save_form(session, form, owner=current_owner_id())
     except ServiceError as error:
         return service_failure(error)
     if image and result.deck_id is not None:
@@ -206,5 +220,5 @@ def update_deck() -> ResponseReturnValue:
         # deck is committed, so a failed save never leaves an orphan file.
         saved_url = store("decks", result.deck_id, image)
         with db.unit_of_work() as session:
-            decks.set_uploaded_cover(session, result.deck_id, saved_url)
+            decks.set_uploaded_cover(session, result.deck_id, saved_url, owner=current_owner_id())
     return result.model_dump()

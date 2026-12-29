@@ -21,6 +21,7 @@ class Deck(Base):
     updated_at: Mapped[datetime | None]
     image_url: Mapped[str | None]
     image_card_id: Mapped[str | None]
+    owner_id: Mapped[int]
 
 
 class DeckCard(Base):

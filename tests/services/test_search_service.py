@@ -1,7 +1,11 @@
 """Search service: filters, paging and the card picker, on the portable SQLAlchemy path."""
 
+from conftest import TEST_USER_ID
+
 from magic_collector.schemas.requests import CardPickerQuery, SearchQuery
 from magic_collector.services import search
+
+OWNER = TEST_USER_ID
 
 
 class Args(dict):
@@ -17,7 +21,9 @@ def _query(**args):
 
 
 def _names(session, **args):
-    return [r["name"] for r in search.run_search(session, _query(**args), "USD").results]
+    return [
+        r["name"] for r in search.run_search(session, _query(**args), "USD", owner=OWNER).results
+    ]
 
 
 def test_query_parsing_is_lenient_about_bad_values():
@@ -44,12 +50,13 @@ def test_price_bounds_compare_numbers_not_text(session, sample_data):
 
 def test_price_filter_follows_the_display_currency(session, sample_data):
     q = _query(price_min="2.50")
-    usd = [r["name"] for r in search.run_search(session, q, "USD").results]
-    eur = [r["name"] for r in search.run_search(session, q, "EUR").results]
+    usd = [r["name"] for r in search.run_search(session, q, "USD", owner=OWNER).results]
+    eur = [r["name"] for r in search.run_search(session, q, "EUR", owner=OWNER).results]
     assert usd == ["Steel Guardian"]
     assert eur == ["Steel Guardian"]  # 2.60 EUR
     assert [
-        r["name"] for r in search.run_search(session, _query(price_min="2.65"), "EUR").results
+        r["name"]
+        for r in search.run_search(session, _query(price_min="2.65"), "EUR", owner=OWNER).results
     ] == []
 
 
@@ -70,7 +77,7 @@ def test_abilities_use_keywords_and_fall_back_to_text_only_without_keywords(sess
 
 
 def test_owned_filter_and_quantities(session, sample_data):
-    result = search.run_search(session, _query(owned="1"), "USD")
+    result = search.run_search(session, _query(owned="1"), "USD", owner=OWNER)
     assert [r["name"] for r in result.results] == ["Ember Bolt", "Steel Guardian", "Tide Caller"]
     ember = result.results[0]
     assert (ember["qty_regular"], ember["qty_foil"]) == (3, 1)
@@ -80,9 +87,9 @@ def test_paging_clamps_to_the_last_page_and_keeps_filters_in_links(session, seed
     seed.set("tst")
     for i in range(65):
         seed.card(f"Card {i:02d}", collector_number=str(i))
-    first = search.run_search(session, _query(), "USD")
+    first = search.run_search(session, _query(), "USD", owner=OWNER)
     assert (first.total_results, first.total_pages, len(first.results)) == (65, 2, 60)
-    past_end = search.run_search(session, _query(page="9", rarity="common"), "USD")
+    past_end = search.run_search(session, _query(page="9", rarity="common"), "USD", owner=OWNER)
     assert (past_end.page, len(past_end.results)) == (2, 5)
     assert "rarity=common" in past_end.filters_qs(page="1")
 
@@ -91,7 +98,7 @@ def test_python_filtered_results_page_too(session, seed):
     seed.set("tst")
     for i in range(65):
         seed.card(f"Card {i:02d}", collector_number=str(i), oracle_text="Draw a card.")
-    page_two = search.run_search(session, _query(text="draw", page="2"), "USD")
+    page_two = search.run_search(session, _query(text="draw", page="2"), "USD", owner=OWNER)
     assert (page_two.total_results, len(page_two.results)) == (65, 5)
 
 
@@ -106,17 +113,22 @@ def test_colour_modes(session, seed):
 
 
 def test_card_picker_orders_owned_first_and_caps_results(session, sample_data):
-    picker = search.card_picker(session, CardPickerQuery(q="e"), "USD")
+    picker = search.card_picker(session, CardPickerQuery(q="e"), "USD", owner=OWNER)
     assert picker.results == []  # one character is too short
-    names = [r.name for r in search.card_picker(session, CardPickerQuery(q="er"), "USD").results]
+    names = [
+        r.name
+        for r in search.card_picker(session, CardPickerQuery(q="er"), "USD", owner=OWNER).results
+    ]
     assert names == ["Ember Bolt", "Tide Caller"]
-    only = search.card_picker(session, CardPickerQuery(q="er", scope="owned_only"), "USD")
+    only = search.card_picker(
+        session, CardPickerQuery(q="er", scope="owned_only"), "USD", owner=OWNER
+    )
     assert all(r.own > 0 for r in only.results)
 
 
 def test_deck_search_lists_keywords(session, seed):
     seed.set("tst")
     seed.card("Flier", keywords=["Flying"])
-    result = search.deck_search(session, _query(name="flier"), "USD")
+    result = search.deck_search(session, _query(name="flier"), "USD", owner=OWNER)
     assert result.results[0].abilities == ["Flying"]
     assert result.engine == "SQLite"
