@@ -18,7 +18,7 @@ from magic_collector.schemas.responses import DeckRenamedResponse, MessageRespon
 from magic_collector.services import deck_pages, decks, search
 from magic_collector.services.errors import ServiceError
 from magic_collector.web.context import current_currency
-from magic_collector.web.uploads import save_deck_image
+from magic_collector.web.uploads import UploadRejected, prepared_upload, store
 from magic_collector.web.validation import json_body, json_errors, service_failure
 
 bp = Blueprint("decks", __name__)
@@ -190,16 +190,18 @@ def update_deck() -> ResponseReturnValue:
     except ValidationError as exc:
         return json_errors(exc)
     try:
+        image = prepared_upload()
+    except UploadRejected as exc:
+        return service_failure(ServiceError(f"Image not saved: {exc}"))
+    try:
         with db.unit_of_work() as session:
             result = decks.save_form(session, form)
     except ServiceError as error:
         return service_failure(error)
-    upload = request.files.get("image_file")
-    if upload and upload.filename and result.deck_id is not None:
-        # The file is written only after the deck is committed, so a failed save
-        # never leaves an orphan upload behind.
-        saved_url = save_deck_image(upload, result.deck_id, form.name)
-        if saved_url:
-            with db.unit_of_work() as session:
-                decks.set_uploaded_cover(session, result.deck_id, saved_url)
+    if image and result.deck_id is not None:
+        # The image was checked before the save and is written only after the
+        # deck is committed, so a failed save never leaves an orphan file.
+        saved_url = store("decks", result.deck_id, image)
+        with db.unit_of_work() as session:
+            decks.set_uploaded_cover(session, result.deck_id, saved_url)
     return result.model_dump()

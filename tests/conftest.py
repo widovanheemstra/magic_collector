@@ -46,6 +46,7 @@ _SETTINGS = Settings(
     database_url=f"sqlite:///{DATABASE}",
     secret_key="test-secret",
     instance_dir=os.path.join(_TMP_DIR, "instance"),
+    upload_dir=os.path.join(_TMP_DIR, "uploads"),
 )
 migrate.upgrade_database(_SETTINGS.database_url)
 _APP = create_app(_SETTINGS)
@@ -130,6 +131,15 @@ def fresh_db():
 def client(monkeypatch):
     """Flask test client driving the app end to end (sends CSRF tokens)."""
     return _APP.test_client()
+
+
+@pytest.fixture
+def upload_dir():
+    """The test upload folder, emptied before the test."""
+    root = _SETTINGS.upload_path
+    shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(root, exist_ok=True)
+    return root
 
 
 @pytest.fixture

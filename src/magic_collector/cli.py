@@ -3,6 +3,7 @@
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from magic_collector import create_app
 from magic_collector.config import Settings
@@ -99,6 +100,22 @@ def _backfill_a_prefix(settings: Settings) -> int:
     return 0
 
 
+def _move_uploads(settings: Settings) -> int:
+    from magic_collector import db
+    from magic_collector.services import upload_move
+
+    if not _require_current_database(settings):
+        return 1
+    db.configure(settings)
+    static_root = str(Path(__file__).resolve().parent / "static")
+    with db.unit_of_work() as session:
+        report = upload_move.move_static_uploads(session, static_root, settings.upload_path)
+    print(f"Moved {report.moved} upload(s) to {settings.upload_path}.")
+    for item in report.refused:
+        print(f"Not moved, tile image cleared: {item}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="magic-collector", description="Magic: The Gathering collection manager."
@@ -116,6 +133,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     bulk_parser.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
     sub.add_parser("backfill-a-prefix", help='normalize stored "A-" Arena card names (idempotent)')
+    sub.add_parser(
+        "move-uploads",
+        help="move tile uploads from static/ into UPLOAD_DIR and update their URLs (idempotent)",
+    )
     args = parser.parse_args(argv)
 
     if args.command is None:
@@ -127,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
         return _load_bulk(Settings(), assume_yes=args.yes)
     if args.command == "backfill-a-prefix":
         return _backfill_a_prefix(Settings())
+    if args.command == "move-uploads":
+        return _move_uploads(Settings())
     if args.command == "db":
         if args.db_command == "upgrade":
             return _db_upgrade(Settings())

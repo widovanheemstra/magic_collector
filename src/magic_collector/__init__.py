@@ -22,6 +22,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app = Flask(__name__)
     app.config["SETTINGS"] = settings
     security.init_app(app, settings)
+    app.config["MAX_CONTENT_LENGTH"] = settings.max_upload_mb * 1024 * 1024
 
     db.init_app(app, settings)
     if not migrate.is_current(settings.database_url):
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         search,
         selection,
         site,
+        uploads,
     )
     from magic_collector.web.blueprints import settings as settings_blueprint
 
@@ -51,6 +53,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         search.bp,
         selection.bp,
         decks.bp,
+        uploads.bp,
     ):
         app.register_blueprint(blueprint)
     if settings.debug:

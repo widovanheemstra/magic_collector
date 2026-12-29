@@ -42,7 +42,14 @@ Never redirect to a raw `Referer` header or a `next` parameter. Use `security.sa
 
 ## Uploads
 
-To be written (ticket 23).
+- `storage/uploads.py` is the only code that reads or stores an uploaded file. Routes call it through `web/uploads.py` (`prepared_upload()`, then `store()`).
+- The content decides, not the file name. Pillow decodes the file (`verify()`, then open again), and the format must be JPEG, PNG, WebP or GIF. SVG is never accepted: it can carry script.
+- Limits: each side at most 4096 pixels (a bigger image is also refused as a decompression bomb), at most 200 animation frames, and the whole request at most `MAX_UPLOAD_MB` (default 5 MB). A bigger request gets HTTP 413.
+- The image is re-encoded before it is stored, which drops EXIF, GPS and other metadata. Animated GIF and WebP keep their frames.
+- Check the image **before** the first write. A refused image then saves nothing, and the file is written only after the binder or deck is committed, so a failed save leaves no orphan file.
+- Files go to `UPLOAD_DIR` (default `instance/uploads/`), outside the code tree, under a generated name (`binders/binder-<id>-<random>.<ext>`). The upload's own file name is never used.
+- `/uploads/<kind>/<name>` serves only names that match that pattern, with the fixed `Content-Type` of the extension, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
+- `magic-collector move-uploads` moves uploads from before ticket 23 (`static/group_images/`, `static/deck_images/`) into `UPLOAD_DIR` with the same checks. An SVG or a missing file is not moved: the tile loses its image, and the old file is left in place.
 
 ## Headers and CSP
 

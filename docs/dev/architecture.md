@@ -15,11 +15,14 @@ src/magic_collector/
 ├── migrate.py           `db upgrade` and the startup check
 ├── migrations/          Alembic environment and revisions (0001_baseline)
 ├── models/              ORM models: catalog (sets, cards, history), collection (pool, binders), deck, setting
-├── web/blueprints/      one blueprint per moved surface (settings, catalog, collection); uploads.py, validation.py
+├── web/                 blueprints/ (one per surface, plus site and uploads), validation.py (input parsing helpers),
+│                        context.py (current_currency), security.py (secret key, CSRF, safe redirects),
+│                        uploads.py (request file -> storage)
+├── storage/             uploads.py: the only code that checks and stores uploaded files (UPLOAD_DIR)
 ├── domain/              pure code: no Flask, no database, no network (see below)
 ├── schemas/             Pydantic models: scryfall, requests, responses
-├── repositories/        all queries (cards, collection, decks, history, settings)
-├── services/            use cases (catalog, catalog_sync, collection, bulk_add, price_refresh, pricing, card_views, a_prefix_backfill, preferences, database_stats)
+├── repositories/        all queries (cards, collection, decks, history, search, settings, tile_images)
+├── services/            use cases (catalog, catalog_sync, collection, bulk_add, price_refresh, pricing, card_views, a_prefix_backfill, preferences, database_stats, selection, search, deck_pages, decks, upload_move)
 ├── integrations/        one module per external system (scryfall.py: typed, validated, rate-limited)
 ├── templates/  static/
 scripts/                 smoke test and icon generator (the loaders are CLI commands)
@@ -27,7 +30,7 @@ tests/                   conftest.py, web/ (HTTP seam), domain/ (unit), integrat
 app.py                   compatibility shim for `uv run app.py` and `from app import ...`
 ```
 
-Layers point one way: web -> services -> repositories -> database, and everything may use `domain`. `domain` imports nothing from the other layers.
+Layers point one way: web -> services -> repositories -> database, and everything may use `domain`. `domain` imports nothing from the other layers. `storage/` is infrastructure like `db.py`: `web/uploads.py` and the upload-move service use it.
 
 ## The domain package
 

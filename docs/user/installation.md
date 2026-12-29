@@ -34,3 +34,13 @@ A database from before the single-pool collection change (binders with their own
 ## Where the database is
 
 `DATABASE_URL` (default `sqlite:///magic_collector.db`) in the environment or `.env`. See [configuration.md](configuration.md).
+
+## Uploaded tile images from an older version
+
+Older versions stored uploaded binder and deck images in `src/magic_collector/static/group_images/` and `static/deck_images/`. They now live in `UPLOAD_DIR` (default `instance/uploads/`). Run this once after upgrading:
+
+```bash
+uv run magic-collector move-uploads
+```
+
+Each image is checked and moved, and its binder or deck is updated. SVG images are no longer accepted, so a tile that used one loses its image (the old file stays where it was). Upload a JPEG, PNG, WebP or GIF instead.

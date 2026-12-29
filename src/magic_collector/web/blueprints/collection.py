@@ -5,6 +5,7 @@ from collections.abc import Callable
 from flask import (
     Blueprint,
     Response,
+    flash,
     redirect,
     render_template,
     request,
@@ -28,7 +29,7 @@ from magic_collector.schemas.responses import AddedResponse, MessageResponse, Qu
 from magic_collector.services import bulk_add, collection, price_refresh
 from magic_collector.services.collection import SORT_MODES, VIEW_STYLES, BinderError
 from magic_collector.web.context import current_currency
-from magic_collector.web.uploads import save_group_image
+from magic_collector.web.uploads import UploadRejected, prepared_upload, store
 from magic_collector.web.validation import (
     flash_invalid,
     json_body,
@@ -171,14 +172,17 @@ def create_collection_group() -> ResponseReturnValue:
     except ValidationError as exc:
         flash_invalid(exc)
         return redirect(url_for("collection.view_collection"))
+    try:
+        image = prepared_upload()
+    except UploadRejected as exc:
+        flash(f"Image not saved: {exc}", "error")
+        return redirect(url_for("collection.view_collection"))
     with db.unit_of_work() as session:
         group_id = collection.create_binder(session, form.name, form.image_url)
-    upload = request.files.get("image_file")
-    if upload and upload.filename:
-        saved_url = save_group_image(upload, group_id, form.name)
-        if saved_url:
-            with db.unit_of_work() as session:
-                collection.set_binder_image(session, group_id, saved_url)
+    if image:
+        saved_url = store("binders", group_id, image)
+        with db.unit_of_work() as session:
+            collection.set_binder_image(session, group_id, saved_url)
     return redirect(url_for("collection.view_collection_group", group_id=group_id))
 
 
@@ -221,14 +225,17 @@ def update_collection_group(group_id: int) -> ResponseReturnValue:
     except ValidationError as exc:
         flash_invalid(exc)
         return redirect(back)
-    image_url = form.image_url
-    upload = request.files.get("image_file")
-    if upload and upload.filename:
-        saved_url = save_group_image(upload, group_id, form.name)
-        if saved_url:
-            image_url = saved_url
+    try:
+        image = prepared_upload()
+    except UploadRejected as exc:
+        flash(f"Image not saved: {exc}", "error")
+        return redirect(back)
     with db.unit_of_work() as session:
-        collection.update_binder(session, group_id, form.name, image_url)
+        collection.update_binder(session, group_id, form.name, form.image_url)
+    if image:
+        saved_url = store("binders", group_id, image)
+        with db.unit_of_work() as session:
+            collection.set_binder_image(session, group_id, saved_url)
     return redirect(back)
 
 

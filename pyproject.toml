@@ -99,6 +99,8 @@ module = [
     "magic_collector.services.selection",
     "magic_collector.services.decks",
     "magic_collector.services.deck_pages",
+    "magic_collector.services.upload_move",
+    "magic_collector.storage.*",
     "magic_collector.services.errors",
 ]
 disallow_untyped_defs = true
