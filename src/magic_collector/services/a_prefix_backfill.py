@@ -6,13 +6,14 @@ the rest are repaired in place from their stored data.
 
 import json
 import sqlite3
+from typing import Any
 
 from magic_collector import db
 from magic_collector.domain.card_names import normalize_card_faces, normalize_card_name
 from magic_collector.services.catalog_sync import fetch_card_record, store_card
 
 
-def _card_needs_a_prefix_fix(name, card_faces_json):
+def _card_needs_a_prefix_fix(name: str | None, card_faces_json: str | None) -> bool:
     """True when the stored card name or any stored face name carries "A-"."""
     if normalize_card_name(name or "") != (name or ""):
         return True
@@ -32,7 +33,7 @@ def _card_needs_a_prefix_fix(name, card_faces_json):
     return False
 
 
-def backfill_a_prefix_cards():
+def backfill_a_prefix_cards() -> dict[str, Any]:
     """Re-fetch stored cards whose names still carry the "A-" prefix by Scryfall id.
 
     Each affected row is re-fetched through the Scryfall client and stored

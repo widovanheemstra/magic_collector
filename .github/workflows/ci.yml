@@ -26,6 +26,11 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
+      - name: mypy --strict on the pure layers
+        run: >-
+          uv run mypy --strict --follow-imports=silent
+          src/magic_collector/domain src/magic_collector/schemas
+          src/magic_collector/services src/magic_collector/storage
       - run: uv run pytest --cov
       - run: uv run pip-audit --skip-editable
 

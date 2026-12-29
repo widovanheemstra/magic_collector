@@ -22,6 +22,21 @@ repos:
         entry: uv run ruff format
         language: system
         types: [python]
+      - id: mypy
+        name: mypy (lenient baseline)
+        entry: uv run mypy
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: mypy-strict
+        name: mypy --strict (domain, schemas, services, storage)
+        entry: >-
+          uv run mypy --strict --follow-imports=silent
+          src/magic_collector/domain src/magic_collector/schemas
+          src/magic_collector/services src/magic_collector/storage
+        language: system
+        types: [python]
+        pass_filenames: false
       - id: uv-lock-check
         name: uv lock --check
         entry: uv lock --check

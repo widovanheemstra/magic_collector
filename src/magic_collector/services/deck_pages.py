@@ -15,6 +15,8 @@ from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.deck_rules import (
     DECK_GROUP_LABELS,
     DECK_GROUP_MODES,
+    CardDetails,
+    DeckRow,
     build_card_info,
     build_deck_rows,
     color_letters_from_identities,
@@ -146,7 +148,7 @@ def deck_list(session: Session, currency: str, *, owner: int | None) -> list[dic
 
 def card_rows(
     session: Session, deck_id: int, currency: str = "USD", *, owner: int | None
-) -> list[dict[str, Any]]:
+) -> list[DeckRow]:
     """Rows of the deck builder: per (name, zone) with the best printing's details,
     copies owned by name, price and cover image."""
     entries = repo.card_entries(session, deck_id, owner=owner)
@@ -154,7 +156,7 @@ def card_rows(
         return []
     merged = merge_deck_entries(entries)
     names = list(dict.fromkeys(n for n, _, _ in merged if n))
-    best: dict[str | None, dict[str, Any]] = {}
+    best: dict[str | None, CardDetails] = {}
     for name, card in cards_repo.best_by_names(session, names).items():
         images = card.image_uris or {}
         best[name] = {
@@ -199,15 +201,15 @@ def stored_formats(session: Session) -> list[str]:
 def warnings_for(
     session: Session,
     format_name: str | None,
-    main_cards: Sequence[dict[str, Any]],
-    side_cards: Sequence[dict[str, Any]],
-) -> list[Any]:
+    main_cards: Sequence[DeckRow],
+    side_cards: Sequence[DeckRow],
+) -> list[str]:
     """Non-blocking playability warnings for a deck in the given format.
 
     The rows come from an owner-scoped read; legalities are shared catalog data,
     so it takes no ``owner``.
     """
-    names = sorted({r["name"] for r in [*main_cards, *side_cards]})
+    names = sorted({r["name"] for r in [*main_cards, *side_cards] if r["name"]})
     info = build_card_info(cards_repo.legality_rows(session, names))
     return deck_warnings(format_name, main_cards, side_cards, info)
 
@@ -250,7 +252,7 @@ def deck_page(
     side_total = sum(r["quantity"] for r in side_cards)
     required = main_total + side_total
     owned_copies = sum(min(r["in_collection"], r["quantity"]) for r in rows if not r["missing"])
-    missing_names = sorted({r["name"] for r in rows if r["missing"]})
+    missing_names = sorted({r["name"] for r in rows if r["missing"] and r["name"]})
     unique_cards = len({r["name"] for r in rows})
     colors = color_letters(session, deck_id, owner=owner)
     preview = next(

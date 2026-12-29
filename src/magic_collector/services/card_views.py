@@ -1,17 +1,16 @@
 """Card rows shaped for the templates: images, faces and prices in both finishes."""
 
-from typing import Any
-
 from sqlalchemy.orm import Session
 
 from magic_collector.domain.pricing import line_total
+from magic_collector.domain.views import CardView
 from magic_collector.models import Card
 from magic_collector.services.pricing import price_with_fallback
 
 
 def card_view(
     session: Session, card: Card, qty_regular: int = 0, qty_foil: int = 0, currency: str = "USD"
-) -> dict[str, Any]:
+) -> CardView:
     """A card as a dict for the collection and set views.
 
     Carries the resolved image and face data, the owned quantities and both

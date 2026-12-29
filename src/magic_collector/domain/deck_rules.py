@@ -1,7 +1,7 @@
 """Deck rules: format expectations, playability warnings, grouping and the mana curve."""
 
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
-from typing import Any, Literal, NamedTuple
+from typing import Literal, NamedTuple, TypedDict
 
 from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.jsonfields import parse_json_or_none
@@ -108,8 +108,68 @@ MULTICOLOUR_TITLE = "Multicoloured"
 COLOURLESS_TITLE = "Colourless"
 UNKNOWN_TITLE = "Unknown"
 
-Row = dict[str, Any]
-CardInfo = dict[str, dict[str, Any]]
+
+class CardDetails(TypedDict):
+    """The best printing's details of a card name, for a deck row."""
+
+    name: str | None
+    type_line: str | None
+    mana_cost: str | None
+    cmc: float
+    price: float | None
+    image: str | None
+    colors: list[str]
+
+
+class DeckLine(TypedDict):
+    """The part of a deck row the warnings read."""
+
+    name: str | None
+    quantity: int
+
+
+class DeckRow(TypedDict):
+    """One deck builder row: a card name in one zone, with details and ownership."""
+
+    name: str | None
+    quantity: int
+    is_sideboard: bool
+    type_line: str
+    mana_cost: str
+    cmc: float
+    price: float | None
+    image: str | None
+    colors: list[str]
+    in_collection: int
+    fully_owned: bool
+    missing: bool
+
+
+class DeckGroup(TypedDict):
+    """A titled group of deck rows (by type, colour, mana value or name)."""
+
+    title: str
+    rows: list[DeckRow]
+
+
+class CurveBucket(TypedDict):
+    """One bar of the mana curve."""
+
+    label: str
+    count: int
+    pct: int
+
+
+class CardInfoEntry(TypedDict):
+    """Legality and identity facts of a card name, merged over its printings."""
+
+    legalities: dict[str, str]
+    color_identity: list[str]
+    type_line: str
+
+
+CardInfo = dict[str, CardInfoEntry]
+Row = DeckRow
 
 
 def order_formats(formats: Iterable[str]) -> list[str]:
@@ -154,14 +214,16 @@ def build_card_info(rows: Iterable[tuple[str, str | None, str | None, str | None
         )
         parsed_legalities = parse_json_or_none(legalities) or {}
         if isinstance(parsed_legalities, dict):
-            info["legalities"].update(parsed_legalities)
+            info["legalities"].update(
+                {str(fmt): str(status) for fmt, status in parsed_legalities.items()}
+            )
     return card_info
 
 
 def deck_warnings(
     format_name: str | None,
-    main_cards: Sequence[Row],
-    side_cards: Sequence[Row],
+    main_cards: Sequence[DeckLine] | Sequence[DeckRow],
+    side_cards: Sequence[DeckLine] | Sequence[DeckRow],
     card_info: CardInfo,
 ) -> list[str]:
     """Non-blocking playability warnings for a deck in its selected format.
@@ -176,7 +238,7 @@ def deck_warnings(
     label = format_display_name(fmt)
     warnings: list[str] = []
 
-    names = sorted({r["name"] for r in list(main_cards) + list(side_cards)})
+    names = sorted({r["name"] for r in [*main_cards, *side_cards] if r["name"]})
     banned = []
     for name in names:
         info = card_info.get(name)
@@ -205,20 +267,23 @@ def deck_warnings(
             (
                 r["name"]
                 for r in main_cards
-                if is_legendary_creature(card_info.get(r["name"], {}).get("type_line"))
+                if r["name"]
+                and r["name"] in card_info
+                and is_legendary_creature(card_info[r["name"]]["type_line"])
             ),
             None,
         )
         if commander:
-            cmd_identity = set(card_info.get(commander, {}).get("color_identity", []))
+            cmd_identity = set(card_info[commander]["color_identity"])
             outside = []
             seen = set()
             for r in main_cards:
                 name = r["name"]
-                if name in seen:
+                if not name or name in seen:
                     continue
                 seen.add(name)
-                identity = set(card_info.get(name, {}).get("color_identity", []))
+                entry = card_info.get(name)
+                identity = set(entry["color_identity"]) if entry else set()
                 if not identity.issubset(cmd_identity):
                     outside.append(name)
             if outside:
@@ -231,20 +296,20 @@ def deck_warnings(
     return warnings
 
 
-def _deck_row_sort_key(r: Row) -> tuple[str, Any]:
-    return (r["name"].lower(), r.get("cmc") or 0)
+def _deck_row_sort_key(r: Row) -> tuple[str, float]:
+    return ((r["name"] or "").lower(), r.get("cmc") or 0)
 
 
 def _finish_groups(
     buckets: dict[str, list[Row]],
     titles: Sequence[str],
-    key: Callable[[Row], Any] = _deck_row_sort_key,
-) -> list[dict[str, Any]]:
+    key: Callable[[Row], tuple[str, float] | str] = _deck_row_sort_key,
+) -> list[DeckGroup]:
     """Turn {title: rows} into the ordered [{'title', 'rows'}] list for the template.
 
     Follows `titles`, then appends any leftover buckets in order.
     """
-    ordered = []
+    ordered: list[DeckGroup] = []
     seen = set()
     for title in titles:
         if title in buckets:
@@ -256,17 +321,17 @@ def _finish_groups(
     return ordered
 
 
-def group_deck_rows_by_type(rows: Iterable[Row]) -> list[dict[str, Any]]:
+def group_deck_rows_by_type(rows: Iterable[Row]) -> list[DeckGroup]:
     """Group deck rows by the first type word (Creature -> Creatures, ...)."""
     buckets: dict[str, list[Row]] = {}
     for r in rows:
         first = (r["type_line"] or "Unknown").split(" ")[0]
         title = DECK_TYPE_PLURAL.get(first, first + "s")
         buckets.setdefault(title, []).append(r)
-    return _finish_groups(buckets, DECK_TYPE_ORDER, key=lambda r: r["name"].lower())
+    return _finish_groups(buckets, DECK_TYPE_ORDER, key=lambda r: (r["name"] or "").lower())
 
 
-def _group_deck_rows_by_color(rows: Iterable[Row]) -> list[dict[str, Any]]:
+def _group_deck_rows_by_color(rows: Iterable[Row]) -> list[DeckGroup]:
     """Single colours in WUBRG order, then Multicoloured, Colourless, Unknown.
 
     Cards the local database has no data for land in Unknown: their colours
@@ -289,7 +354,7 @@ def _group_deck_rows_by_color(rows: Iterable[Row]) -> list[dict[str, Any]]:
     return _finish_groups(buckets, titles)
 
 
-def _group_deck_rows_by_cmc(rows: Iterable[Row]) -> list[dict[str, Any]]:
+def _group_deck_rows_by_cmc(rows: Iterable[Row]) -> list[DeckGroup]:
     """Mana value buckets 0..7+; cards unknown locally land in Unknown."""
     buckets: dict[str, list[Row]] = {}
     for r in rows:
@@ -303,7 +368,7 @@ def _group_deck_rows_by_cmc(rows: Iterable[Row]) -> list[dict[str, Any]]:
     return _finish_groups(buckets, titles)
 
 
-def _group_deck_rows_by_name(rows: Iterable[Row]) -> list[dict[str, Any]]:
+def _group_deck_rows_by_name(rows: Iterable[Row]) -> list[DeckGroup]:
     """Alphabetical buckets by first letter; anything else goes to '#'.
 
     Cards unknown locally are still grouped by the name typed into the deck.
@@ -317,7 +382,7 @@ def _group_deck_rows_by_name(rows: Iterable[Row]) -> list[dict[str, Any]]:
     return _finish_groups(buckets, titles)
 
 
-def group_deck_rows(rows: Iterable[Row], mode: str = "type") -> list[dict[str, Any]]:
+def group_deck_rows(rows: Iterable[Row], mode: str = "type") -> list[DeckGroup]:
     """Group deck rows for the builder list. mode: type | color | cmc | name."""
     if mode == "color":
         return _group_deck_rows_by_color(rows)
@@ -338,7 +403,7 @@ def color_letters_from_identities(identities: Iterable[str | None]) -> str:
     return "".join(sorted(letters, key=COLOR_ORDER.index))
 
 
-def deck_curve(rows: Iterable[Row]) -> list[dict[str, Any]]:
+def deck_curve(rows: Iterable[Row]) -> list[CurveBucket]:
     """Mana curve buckets (0..7+) weighted by quantity; main deck only."""
     counts: dict[str, int] = {}
     for r in rows:
@@ -384,7 +449,7 @@ def merge_deck_entries(
 
 def build_deck_rows(
     entries: Iterable[tuple[str | None, int, bool]],
-    best: Mapping[str | None, Row],
+    best: Mapping[str | None, CardDetails],
     owner: Mapping[str | None, int],
     existing: Container[str | None],
 ) -> list[Row]:
@@ -401,7 +466,7 @@ def build_deck_rows(
     """
     rows: list[Row] = []
     for name, quantity, is_sideboard in entries:
-        info = best.get(
+        info: CardDetails = best.get(
             name,
             {
                 "name": name,

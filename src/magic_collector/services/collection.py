@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from magic_collector.domain.card_images import card_id_from_image_url
 from magic_collector.domain.jsonfields import parse_json_or_none
 from magic_collector.domain.sorting import sort_binder_cards
+from magic_collector.domain.views import CardView
 from magic_collector.repositories import collection as repo
 from magic_collector.repositories import decks as decks_repo
 from magic_collector.services.card_views import card_view
@@ -300,7 +301,7 @@ def overview(
 
     binders: list[dict[str, Any]] = []
     set_rows: list[dict[str, Any]] = []
-    all_cards: list[dict[str, Any]] = []
+    all_cards: list[CardView] = []
     total_collection_value = pool_value
 
     if view_mode == "groups":

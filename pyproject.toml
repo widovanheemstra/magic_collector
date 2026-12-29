@@ -68,52 +68,11 @@ convention = "google"
 python_version = "3.13"
 files = ["src/magic_collector"]
 ignore_missing_imports = true
-# Lenient baseline. domain/ is strict; the new schemas/ and services/ modules are strict too (ticket 16); ticket 32 sets the rest.
-
-[[tool.mypy.overrides]]
-module = "magic_collector.domain.*"
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-disallow_untyped_calls = true
-disallow_any_generics = true
-check_untyped_defs = true
-no_implicit_optional = true
-warn_return_any = true
-warn_unused_ignores = true
-no_implicit_reexport = true
-strict_equality = true
-disallow_untyped_decorators = true
-
-[[tool.mypy.overrides]]
-module = [
-    "magic_collector.schemas.*",
-    "magic_collector.services.preferences",
-    "magic_collector.services.database_stats",
-    "magic_collector.services.catalog",
-    "magic_collector.services.collection",
-    "magic_collector.services.bulk_add",
-    "magic_collector.services.price_refresh",
-    "magic_collector.services.pricing",
-    "magic_collector.services.card_views",
-    "magic_collector.services.search",
-    "magic_collector.services.selection",
-    "magic_collector.services.decks",
-    "magic_collector.services.deck_pages",
-    "magic_collector.services.upload_move",
-    "magic_collector.storage.*",
-    "magic_collector.services.errors",
-]
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-disallow_untyped_calls = true
-disallow_any_generics = true
-check_untyped_defs = true
-no_implicit_optional = true
-warn_return_any = true
-warn_unused_ignores = true
-no_implicit_reexport = true
-strict_equality = true
-disallow_untyped_decorators = true
+# Lenient baseline for the whole package (`uv run mypy`). The pure layers get the
+# full --strict set in a second run (ticket 32); --strict cannot be set per module:
+#   uv run mypy --strict --follow-imports=silent src/magic_collector/domain \
+#     src/magic_collector/schemas src/magic_collector/services src/magic_collector/storage
+# CI and pre-commit run both. A new module under those folders is strict at once.
 
 [tool.coverage.run]
 source = ["magic_collector"]

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from magic_collector.domain.card_images import card_image_uris
 from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.pricing import price_key
+from magic_collector.domain.views import CardView
 from magic_collector.repositories import search as repo
 from magic_collector.schemas.requests import SEARCH_PAGE_SIZE, CardPickerQuery, SearchQuery
 from magic_collector.schemas.responses import (
@@ -32,7 +33,7 @@ class SearchResults:
     """One page of search results and the paging facts around it."""
 
     query: SearchQuery
-    results: list[dict[str, Any]]
+    results: list[CardView]
     total_results: int
     page: int
     per_page: int
@@ -134,7 +135,7 @@ def search_page(
     }
 
 
-def _first_image(view: dict[str, Any]) -> str | None:
+def _first_image(view: CardView) -> str | None:
     images = view.get("image_uris")
     if isinstance(images, dict) and (images.get("small") or images.get("normal")):
         return images.get("small") or images.get("normal")

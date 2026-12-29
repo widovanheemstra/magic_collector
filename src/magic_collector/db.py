@@ -14,7 +14,9 @@ This is the only module that opens SQLite connections.
 """
 
 import logging
+from collections.abc import Callable
 from contextlib import contextmanager
+from typing import Any
 
 from flask import g, has_app_context
 from sqlalchemy import create_engine, event, inspect
@@ -131,24 +133,25 @@ class RawConnection:
 
     __slots__ = ("_conn", "_release")
 
-    def __init__(self, conn, release):
+    def __init__(self, conn: Any, release: Callable[[], None] | None) -> None:
         object.__setattr__(self, "_conn", conn)
         object.__setattr__(self, "_release", release)
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         return getattr(self._conn, name)
 
-    def __setattr__(self, name, value):
+    def __setattr__(self, name: str, value: Any) -> None:
         setattr(self._conn, name, value)
 
-    def __enter__(self):
+    def __enter__(self) -> "RawConnection":
         self._conn.__enter__()
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> Any:
         return self._conn.__exit__(*exc)
 
-    def close(self):
+    def close(self) -> None:
+        """Release the connection when this wrapper opened it."""
         if self._release is not None:
             release = self._release
             object.__setattr__(self, "_release", None)

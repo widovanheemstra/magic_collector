@@ -31,7 +31,7 @@ web/blueprints  ->  services  ->  repositories  ->  models
 3. Build JSON from `schemas/responses.py` (`DatabaseStatsResponse(...).model_dump()`), not from a hand-written dict.
 4. Keep URLs unchanged. Register the blueprint in `create_app` and use `url_for('<blueprint>.<endpoint>')` in templates.
 
-`mypy` runs strict on `schemas/` and on the new service modules (`pyproject.toml`, `[tool.mypy.overrides]`); add new modules to that list.
+`mypy --strict` runs over `domain/`, `schemas/`, `services/` and `storage/` (a second run next to the lenient baseline; see `pyproject.toml` and `docs/dev/testing.md`). A new module in those folders is strict at once; nothing to register. Row shapes passed between services and `domain/` are `TypedDict`s (`domain/views.py`, `domain/deck_rules.py`).
 
 ## Schema changes
 
