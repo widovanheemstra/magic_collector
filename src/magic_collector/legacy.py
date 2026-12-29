@@ -24,7 +24,7 @@ from magic_collector.domain.card_images import (
     card_image_uris,
     is_full_card_image,
 )
-from magic_collector.domain.card_names import normalize_card_faces, normalize_card_name
+from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.deck_rules import (
     DECK_GROUP_LABELS,
     DECK_GROUP_MODES,
@@ -60,7 +60,7 @@ from magic_collector.domain.search_text import normalize_search_text
 from magic_collector.domain.sorting import RARITY_ORDER, collector_key, sort_binder_cards
 from magic_collector.integrations import scryfall as scryfall_client
 from magic_collector.integrations.scryfall import ScryfallError, ScryfallRateLimited
-from magic_collector.services.catalog_sync import upsert_card
+from magic_collector.services import catalog_sync
 
 logger = logging.getLogger(__name__)
 
@@ -435,102 +435,6 @@ def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency="USD", *, cursor
     }
 
 
-def get_scryfall_sets():
-    """Fetch all sets from Scryfall API"""
-    try:
-        response = scryfall_client.request("GET", "/sets")
-        response.raise_for_status()
-        return response.json()
-    except ScryfallRateLimited:
-        raise
-    except (requests.RequestException, ScryfallError) as e:
-        logger.warning(f"Error fetching sets: {e}")
-        return None
-
-
-def get_cards_by_set(set_code):
-    """Fetch cards for a specific set from Scryfall API"""
-    try:
-        url = f"/cards/search?q=set:{set_code}"
-        all_cards = []
-
-        while url:
-            response = scryfall_client.request("GET", url)
-            response.raise_for_status()
-            data = response.json()
-            all_cards.extend(data.get("data", []))
-
-            # Check if there are more pages
-            if data.get("has_more"):
-                url = data.get("next_page")
-            else:
-                url = None
-
-        return all_cards
-    except ScryfallRateLimited:
-        raise
-    except (requests.RequestException, ScryfallError) as e:
-        logger.warning(f"Error fetching cards for set {set_code}: {e}")
-        return []
-
-
-def get_card_from_scryfall(card_id):
-    """Fetch a specific card from Scryfall API by ID"""
-    try:
-        response = scryfall_client.request("GET", f"/cards/{card_id}")
-        response.raise_for_status()
-        return response.json()
-    except requests.HTTPError as e:
-        # Removed cards (e.g. Arena "A-" cards) return 404; callers fall back gracefully.
-        if getattr(e.response, "status_code", None) != 404:
-            logger.warning(f"Error fetching card {card_id} from Scryfall: {e}")
-        return None
-    except ScryfallRateLimited:
-        raise
-    except (requests.RequestException, ScryfallError) as e:
-        logger.warning(f"Error fetching card {card_id} from Scryfall: {e}")
-        return None
-
-
-def store_sets(sets_data):
-    """Store sets data in the database"""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-
-    for set_data in sets_data:
-        cursor.execute(
-            """
-            INSERT OR REPLACE INTO sets (
-                id, code, name, set_type, released_at, block_code, block,
-                parent_set_code, card_count, digital, foil_only, nonfoil_only,
-                scryfall_uri, uri, icon_svg_uri, search_uri, printed_size
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-            (
-                set_data.get("id"),
-                set_data.get("code"),
-                set_data.get("name"),
-                set_data.get("set_type"),
-                set_data.get("released_at"),
-                set_data.get("block_code"),
-                set_data.get("block"),
-                set_data.get("parent_set_code"),
-                set_data.get("card_count"),
-                set_data.get("digital", False),
-                set_data.get("foil_only", False),
-                set_data.get("nonfoil_only", False),
-                set_data.get("scryfall_uri"),
-                set_data.get("uri"),
-                set_data.get("icon_svg_uri"),
-                set_data.get("search_uri"),
-                set_data.get("printed_size"),
-            ),
-        )
-
-    conn.commit()
-    conn.close()
-
-
 def get_default_group_id():
     """Return the id of the default 'My Collection' group (created by the baseline migration)."""
     conn = get_raw_connection()
@@ -795,16 +699,6 @@ def price_with_fallback(cursor, card_name, prices_json, is_foil=False, currency=
     )
     twin_prices = [row[0] for row in cursor.fetchall()]
     return price_from_twins(prices_json, twin_prices, is_foil, currency)
-
-
-def store_cards(cards_data, set_code):
-    """Store cards data in the database"""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    for card_data in cards_data:
-        upsert_card(cursor, card_data, set_code)
-    conn.commit()
-    conn.close()
 
 
 @routes.route("/favicon.ico")
@@ -2130,35 +2024,33 @@ def search_cards():
 def fetch_sets():
     """Fetch and store sets from Scryfall API"""
     try:
-        sets_data = get_scryfall_sets()
+        count = catalog_sync.sync_sets()
     except ScryfallRateLimited as e:
         return jsonify({"success": False, "message": str(e)})
-    if sets_data and "data" in sets_data:
-        store_sets(sets_data["data"])
-        return jsonify(
-            {"success": True, "message": f"Fetched and stored {len(sets_data['data'])} sets"}
-        )
-    else:
+    except ScryfallError as e:
+        logger.warning("Error fetching sets: %s", e)
         return jsonify({"success": False, "message": "Failed to fetch sets"})
+    return jsonify({"success": True, "message": f"Fetched and stored {count} sets"})
 
 
 @routes.route("/fetch_cards/<set_code>", methods=["POST"])
 def fetch_cards(set_code):
     """Fetch and store cards for a specific set"""
     try:
-        cards_data = get_cards_by_set(set_code)
+        count = catalog_sync.sync_set_cards(set_code)
     except ScryfallRateLimited as e:
         return jsonify({"success": False, "message": str(e)})
-    if cards_data:
-        store_cards(cards_data, set_code)
+    except ScryfallError as e:
+        logger.warning("Error fetching cards for set %s: %s", set_code, e)
+        count = 0
+    if count:
         return jsonify(
             {
                 "success": True,
-                "message": f"Fetched and stored {len(cards_data)} cards for set {set_code}",
+                "message": f"Fetched and stored {count} cards for set {set_code}",
             }
         )
-    else:
-        return jsonify({"success": False, "message": f"Failed to fetch cards for set {set_code}"})
+    return jsonify({"success": False, "message": f"Failed to fetch cards for set {set_code}"})
 
 
 @routes.route("/api/card_names")
@@ -2323,15 +2215,20 @@ def add_set_to_collection(set_code):
         card_count = cursor.fetchone()[0]
         conn.close()
         if card_count == 0:
-            cards_data = get_cards_by_set(set_code)
-            if not cards_data:
+            try:
+                fetched = catalog_sync.sync_set_cards(set_code)
+            except ScryfallRateLimited:
+                raise
+            except ScryfallError as e:
+                logger.warning("Error fetching cards for set %s: %s", set_code, e)
+                fetched = 0
+            if not fetched:
                 return jsonify(
                     {
                         "success": False,
                         "message": f"No cards available for set {set_code} from Scryfall",
                     }
                 )
-            store_cards(cards_data, set_code)
 
         conn = get_raw_connection()
         cursor = conn.cursor()
@@ -3164,27 +3061,13 @@ def delete_all_decks():
         return jsonify({"success": False, "message": f"Error deleting decks: {str(e)}"})
 
 
-def store_single_card(card_data):
-    """Store a single card in the database; True when its fresh prices were kept."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    prices_kept = upsert_card(cursor, card_data)
-    conn.commit()
-    conn.close()
-    return prices_kept
-
-
 @routes.route("/refresh_card/<card_id>")
 def refresh_card(card_id):
     """Refresh card data from Scryfall API"""
     try:
-        # Get the card from Scryfall API
-        card_data = get_card_from_scryfall(card_id)
-        if not card_data:
+        prices_kept = catalog_sync.refresh_card(card_id)
+        if prices_kept is None:
             return "Card not found in Scryfall API", 404
-
-        # Store the updated card data
-        prices_kept = store_single_card(card_data)
 
         note = (
             " Its prices were skipped: we refresh prices at most once per 24 hours."
@@ -3411,7 +3294,7 @@ def deck_cards_route(deck_id):
 
         cursor.execute("SELECT COUNT(*) FROM cards WHERE name = ?", (name,))
         if cursor.fetchone()[0] == 0:
-            still_missing = sync_missing_cards_from_scryfall([name])
+            still_missing = catalog_sync.sync_missing_cards([name])
             if still_missing:
                 conn.close()
                 return jsonify({"success": False, "message": f'"{name}" not found on Scryfall'})
@@ -3532,7 +3415,7 @@ def add_deck_to_collection(deck_id):
 
         missing_set = set(validate_cards_in_database([name for name, _ in card_totals]))
         if missing_set:
-            missing_set = set(sync_missing_cards_from_scryfall(list(missing_set)))
+            missing_set = set(catalog_sync.sync_missing_cards(list(missing_set)))
 
         group_name = f"Deck: {deck_name}"
         conn = get_raw_connection()
@@ -3671,7 +3554,7 @@ def save_deck_draft():
     names = sorted({key[0] for key in merged})
     missing = validate_cards_in_database(names)
     if missing:
-        still_missing = sync_missing_cards_from_scryfall(missing)
+        still_missing = catalog_sync.sync_missing_cards(missing)
         missing_set = set(still_missing)
         merged = {k: q for k, q in merged.items() if k[0] not in missing_set}
         names = sorted({key[0] for key in merged})
@@ -3907,167 +3790,6 @@ def handle_scryfall_rate_limited(error):
     return rate_limited_response(error)
 
 
-def sync_missing_cards_from_scryfall(card_names):
-    """Try to fetch cards not yet in the local database from Scryfall and store them.
-
-    Returns the names that still couldn't be found (invalid names or Scryfall errors).
-    Raises ScryfallRateLimited when Scryfall keeps answering HTTP 429.
-    """
-    still_missing = []
-    for i in range(0, len(card_names), 75):
-        batch = [normalize_card_name(name) for name in card_names[i : i + 75]]
-        try:
-            response = scryfall_client.request(
-                "POST",
-                "/cards/collection",
-                json={"identifiers": [{"name": name} for name in batch]},
-            )
-            response.raise_for_status()
-            result = response.json()
-
-            for card_data in result.get("data", []):
-                store_single_card(card_data)
-
-            still_missing.extend(
-                item["name"] for item in result.get("not_found", []) if "name" in item
-            )
-        except ScryfallRateLimited:
-            # Not "card not found": let the route tell the user to try later.
-            raise
-        except Exception as e:
-            logger.warning(f"Error syncing cards from Scryfall: {e}")
-            still_missing.extend(batch)
-
-    return still_missing
-
-
-def _card_needs_a_prefix_fix(name, card_faces_json):
-    """True when the stored card name or any stored face name carries "A-"."""
-    if normalize_card_name(name or "") != (name or ""):
-        return True
-    if not card_faces_json:
-        return False
-    try:
-        faces = json.loads(card_faces_json)
-    except (json.JSONDecodeError, TypeError):
-        raw = str(card_faces_json)
-        return raw.lstrip().startswith("A-") or " A-" in raw
-    if isinstance(faces, list):
-        return any(
-            isinstance(face, dict)
-            and normalize_card_name(face.get("name") or "") != (face.get("name") or "")
-            for face in faces
-        )
-    return False
-
-
-def backfill_a_prefix_cards():
-    """Re-fetch stored cards whose names still carry the "A-" prefix by Scryfall id.
-
-    Each affected row is re-fetched through get_card_from_scryfall and stored
-    through the normalized single-card ingest path (store_single_card), which
-    corrects the name, card_faces and all card data while preserving the row's
-    original created_at. When Scryfall no longer serves the card (Arena "A-"
-    cards answer 404), the stored row is repaired in place: its name and face
-    names are normalized and all stored data (images, text, timestamps) kept.
-    Legacy deck card names referencing the old "A-" name are normalized too
-    (merging duplicates). Idempotent: a second run finds nothing left to fetch
-    or write.
-    """
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "SELECT id, created_at, name, card_faces FROM cards "
-        "WHERE name LIKE 'A-%' OR card_faces LIKE '%A-%'"
-    )
-    affected = [row for row in cursor.fetchall() if _card_needs_a_prefix_fix(row[2], row[3])]
-    cursor.execute(
-        "SELECT id, deck_id, card_name, quantity, is_sideboard "
-        "FROM deck_cards WHERE card_name LIKE 'A-%'"
-    )
-    deck_rows = cursor.fetchall()
-    conn.close()
-
-    refetched = 0
-    repaired = 0
-    failed = []
-    for card_id, created_at, name, faces_json in affected:
-        card_data = get_card_from_scryfall(card_id)
-        if card_data:
-            store_single_card(card_data)
-            # INSERT OR REPLACE resets created_at; keep the original timestamp so
-            # the row is corrected in place without changing best-card tie-breaking.
-            if created_at:
-                conn = get_raw_connection()
-                conn.execute("UPDATE cards SET created_at = ? WHERE id = ?", (created_at, card_id))
-                conn.commit()
-                conn.close()
-            refetched += 1
-            continue
-
-        # Scryfall has no record of this card: normalize the stored row in place.
-        new_name = normalize_card_name(name or "")
-        new_faces = faces_json
-        if faces_json:
-            try:
-                faces = json.loads(faces_json)
-            except (json.JSONDecodeError, TypeError):
-                faces = None
-            if isinstance(faces, list):
-                new_faces = json.dumps(normalize_card_faces(faces))
-            else:
-                new_faces = normalize_card_name(faces_json)
-        conn = get_raw_connection()
-        try:
-            conn.execute(
-                "UPDATE cards SET name = ?, card_faces = ? WHERE id = ?",
-                (new_name, new_faces, card_id),
-            )
-            conn.commit()
-            repaired += 1
-        except sqlite3.Error:
-            failed.append(card_id)
-        finally:
-            conn.close()
-
-    updated = refetched + repaired
-
-    deck_cards_updated = 0
-    if deck_rows:
-        conn = get_raw_connection()
-        cursor = conn.cursor()
-        for row_id, deck_id, old_name, quantity, is_sideboard in deck_rows:
-            new_name = normalize_card_name(old_name)
-            if new_name == old_name:
-                continue
-            existing = cursor.execute(
-                "SELECT id FROM deck_cards WHERE deck_id = ? AND card_name = ? "
-                "AND is_sideboard = ? AND id != ?",
-                (deck_id, new_name, is_sideboard, row_id),
-            ).fetchone()
-            if existing:
-                cursor.execute(
-                    "UPDATE deck_cards SET quantity = quantity + ? WHERE id = ?",
-                    (quantity, existing[0]),
-                )
-                cursor.execute("DELETE FROM deck_cards WHERE id = ?", (row_id,))
-            else:
-                cursor.execute(
-                    "UPDATE deck_cards SET card_name = ? WHERE id = ?", (new_name, row_id)
-                )
-            deck_cards_updated += 1
-        conn.commit()
-        conn.close()
-
-    return {
-        "updated": updated,
-        "refetched": refetched,
-        "repaired": repaired,
-        "failed": failed,
-        "deck_cards_updated": deck_cards_updated,
-    }
-
-
 def resolve_bulk_add_card(name_part, set_code=None, collector_number=None):
     """Resolve a parsed bulk-add line fragment to the best matching card row."""
     name_part = normalize_card_name(name_part)
@@ -4249,7 +3971,7 @@ def update_deck():
         # Validate cards exist in database, syncing any missing ones from Scryfall
         missing_cards = validate_cards_in_database(list(all_card_names))
         if missing_cards:
-            missing_cards = sync_missing_cards_from_scryfall(missing_cards)
+            missing_cards = catalog_sync.sync_missing_cards(missing_cards)
 
         # Drop any cards that still can't be found
         missing_set = set(missing_cards)

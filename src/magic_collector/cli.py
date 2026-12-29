@@ -43,6 +43,69 @@ def _db_upgrade(settings: Settings) -> int:
     return 0
 
 
+def _require_current_database(settings: Settings) -> bool:
+    from magic_collector import migrate
+
+    if migrate.is_current(settings.database_url):
+        return True
+    print(
+        f"The database {settings.database_path} is missing or behind this version.\n"
+        "Run `magic-collector db upgrade` first.",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _load_bulk(settings: Settings, *, assume_yes: bool) -> int:
+    from magic_collector import db
+    from magic_collector.integrations.scryfall import ScryfallError
+    from magic_collector.services import catalog_sync
+
+    if not _require_current_database(settings):
+        return 1
+    if not assume_yes:
+        print(
+            "This downloads Scryfall's bulk file and loads ALL cards.\n"
+            "It uses significant disk space and bandwidth."
+        )
+        if input("Continue? (y/N): ").strip().lower() not in ("y", "yes"):
+            print("Cancelled.")
+            return 0
+    db.configure(settings)
+    try:
+        result = catalog_sync.load_bulk(on_progress=print)
+    except ScryfallError as exc:
+        print(f"Bulk load failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"Done: {result.sets} sets, {result.cards} cards stored, {result.failed} cards failed.")
+    return 0
+
+
+def _backfill_a_prefix(settings: Settings) -> int:
+    from magic_collector import db
+    from magic_collector.integrations.scryfall import ScryfallError
+    from magic_collector.services import a_prefix_backfill
+
+    if not _require_current_database(settings):
+        return 1
+    db.configure(settings)
+    try:
+        result = a_prefix_backfill.backfill_a_prefix_cards()
+    except ScryfallError as exc:
+        print(f"Backfill stopped: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"Backfilled {result['updated']} card(s): "
+        f"{result['refetched']} refreshed from Scryfall, "
+        f"{result['repaired']} repaired in place from stored data; "
+        f"{len(result['failed'])} failed; "
+        f"{result['deck_cards_updated']} legacy deck card name(s) normalized."
+    )
+    if result["failed"]:
+        print("Failed ids:", ", ".join(result["failed"]))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="magic-collector", description="Magic: The Gathering collection manager."
@@ -55,6 +118,11 @@ def main(argv: list[str] | None = None) -> int:
         "upgrade",
         help="create or upgrade the database schema (adopts a database that predates Alembic)",
     )
+    bulk_parser = sub.add_parser(
+        "load-bulk", help="load every set and card from Scryfall's bulk data file"
+    )
+    bulk_parser.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
+    sub.add_parser("backfill-a-prefix", help='normalize stored "A-" Arena card names (idempotent)')
     args = parser.parse_args(argv)
 
     if args.command is None:
@@ -62,6 +130,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "run":
         return _run(Settings())
+    if args.command == "load-bulk":
+        return _load_bulk(Settings(), assume_yes=args.yes)
+    if args.command == "backfill-a-prefix":
+        return _backfill_a_prefix(Settings())
     if args.command == "db":
         if args.db_command == "upgrade":
             return _db_upgrade(Settings())

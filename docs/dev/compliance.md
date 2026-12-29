@@ -13,7 +13,7 @@ Magic Collector uses Scryfall data and Wizards of the Coast content. The Scryfal
 | C3 | now | Keep the helper's spacing: 500 ms for search/named/random/collection, 6 s for manifest, 100 ms otherwise. | Call Scryfall in parallel or in a tight loop. |
 | C4 | now | On HTTP 429 wait at least 30 s, retry a limited number of times, then show a clear error. | Retry at once or forever. |
 | C5 | now | Store results and reuse them for at least 24 h. Refresh a card's prices at most once per 24 h (`price_freshness.py`). | Add a way to force an earlier price refresh. |
-| C6 | now | Use bulk data (`scripts/load_bulk_cards.py`) for large lookups. | Fetch many cards one by one from the API. |
+| C6 | now | Use bulk data (`magic-collector load-bulk`) for large lookups. | Fetch many cards one by one from the API. |
 | C7 | now | Keep the exact Fan Content disclaimer and the Scryfall/price notice in every page footer and in the README. | Edit the disclaimer text or drop it from a page. A test checks every page. |
 | C8 | now | Show full card images whole (`object-fit: contain`, or the Scryfall `small`/`normal` size). | Crop, stretch, filter, colour-shift or watermark a full card image. |
 | C9 | now | Show "Illustrated by <artist> · © Wizards of the Coast" with every art crop. | Show an art crop with no credit. |

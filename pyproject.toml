@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     "flask>=3.1.0, <3.2",
     "requests>=2.32.5",
+    "pydantic>=2.14.4",
     "pydantic-settings==2.15.0",
     "sqlalchemy==2.1.10",
     "alembic==1.20.1",
@@ -21,9 +22,8 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# src: the package; scripts: loaders until ticket 14 turns them into CLI commands;
-# ".": the app.py compatibility shim.
-pythonpath = ["src", "scripts", "."]
+# src: the package; ".": the app.py compatibility shim.
+pythonpath = ["src", "."]
 
 [dependency-groups]
 dev = [
@@ -56,12 +56,8 @@ convention = "google"
 "scripts/**" = ["D"]
 # TODO ticket 30: tests use asserts, subprocess and throwaway SQL on purpose; review at the documentation pass.
 "tests/**" = ["D", "S101", "S105", "S106", "S603", "S607", "S608", "S104", "F841"]
-# TODO ticket 14: the integration module sets the timeout through kwargs.setdefault.
-"src/magic_collector/integrations/scryfall.py" = ["S113"]
 # TODO tickets 12-21: legacy.py is split into layers and its SQL moves to SQLAlchemy.
 "src/magic_collector/legacy.py" = ["B007", "F841", "S101", "S324", "S608", "S704", "SIM108", "UP031"]
-# TODO ticket 14: catalog_sync (and the migrations) build SQL from fixed table names.
-"src/magic_collector/services/catalog_sync.py" = ["S608"]
 "src/magic_collector/migrations/versions/*.py" = ["S608"]
 
 [tool.mypy]

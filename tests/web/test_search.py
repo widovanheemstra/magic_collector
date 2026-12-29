@@ -1,6 +1,3 @@
-from magic_collector import legacy as app_module
-
-
 def _seed_storm_captain(seed):
     return seed.card(
         "Storm Captain",
@@ -417,7 +414,7 @@ def test_structured_card_text_is_symbol_aware_on_sqlite(client, seed, sample_dat
         assert "Hybrid Charm" in html, query
 
 
-def test_ingested_card_keywords_feed_abilities_search(client, seed, monkeypatch):
+def test_ingested_card_keywords_feed_abilities_search(client, seed, monkeypatch, scryfall):
     seed.set("tst", "Test Set")
     payload = {
         "id": "tst-sky-dancer",
@@ -439,7 +436,7 @@ def test_ingested_card_keywords_feed_abilities_search(client, seed, monkeypatch)
         "games": ["paper"],
         "finishes": ["nonfoil"],
     }
-    monkeypatch.setattr(app_module, "get_cards_by_set", lambda set_code: [payload])
+    scryfall.set_cards(lambda set_code: [payload])
     assert client.post("/fetch_cards/tst").get_json()["success"] is True
 
     html = client.get("/search", query_string={"abilities": "Flying"}).get_data(as_text=True)

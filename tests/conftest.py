@@ -354,3 +354,110 @@ def no_scryfall_waiting(monkeypatch):
         scryfall_client, "_limiter", scryfall_client.RateLimiter(sleep=lambda s: None)
     )
     monkeypatch.setattr(scryfall_client, "_sleep", lambda s: None)
+
+
+class _FakeResponse:
+    """Just enough of ``requests.Response`` for the Scryfall client."""
+
+    def __init__(self, payload=None, status_code=200, raw=None):
+        self._payload = payload
+        self.status_code = status_code
+        self.headers = {}
+        self.raw = raw
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import requests
+
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
+
+    def json(self):
+        return self._payload
+
+
+class FakeScryfall:
+    """Fake Scryfall HTTP transport (patches ``requests.request`` / ``requests.get``).
+
+    Configure what each endpoint answers; every request is recorded in
+    ``calls`` as ``(method, url)``. A value can be a payload or a callable.
+    """
+
+    def __init__(self):
+        self.calls = []
+        self._sets = []
+        self._set_cards = {}
+        self._card = None
+        self._collection = []
+        self._bulk = None
+
+    def sets(self, payloads):
+        self._sets = payloads
+
+    def set_cards(self, payloads):
+        """Cards of every set: a list, or ``fn(set_code) -> list``."""
+        self._set_cards = payloads
+
+    def card(self, answer):
+        """``GET /cards/<id>``: a payload, or ``fn(card_id) -> payload | None`` (None = 404)."""
+        self._card = answer
+
+    def collection(self, payloads):
+        """``POST /cards/collection``: cards found (anything else is not_found)."""
+        self._collection = payloads
+
+    def bulk(self, cards):
+        self._bulk = cards
+
+    def _answer(self, method, url, **kwargs):
+        import re
+
+        self.calls.append((method, url))
+        path = url.split("api.scryfall.com", 1)[-1]
+        if path == "/sets":
+            return _FakeResponse({"object": "list", "data": self._sets, "has_more": False})
+        if path.startswith("/cards/search"):
+            code = re.search(r"set:([^&]+)", path).group(1)
+            cards = self._set_cards(code) if callable(self._set_cards) else self._set_cards
+            return _FakeResponse({"object": "list", "data": cards, "has_more": False})
+        if path == "/cards/collection":
+            found = {c["id"]: c for c in self._collection} | {
+                c["name"]: c for c in self._collection
+            }
+            wanted = kwargs["json"]["identifiers"]
+            data, missing = [], []
+            for ident in wanted:
+                card = found.get(ident.get("id") or ident.get("name"))
+                (data if card else missing).append(card or ident)
+            return _FakeResponse({"object": "list", "data": data, "not_found": missing})
+        if path.startswith("/cards/"):
+            card_id = path.rsplit("/", 1)[-1]
+            payload = self._card(card_id) if callable(self._card) else self._card
+            return _FakeResponse(payload, 200 if payload else 404)
+        if path == "/bulk-data":
+            return _FakeResponse(
+                {
+                    "object": "list",
+                    "data": [
+                        {
+                            "type": "default_cards",
+                            "download_uri": "https://data.scryfall.io/default-cards/x.json",
+                        }
+                    ],
+                }
+            )
+        return _FakeResponse({"object": "error"}, 404)
+
+    def _download(self, url, **kwargs):
+        self.calls.append(("GET", url))
+        return _FakeResponse(self._bulk)
+
+
+@pytest.fixture
+def scryfall(monkeypatch):
+    """Fake Scryfall transport: tests mock the HTTP boundary, not module functions."""
+    from magic_collector.integrations import scryfall as scryfall_client
+
+    fake = FakeScryfall()
+    monkeypatch.setattr(scryfall_client.requests, "request", fake._answer)
+    monkeypatch.setattr(scryfall_client.requests, "get", fake._download)
+    return fake

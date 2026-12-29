@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from magic_collector.integrations import scryfall as scryfall_client
+from magic_collector.schemas.scryfall import ScryfallCard
+from magic_collector.services.catalog_sync import store_cards
 
 
 def _ago(hours):
@@ -135,14 +137,11 @@ def test_single_card_refresh_updates_stale_prices(client, db, sample_data, trans
     assert row["prices_updated_at"] > _ago(1)
 
 
-def test_set_sync_does_not_overwrite_fresh_prices(client, db, sample_data, monkeypatch):
-    from magic_collector import legacy as app_module
+def test_set_sync_does_not_overwrite_fresh_prices(client, db, sample_data, monkeypatch, scryfall):
 
     ember = sample_data.card_ids["ember"]
     _stamp(db, ember, _ago(2))
-    monkeypatch.setattr(
-        app_module,
-        "get_cards_by_set",
+    scryfall.set_cards(
         lambda code: [
             {
                 "id": ember,
@@ -152,7 +151,7 @@ def test_set_sync_does_not_overwrite_fresh_prices(client, db, sample_data, monke
                 "prices": {"usd": "9.99"},
                 "collector_number": "1",
             }
-        ],
+        ]
     )
 
     assert client.post("/fetch_cards/tst").get_json()["success"] is True
@@ -199,11 +198,6 @@ def test_single_card_refresh_of_stale_card_has_no_skip_note(client, db, sample_d
 
 
 def test_bulk_loader_stamps_new_cards_and_keeps_fresh_prices(client, db, seed, monkeypatch):
-    import load_bulk_cards
-
-    from magic_collector import legacy as app_module
-
-    monkeypatch.setattr(load_bulk_cards, "DATABASE", app_module.DATABASE)
     payload = {
         "id": "bulk-1",
         "name": "Bulk Card",
@@ -212,14 +206,14 @@ def test_bulk_loader_stamps_new_cards_and_keeps_fresh_prices(client, db, seed, m
         "prices": {"usd": "1.00"},
     }
 
-    assert load_bulk_cards.store_cards([payload]) == (1, 0)
+    assert store_cards([ScryfallCard.model_validate(payload)]) == (1, 0)
     first = db.execute("SELECT prices_updated_at FROM cards WHERE id = ?", ("bulk-1",)).fetchone()[
         0
     ]
     assert first and first > _ago(1)
 
     payload["prices"] = {"usd": "5.00"}
-    load_bulk_cards.store_cards([payload])
+    store_cards([ScryfallCard.model_validate(payload)])
     row = db.execute(
         "SELECT prices, prices_updated_at FROM cards WHERE id = ?", ("bulk-1",)
     ).fetchone()

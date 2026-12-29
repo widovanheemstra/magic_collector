@@ -591,6 +591,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "flask" },
+    { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "requests" },
     { name = "sqlalchemy" },
@@ -611,6 +612,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = "==1.20.1" },
     { name = "flask", specifier = ">=3.1.0,<3.2" },
+    { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pydantic-settings", specifier = "==2.15.0" },
     { name = "requests", specifier = ">=2.32.5" },
     { name = "sqlalchemy", specifier = "==2.1.10" },

@@ -18,6 +18,9 @@ import pytest
 
 from magic_collector import legacy as app_module
 from magic_collector.domain import card_names
+from magic_collector.schemas.scryfall import ScryfallCard
+from magic_collector.services.a_prefix_backfill import backfill_a_prefix_cards
+from magic_collector.services.catalog_sync import store_cards
 
 
 def test_normalize_card_name_strips_a_prefix_from_single_and_face_names():
@@ -133,9 +136,11 @@ def _dfc_payload():
     )
 
 
-def test_set_bulk_ingest_normalizes_a_prefix_names_and_card_faces(client, seed, monkeypatch):
+def test_set_bulk_ingest_normalizes_a_prefix_names_and_card_faces(
+    client, seed, monkeypatch, scryfall
+):
     seed.set("khm", "Kaldheim")
-    monkeypatch.setattr(app_module, "get_cards_by_set", lambda set_code: [_dfc_payload()])
+    scryfall.set_cards(lambda set_code: [_dfc_payload()])
 
     resp = client.post("/fetch_cards/khm")
     assert resp.status_code == 200
@@ -157,12 +162,10 @@ def test_set_bulk_ingest_normalizes_a_prefix_names_and_card_faces(client, seed, 
     ]
 
 
-def test_single_card_refresh_normalizes_a_prefix_name(client, seed, monkeypatch):
+def test_single_card_refresh_normalizes_a_prefix_name(client, seed, monkeypatch, scryfall):
     seed.set("m20", "Core Set 2020")
-    monkeypatch.setattr(
-        app_module,
-        "get_card_from_scryfall",
-        lambda card_id: _card_payload(card_id=card_id, name="A-Sorin, Imperious Bloodlord"),
+    scryfall.card(
+        lambda card_id: _card_payload(card_id=card_id, name="A-Sorin, Imperious Bloodlord")
     )
 
     resp = client.get("/refresh_card/a-sorin")
@@ -177,11 +180,8 @@ def test_bulk_loader_script_store_cards_normalizes_a_prefix_names_and_faces(
     client, seed, monkeypatch
 ):
     seed.set("khm", "Kaldheim")
-    import load_bulk_cards
 
-    monkeypatch.setattr(load_bulk_cards, "DATABASE", app_module.DATABASE)
-
-    success, errors = load_bulk_cards.store_cards([_dfc_payload()])
+    success, errors = store_cards([ScryfallCard.model_validate(_dfc_payload())])
     assert (success, errors) == (1, 0)
 
     names = client.get("/api/card_names", query_string={"q": "Alrund"}).get_json()["names"]
@@ -219,7 +219,7 @@ def test_resolve_card_price_uses_own_price_else_normalized_twin():
 
 
 @pytest.fixture
-def arena_twin_world(client, seed, monkeypatch):
+def arena_twin_world(client, seed, monkeypatch, scryfall):
     """Paper twin with prices plus an Arena "A-" card ingested with null prices."""
     seed.set("war", "War of the Spark")
     seed.set("m20", "Core Set 2020")
@@ -236,9 +236,7 @@ def arena_twin_world(client, seed, monkeypatch):
         color_identity=[],
         prices={"usd": "4.89", "eur": "3.66", "usd_foil": "9.58", "eur_foil": "9.70"},
     )
-    monkeypatch.setattr(
-        app_module,
-        "get_cards_by_set",
+    scryfall.set_cards(
         lambda set_code: [
             _card_payload(
                 card_id="a-karn",
@@ -248,7 +246,7 @@ def arena_twin_world(client, seed, monkeypatch):
                 oracle_text="Arena text",
                 prices={"usd": None, "usd_foil": None, "eur": None, "eur_foil": None, "tix": None},
             )
-        ],
+        ]
     )
     assert client.post("/fetch_cards/m20").get_json()["success"] is True
     return SimpleNamespace(paper_id=paper_id, arena_id="a-karn")
@@ -308,15 +306,13 @@ def _collection_response(*payloads):
 
 
 def test_quick_find_and_autocomplete_find_formerly_a_card_by_normalized_name(
-    client, seed, monkeypatch
+    client, seed, monkeypatch, scryfall
 ):
     seed.set("war", "War of the Spark")
-    monkeypatch.setattr(
-        app_module,
-        "get_card_from_scryfall",
+    scryfall.card(
         lambda card_id: _card_payload(
             card_id="a-teferi", name="A-Teferi, Time Raveler", set_code="war"
-        ),
+        )
     )
     assert client.get("/refresh_card/a-teferi").status_code == 200
 
@@ -408,14 +404,14 @@ def test_paste_decklist_normalizes_entered_a_prefix_names(client, seed, monkeypa
     assert "A-Teferi" not in html
 
 
-def test_deck_validation_accepts_formerly_a_card_by_normalized_name(client, seed, monkeypatch):
+def test_deck_validation_accepts_formerly_a_card_by_normalized_name(
+    client, seed, monkeypatch, scryfall
+):
     seed.set("war", "War of the Spark")
-    monkeypatch.setattr(
-        app_module,
-        "get_card_from_scryfall",
+    scryfall.card(
         lambda card_id: _card_payload(
             card_id="a-teferi", name="A-Teferi, Time Raveler", set_code="war"
-        ),
+        )
     )
     assert client.get("/refresh_card/a-teferi").status_code == 200
 
@@ -442,14 +438,12 @@ def test_deck_validation_accepts_formerly_a_card_by_normalized_name(client, seed
     assert "Not found" not in html
 
 
-def test_bulk_add_resolver_normalizes_entered_a_prefix_name(client, seed, monkeypatch):
+def test_bulk_add_resolver_normalizes_entered_a_prefix_name(client, seed, monkeypatch, scryfall):
     seed.set("m20", "Core Set 2020")
-    monkeypatch.setattr(
-        app_module,
-        "get_card_from_scryfall",
+    scryfall.card(
         lambda card_id: _card_payload(
             card_id="a-karn", name="A-Karn, the Great Creator", set_code="m20"
-        ),
+        )
     )
     assert client.get("/refresh_card/a-karn").status_code == 200
 
@@ -460,14 +454,12 @@ def test_bulk_add_resolver_normalizes_entered_a_prefix_name(client, seed, monkey
     assert row["quantity"] == 2
 
 
-def test_add_deck_stores_normalized_names(client, seed, sample_data, monkeypatch):
+def test_add_deck_stores_normalized_names(client, seed, sample_data, monkeypatch, scryfall):
     seed.set("war", "War of the Spark")
-    monkeypatch.setattr(
-        app_module,
-        "get_card_from_scryfall",
+    scryfall.card(
         lambda card_id: _card_payload(
             card_id="a-teferi", name="A-Teferi, Time Raveler", set_code="war"
-        ),
+        )
     )
     assert client.get("/refresh_card/a-teferi").status_code == 200
 
@@ -489,7 +481,7 @@ def test_add_deck_stores_normalized_names(client, seed, sample_data, monkeypatch
 
 
 def test_backfill_refetches_a_prefix_rows_by_scryfall_id_and_is_idempotent(
-    client, seed, monkeypatch
+    client, seed, monkeypatch, scryfall
 ):
     seed.set("m20", "Core Set 2020")
     legacy_id = seed.card(
@@ -515,9 +507,9 @@ def test_backfill_refetches_a_prefix_rows_by_scryfall_id_and_is_idempotent(
             image_uris={"normal": "https://img/a-sorin-backfilled.jpg"},
         )
 
-    monkeypatch.setattr(app_module, "get_card_from_scryfall", fake_fetch)
+    scryfall.card(fake_fetch)
 
-    first = app_module.backfill_a_prefix_cards()
+    first = backfill_a_prefix_cards()
     assert first["updated"] == 1
     assert first["failed"] == []
     assert fetched == [legacy_id]
@@ -534,7 +526,7 @@ def test_backfill_refetches_a_prefix_rows_by_scryfall_id_and_is_idempotent(
     assert "A-Sorin" not in deck_html
 
     # Second run is a no-op: nothing left to fetch or write.
-    second = app_module.backfill_a_prefix_cards()
+    second = backfill_a_prefix_cards()
     assert second["updated"] == 0
     assert second["failed"] == []
     assert fetched == [legacy_id]
@@ -578,7 +570,9 @@ def test_deck_value_and_rows_resolve_unbackfilled_a_prefix_deck_names(client, se
     assert "$9.78" in html
 
 
-def test_backfill_repairs_cards_scryfall_no_longer_serves_in_place(client, seed, db, monkeypatch):
+def test_backfill_repairs_cards_scryfall_no_longer_serves_in_place(
+    client, seed, db, monkeypatch, scryfall
+):
     seed.set("m20", "Core Set 2020")
     seed.set("khm", "Kaldheim")
     plain_id = seed.card(
@@ -610,9 +604,9 @@ def test_backfill_repairs_cards_scryfall_no_longer_serves_in_place(client, seed,
         fetched.append(card_id)
         return None  # Scryfall answers 404: Arena cards are no longer served
 
-    monkeypatch.setattr(app_module, "get_card_from_scryfall", fake_fetch)
+    scryfall.card(fake_fetch)
 
-    first = app_module.backfill_a_prefix_cards()
+    first = backfill_a_prefix_cards()
     assert first["updated"] == 2
     assert first["refetched"] == 0
     assert first["repaired"] == 2
@@ -641,14 +635,14 @@ def test_backfill_repairs_cards_scryfall_no_longer_serves_in_place(client, seed,
     assert detail["name"] == "Sorin, Imperious Bloodlord"
 
     # Second run finds nothing left to fix and makes no further Scryfall calls.
-    second = app_module.backfill_a_prefix_cards()
+    second = backfill_a_prefix_cards()
     assert second["updated"] == 0
     assert second["repaired"] == 0
     assert fetched == [plain_id, dfc_id]
 
 
 def test_backfill_fixes_double_faced_rows_preserves_created_at_and_is_idempotent(
-    client, seed, db, monkeypatch
+    client, seed, db, monkeypatch, scryfall
 ):
     seed.set("khm", "Kaldheim")
     legacy_id = seed.card(
@@ -680,9 +674,9 @@ def test_backfill_fixes_double_faced_rows_preserves_created_at_and_is_idempotent
         payload["id"] = card_id
         return payload
 
-    monkeypatch.setattr(app_module, "get_card_from_scryfall", fake_fetch)
+    scryfall.card(fake_fetch)
 
-    first = app_module.backfill_a_prefix_cards()
+    first = backfill_a_prefix_cards()
     assert first["updated"] == 1
     assert fetched == [legacy_id]
 
@@ -696,6 +690,6 @@ def test_backfill_fixes_double_faced_rows_preserves_created_at_and_is_idempotent
     ]
     assert row["created_at"] == "2024-01-01 00:00:00"
 
-    second = app_module.backfill_a_prefix_cards()
+    second = backfill_a_prefix_cards()
     assert second["updated"] == 0
     assert fetched == [legacy_id]

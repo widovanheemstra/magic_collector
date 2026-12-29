@@ -187,3 +187,41 @@ def test_only_the_helper_mentions_the_scryfall_api_host():
         and "api.scryfall.com" in (root / name).read_text(encoding="utf-8")
     ]
     assert offenders == []
+
+
+# --- Typed endpoints and payload validation (ticket 14) ---------------------
+
+
+def test_get_card_returns_a_validated_card_and_none_on_404(scryfall):
+    scryfall.card(lambda card_id: {"id": card_id, "name": "Ember Bolt", "layout": "normal"})
+    card = sc.get_card("abc")
+    assert card.name == "Ember Bolt"
+    assert card.as_record()["layout"] == "normal"  # extra fields survive
+
+    scryfall.card(lambda card_id: None)
+    assert sc.get_card("gone") is None
+
+
+def test_invalid_payload_raises_a_clear_error(scryfall):
+    scryfall.card(lambda card_id: {"id": card_id})  # no name
+    with pytest.raises(sc.ScryfallPayloadError, match="name"):
+        sc.get_card("abc")
+
+
+def test_get_sets_and_set_cards_validate_every_item(scryfall):
+    scryfall.sets([{"id": "s1", "code": "tst", "name": "Test"}])
+    assert [s.code for s in sc.get_sets()] == ["tst"]
+
+    scryfall.sets([{"id": "s1", "name": "no code"}])
+    with pytest.raises(sc.ScryfallPayloadError):
+        sc.get_sets()
+
+    scryfall.set_cards([{"id": "c1", "name": "A", "card_faces": [{"name": "A1"}, {"name": "A2"}]}])
+    cards = sc.get_set_cards("tst")
+    assert [f.name for f in cards[0].card_faces] == ["A1", "A2"]
+
+
+def test_as_record_keeps_missing_fields_missing(scryfall):
+    scryfall.card(lambda card_id: {"id": card_id, "name": "Plain"})
+    record = sc.get_card("x").as_record()
+    assert record == {"id": "x", "name": "Plain"}

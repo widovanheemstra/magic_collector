@@ -56,13 +56,19 @@ def engine_for(database_url: str) -> Engine:
     return _engines[database_url]
 
 
-def init_app(app, settings) -> Engine:
-    """Create the app's engine and register the request-scoped session cleanup."""
+def configure(settings) -> Engine:
+    """Point this module at the configured database (the CLI has no Flask app)."""
     global _engine
     _engine = engine_for(settings.database_url)
-    app.extensions["db_engine"] = _engine
-    app.teardown_appcontext(_close_session)
     return _engine
+
+
+def init_app(app, settings) -> Engine:
+    """Create the app's engine and register the request-scoped session cleanup."""
+    engine = configure(settings)
+    app.extensions["db_engine"] = engine
+    app.teardown_appcontext(_close_session)
+    return engine
 
 
 def get_engine() -> Engine:

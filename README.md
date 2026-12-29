@@ -154,10 +154,16 @@ The application uses SQLite with the following tables:
 cp magic_collector.db magic_collector.db.bak
 ```
 
+Load every set and card from Scryfall's bulk data file (one download; asks first, `-y` skips the question):
+
+```bash
+uv run magic-collector load-bulk
+```
+
 Backfill stored "A-" card names (Arena rebalanced cards such as `A-Sorin, Imperious Bloodlord`) from Scryfall by id through the normalized ingest path; when Scryfall no longer serves a card (404), the stored row is normalized in place with its data and images kept. Also normalizes legacy deck card names. Safe to run more than once:
 
 ```bash
-uv run scripts/backfill_a_prefix_cards.py
+uv run magic-collector backfill-a-prefix
 ```
 
 ## Data Sources

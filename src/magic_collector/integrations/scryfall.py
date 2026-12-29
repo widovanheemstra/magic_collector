@@ -7,12 +7,26 @@ off on HTTP 429. It does not import Flask, so the bulk loader can use it.
 Rules come from https://scryfall.com/docs/api/rate-limits (terms T1-T4).
 """
 
+import gzip
+import json
 import threading
 import time
+from collections.abc import Sequence
 from importlib import metadata
-from urllib.parse import urlsplit
+from typing import Any
+from urllib.parse import quote, urlsplit
 
+import pydantic
 import requests
+
+from magic_collector.schemas.scryfall import (
+    BulkDataInfo,
+    BulkDataList,
+    ScryfallCard,
+    ScryfallCollectionResult,
+    ScryfallList,
+    ScryfallSet,
+)
 
 BASE_URL = "https://api.scryfall.com"
 TIMEOUT_SECONDS = 30
@@ -38,6 +52,18 @@ class ScryfallNetworkError(ScryfallError):
 
 class ScryfallRateLimited(ScryfallError):
     """Scryfall kept answering HTTP 429 after every allowed retry."""
+
+
+class ScryfallHTTPError(ScryfallError):
+    """Scryfall answered with an HTTP error status."""
+
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class ScryfallPayloadError(ScryfallError):
+    """Scryfall answered, but the body is not what the app expects."""
 
 
 def _app_version():
@@ -115,12 +141,12 @@ def request(method, path, *, limiter=None, sleep=None, **kwargs):
     group, interval = endpoint_group(urlsplit(url).path)
 
     headers = {**default_headers(), **(kwargs.pop("headers", None) or {})}
-    kwargs.setdefault("timeout", TIMEOUT_SECONDS)
+    timeout = kwargs.pop("timeout", TIMEOUT_SECONDS)
 
     for attempt in range(MAX_RETRIES_ON_429 + 1):
         limiter.wait(group, interval)
         try:
-            response = requests.request(method, url, headers=headers, **kwargs)
+            response = requests.request(method, url, headers=headers, timeout=timeout, **kwargs)
         except requests.RequestException as exc:
             raise ScryfallNetworkError(f"Could not reach Scryfall: {exc}") from exc
         if getattr(response, "status_code", None) != 429:
@@ -135,8 +161,107 @@ def request(method, path, *, limiter=None, sleep=None, **kwargs):
 def download(url, **kwargs):
     """Stream a bulk file from ``*.scryfall.io``. Sends the headers; no rate limit."""
     headers = {**default_headers(), **(kwargs.pop("headers", None) or {})}
-    kwargs.setdefault("timeout", TIMEOUT_SECONDS)
+    timeout = kwargs.pop("timeout", TIMEOUT_SECONDS)
     try:
-        return requests.get(url, headers=headers, stream=True, **kwargs)
+        return requests.get(url, headers=headers, stream=True, timeout=timeout, **kwargs)
     except requests.RequestException as exc:
         raise ScryfallNetworkError(f"Could not reach Scryfall: {exc}") from exc
+
+
+# ---------------------------------------------------------------------------
+# Typed endpoints. Each one validates the payload and raises a ScryfallError
+# subclass on failure, so callers handle one exception family.
+# ---------------------------------------------------------------------------
+
+
+def _json(response: Any, what: str) -> Any:
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        status = getattr(exc.response, "status_code", None)
+        raise ScryfallHTTPError(f"Scryfall refused {what} (HTTP {status}).", status) from exc
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise ScryfallPayloadError(f"Scryfall sent a body for {what} that is not JSON.") from exc
+
+
+def _validate[M: pydantic.BaseModel](model: type[M], payload: Any, what: str) -> M:
+    try:
+        return model.model_validate(payload)
+    except pydantic.ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()[:3]
+        )
+        raise ScryfallPayloadError(f"Unexpected Scryfall payload for {what}: {problems}") from exc
+
+
+def get_sets() -> list[ScryfallSet]:
+    """Every set Scryfall knows (``GET /sets``)."""
+    body = _validate(ScryfallList, _json(request("GET", "/sets"), "the set list"), "the set list")
+    return [_validate(ScryfallSet, item, "a set") for item in body.data]
+
+
+def get_set_cards(set_code: str) -> list[ScryfallCard]:
+    """Every card of one set, following Scryfall's pages (``GET /cards/search``)."""
+    cards: list[ScryfallCard] = []
+    url: str | None = f"/cards/search?q=set:{quote(set_code, safe='')}"
+    while url:
+        page = _validate(
+            ScryfallList, _json(request("GET", url), f"set {set_code}"), f"set {set_code}"
+        )
+        cards.extend(
+            _validate(ScryfallCard, item, f"a card of set {set_code}") for item in page.data
+        )
+        url = page.next_page if page.has_more else None
+    return cards
+
+
+def get_card(card_id: str) -> ScryfallCard | None:
+    """One card by Scryfall id, or None when Scryfall no longer has it (HTTP 404)."""
+    response = request("GET", f"/cards/{quote(card_id, safe='')}")
+    if getattr(response, "status_code", None) == 404:
+        return None
+    try:
+        return _validate(ScryfallCard, _json(response, f"card {card_id}"), f"card {card_id}")
+    except ScryfallHTTPError as exc:
+        if exc.status_code == 404:
+            return None
+        raise
+
+
+def get_cards_collection(identifiers: Sequence[dict[str, Any]]) -> ScryfallCollectionResult:
+    """Look up up to 75 cards at once (``POST /cards/collection``)."""
+    response = request("POST", "/cards/collection", json={"identifiers": list(identifiers)})
+    return _validate(ScryfallCollectionResult, _json(response, "a card lookup"), "a card lookup")
+
+
+def get_bulk_data_info() -> list[BulkDataInfo]:
+    """The bulk files Scryfall offers (``GET /bulk-data``)."""
+    body = _validate(
+        BulkDataList, _json(request("GET", "/bulk-data"), "the bulk data list"), "bulk data list"
+    )
+    return body.data
+
+
+def download_bulk_file(info: BulkDataInfo) -> list[dict[str, Any]]:
+    """Download one bulk file (a JSON array, gzip-compressed or plain) as raw card dicts."""
+    response = download(info.download_uri)
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        raise ScryfallHTTPError(
+            f"Scryfall refused the {info.type} download.",
+            getattr(exc.response, "status_code", None),
+        ) from exc
+    try:
+        if response.headers.get("content-encoding") == "gzip" or info.download_uri.endswith(".gz"):
+            with gzip.open(response.raw, "rt", encoding="utf-8") as handle:
+                data = json.load(handle)
+        else:
+            data = response.json()
+    except (ValueError, OSError, EOFError) as exc:
+        raise ScryfallPayloadError(f"The {info.type} bulk file is not valid JSON.") from exc
+    if not isinstance(data, list):
+        raise ScryfallPayloadError(f"The {info.type} bulk file is not a JSON array.")
+    return data

@@ -16,11 +16,12 @@ src/magic_collector/
 ├── migrations/          Alembic environment and revisions (0001_baseline)
 ├── legacy.py            the old single-file app, routes and SQL; being split up (tickets 12-21)
 ├── domain/              pure code: no Flask, no database, no network (see below)
+├── schemas/             Pydantic models (Scryfall payloads so far)
 ├── repositories/        database reads and writes (history so far)
-├── services/            use cases (catalog_sync.upsert_card so far)
-├── integrations/        one module per external system (scryfall.py)
+├── services/            use cases (catalog_sync: set/card sync, bulk load; a_prefix_backfill)
+├── integrations/        one module per external system (scryfall.py: typed, validated, rate-limited)
 ├── templates/  static/
-scripts/                 one-off scripts (bulk loader, backfill) until ticket 14
+scripts/                 smoke test and icon generator (the loaders are CLI commands)
 tests/                   conftest.py, web/ (HTTP seam), domain/ (unit), integrations/, js/
 app.py                   compatibility shim for `uv run app.py` and `from app import ...`
 ```
@@ -42,6 +43,8 @@ Layers point one way: web -> services -> repositories -> database, and everythin
 | `deck_rules.py` | format expectations, `deck_warnings`, deck rows and value, grouping, mana curve |
 
 A function that once took a `cursor` is split: the query stays in `legacy.py` (for example `price_with_fallback`, `compute_deck_warnings`, `deck_color_letters`) and hands plain values to the pure function. A test (`tests/domain/test_purity.py`) fails if `domain/` imports Flask, SQLAlchemy, sqlite3 or requests. `domain/` is type-checked with mypy strict flags and its public functions need docstrings (ruff `D` (Google style)).
+
+See [scryfall.md](scryfall.md) for the Scryfall client, payload models, limits and the bulk loader.
 
 ## App factory
 
