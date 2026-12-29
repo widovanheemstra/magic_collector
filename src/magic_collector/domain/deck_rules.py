@@ -1,8 +1,9 @@
 """Deck rules: format expectations, playability warnings, grouping and the mana curve."""
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from typing import Any, Literal, NamedTuple
 
+from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.jsonfields import parse_json_or_none
 from magic_collector.domain.mana import COLOR_NAME_BY_LETTER, COLOR_ORDER
 
@@ -239,8 +240,10 @@ def _finish_groups(
     titles: Sequence[str],
     key: Callable[[Row], Any] = _deck_row_sort_key,
 ) -> list[dict[str, Any]]:
-    """Turn {title: rows} into the ordered [{'title', 'rows'}] list the template
-    expects, following `titles` and appending any leftover buckets in order."""
+    """Turn {title: rows} into the ordered [{'title', 'rows'}] list for the template.
+
+    Follows `titles`, then appends any leftover buckets in order.
+    """
     ordered = []
     seen = set()
     for title in titles:
@@ -267,7 +270,8 @@ def _group_deck_rows_by_color(rows: Iterable[Row]) -> list[dict[str, Any]]:
     """Single colours in WUBRG order, then Multicoloured, Colourless, Unknown.
 
     Cards the local database has no data for land in Unknown: their colours
-    simply are not known here."""
+    simply are not known here.
+    """
     buckets: dict[str, list[Row]] = {}
     for r in rows:
         letters = [c for c in COLOR_ORDER if c in (r.get("colors") or [])]
@@ -300,8 +304,10 @@ def _group_deck_rows_by_cmc(rows: Iterable[Row]) -> list[dict[str, Any]]:
 
 
 def _group_deck_rows_by_name(rows: Iterable[Row]) -> list[dict[str, Any]]:
-    """Alphabetical buckets by first letter; anything else goes to '#'. Cards
-    unknown locally are still grouped by the name typed into the deck."""
+    """Alphabetical buckets by first letter; anything else goes to '#'.
+
+    Cards unknown locally are still grouped by the name typed into the deck.
+    """
     buckets: dict[str, list[Row]] = {}
     for r in rows:
         first = (r["name"] or "")[:1].upper()
@@ -348,3 +354,81 @@ def deck_curve(rows: Iterable[Row]) -> list[dict[str, Any]]:
         for b in ["0", "1", "2", "3", "4", "5", "6", "7+"]
         if b in counts
     ]
+
+
+def deck_value(
+    card_totals: Iterable[tuple[str, int]], prices_by_name: Mapping[str, float | None]
+) -> float:
+    """Sum of price x quantity over (card name, quantity) pairs; unpriced cards count as zero."""
+    total = 0.0
+    for card_name, quantity in card_totals:
+        price = prices_by_name.get(card_name)
+        if price:
+            total += price * quantity
+    return total
+
+
+def merge_deck_entries(
+    entries: Iterable[tuple[str, int, int | bool]],
+) -> list[tuple[str | None, int, bool]]:
+    """Normalize legacy "A-" deck names and merge duplicate (name, zone) entries.
+
+    Entries are (card name, quantity, is_sideboard); the result keeps first-seen order.
+    """
+    totals: dict[tuple[str | None, bool], int] = {}
+    for raw_name, quantity, is_sideboard in entries:
+        key = (normalize_card_name(raw_name), bool(is_sideboard))
+        totals[key] = totals.get(key, 0) + quantity
+    return [(name, quantity, is_sideboard) for (name, is_sideboard), quantity in totals.items()]
+
+
+def build_deck_rows(
+    entries: Iterable[tuple[str | None, int, bool]],
+    best: Mapping[str | None, Row],
+    owner: Mapping[str | None, int],
+    existing: Container[str | None],
+) -> list[Row]:
+    """Assemble the deck builder rows.
+
+    Args:
+        entries: Merged (name, quantity, is_sideboard) entries.
+        best: Best-printing details by card name; names missing here get blank details.
+        owner: Copies owned in the collection, by card name.
+        existing: Card names that exist in the local cards table.
+
+    Returns:
+        One row per entry with details, ownership and a `missing` flag for unknown cards.
+    """
+    rows: list[Row] = []
+    for name, quantity, is_sideboard in entries:
+        info = best.get(
+            name,
+            {
+                "name": name,
+                "type_line": "",
+                "mana_cost": "",
+                "cmc": 0,
+                "price": None,
+                "image": None,
+                "colors": [],
+            },
+        )
+        owned = owner.get(name, 0)
+        missing = name not in existing
+        rows.append(
+            {
+                "name": name,
+                "quantity": quantity,
+                "is_sideboard": bool(is_sideboard),
+                "type_line": info["type_line"] or "Unknown",
+                "mana_cost": info["mana_cost"] or "",
+                "cmc": info["cmc"] or 0,
+                "price": info["price"],
+                "image": info["image"],
+                "colors": info["colors"],
+                "in_collection": owned,
+                "fully_owned": (not missing) and owned >= quantity,
+                "missing": missing,
+            }
+        )
+    return rows

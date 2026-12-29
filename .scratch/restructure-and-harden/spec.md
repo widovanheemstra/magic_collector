@@ -87,7 +87,7 @@ Import rules: `domain` imports nothing from the app; `repositories` import `mode
 - **Runtime:** flask 3.1, sqlalchemy 2, alembic, pydantic 2, pydantic-settings, flask-wtf, flask-login, argon2-cffi, flask-limiter, requests 2.32+, pillow, waitress.
 - **Removed:** elasticsearch, python-dotenv.
 - **Dev group:** pytest, pytest-cov, ruff, mypy, types-requests, pip-audit, pre-commit.
-- **Checks:** ruff (`E,F,I,B,UP,S,SIM`, `D` on domain/services), mypy (strict on domain/services/schemas), coverage floor, pre-commit with gitleaks, and GitHub Actions CI (`uv sync --locked`, Python 3.13 and 3.15, Node for JS tests, pip-audit, link check). Dependabot for uv and Actions.
+- **Checks:** ruff (`E,F,I,B,UP,S,SIM`, `D` with the Google convention on domain/services; ticket 13 enabled it on domain/), mypy (strict on domain/services/schemas; ticket 32 sets the full strict checks), coverage floor, pre-commit with gitleaks, and GitHub Actions CI (`uv sync --locked`, Python 3.13 and 3.15, Node for JS tests, pip-audit, link check). Dependabot for uv and Actions.
 
 ## Docs
 
@@ -122,7 +122,7 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [10](issues/10-repo-housekeeping-doc-skeleton.md) | Repo housekeeping and documentation skeleton | None | done |
 | [11](issues/11-src-layout-app-factory-settings.md) | src layout, app factory, Pydantic settings and logging | 07, 08 | done |
 | [12](issues/12-sqlalchemy-session-alembic-baseline.md) | SQLAlchemy engine/session, unit of work and Alembic baseline | 11 | done |
-| [13](issues/13-extract-domain-logic.md) | Move pure logic into `domain/` with unit tests | 11 | ready-for-agent |
+| [13](issues/13-extract-domain-logic.md) | Move pure logic into `domain/` with unit tests | 11 | done |
 | [14](issues/14-scryfall-integration-module.md) | Scryfall integration module, Pydantic payloads and bulk loader CLI | 01, 11, 13 | ready-for-agent |
 | [15](issues/15-remove-elasticsearch.md) | Remove Elasticsearch | 11 | done |
 | [16](issues/16-surface-settings.md) | Move settings (currency, theme, settings page, database stats) to the new layers | 12, 13 | ready-for-agent |
@@ -139,8 +139,9 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [27](issues/27-mobile-pwa.md) | Mobile layout and installable PWA | 25 | ready-for-agent |
 | [28](issues/28-users-and-login.md) | User accounts, login and local single-user mode | 19, 20, 21, 22 | ready-for-agent |
 | [29](issues/29-per-user-ownership.md) | Per-user collections, binders, decks and settings | 28 | ready-for-agent |
-| [30](issues/30-documentation-pass.md) | Final documentation pass and changelog | 01–29 (except 31) | ready-for-agent |
+| [30](issues/30-documentation-pass.md) | Final documentation pass and changelog | 01–29, 32 (except 31) | ready-for-agent |
 | [31](issues/31-card-images-git-history.md) | Decide on removing card images from the git history | 05 | needs-info |
+| [32](issues/32-strict-type-checks.md) | Set the correct strict type checks | 13 | ready-for-agent |
 
 ## Parked (not in these tickets)
 

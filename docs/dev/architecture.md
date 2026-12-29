@@ -39,9 +39,9 @@ Layers point one way: web -> services -> repositories -> database, and everythin
 | `pricing.py` | `price_from_json`, `resolve_card_price`, `price_from_twins`, the 24 h refresh rule |
 | `sorting.py` | `sort_binder_cards`, collector-number key |
 | `decklist.py` | `parse_decklist_text`, `parse_bulk_add_line` |
-| `deck_rules.py` | format expectations, `deck_warnings`, deck grouping, mana curve |
+| `deck_rules.py` | format expectations, `deck_warnings`, deck rows and value, grouping, mana curve |
 
-A function that once took a `cursor` is split: the query stays in `legacy.py` (for example `price_with_fallback`, `compute_deck_warnings`, `deck_color_letters`) and hands plain values to the pure function. A test (`tests/domain/test_purity.py`) fails if `domain/` imports Flask, SQLAlchemy, sqlite3 or requests. `domain/` is type-checked with mypy strict flags and its public functions need docstrings (ruff `D1`).
+A function that once took a `cursor` is split: the query stays in `legacy.py` (for example `price_with_fallback`, `compute_deck_warnings`, `deck_color_letters`) and hands plain values to the pure function. A test (`tests/domain/test_purity.py`) fails if `domain/` imports Flask, SQLAlchemy, sqlite3 or requests. `domain/` is type-checked with mypy strict flags and its public functions need docstrings (ruff `D` (Google style)).
 
 ## App factory
 

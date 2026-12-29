@@ -29,11 +29,14 @@ from magic_collector.domain.deck_rules import (
     DECK_GROUP_LABELS,
     DECK_GROUP_MODES,
     build_card_info,
+    build_deck_rows,
     color_letters_from_identities,
     deck_curve,
+    deck_value,
     deck_warnings,
     format_display_name,
     group_deck_rows,
+    merge_deck_entries,
     order_formats,
 )
 from magic_collector.domain.decklist import parse_bulk_add_line, parse_decklist_text
@@ -47,8 +50,8 @@ from magic_collector.domain.mana import (
 from magic_collector.domain.pricing import (
     format_next_refresh,
     is_price_fresh,
+    line_total,
     next_refresh_at,
-    price_from_json,
     price_from_twins,
     resolve_card_price,
     utc_now_iso,
@@ -405,8 +408,6 @@ def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency="USD", *, cursor
     card_faces = parse_json_or_none(row[38])
     price = price_with_fallback(cursor, row[1], row[34], False, currency)
     price_foil = price_with_fallback(cursor, row[1], row[34], True, currency)
-    line_regular = (price * qty_regular) if price else 0
-    line_foil = (price_foil * qty_foil) if price_foil else 0
     return {
         "id": row[0],
         "name": row[1],
@@ -430,7 +431,7 @@ def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency="USD", *, cursor
         "qty_foil": qty_foil,
         "price": price,
         "price_foil": price_foil,
-        "line_total": line_regular + line_foil,
+        "line_total": line_total(price, qty_regular, price_foil, qty_foil),
     }
 
 
@@ -775,13 +776,6 @@ def update_collection_quantity(card_id, quantity, is_foil=False, group_id=None):
     conn.commit()
     conn.close()
     return quantity
-
-
-def get_card_price(card_data, is_foil=False, currency="USD"):
-    """Extract the appropriate price from card data based on foil status and currency (USD/EUR)"""
-    if not card_data or not card_data[34]:  # prices field is at index 34
-        return None
-    return price_from_json(card_data[34], is_foil, currency)
 
 
 def price_with_fallback(cursor, card_name, prices_json, is_foil=False, currency="USD"):
@@ -2862,12 +2856,7 @@ def get_deck_value(cursor, deck_id, currency="USD"):
         cursor, [name for name, _ in card_totals], currency
     )
 
-    total = 0.0
-    for card_name, quantity in card_totals:
-        price = prices_by_name.get(card_name)
-        if price:
-            total += price * quantity
-    return total
+    return deck_value(card_totals, prices_by_name)
 
 
 def get_best_prices_for_card_names(cursor, card_names, currency="USD"):
@@ -3823,12 +3812,7 @@ def get_deck_card_rows(cursor, deck_id, currency="USD"):
     entries = cursor.fetchall()
     if not entries:
         return []
-    # Normalize legacy "A-" deck names and merge duplicates per name/zone.
-    totals = {}
-    for raw_name, quantity, is_sideboard in entries:
-        key = (normalize_card_name(raw_name), bool(is_sideboard))
-        totals[key] = totals.get(key, 0) + quantity
-    entries = [(name, quantity, is_sideboard) for (name, is_sideboard), quantity in totals.items()]
+    entries = merge_deck_entries(entries)
     names = list(dict.fromkeys(n for n, _, _ in entries))
     placeholders = ",".join("?" for _ in names)
 
@@ -3870,39 +3854,7 @@ def get_deck_card_rows(cursor, deck_id, currency="USD"):
     cursor.execute(f"SELECT DISTINCT name FROM cards WHERE name IN ({placeholders})", names)
     existing = {r[0] for r in cursor.fetchall()}
 
-    rows = []
-    for name, quantity, is_sideboard in entries:
-        info = best.get(
-            name,
-            {
-                "name": name,
-                "type_line": "",
-                "mana_cost": "",
-                "cmc": 0,
-                "price": None,
-                "image": None,
-                "colors": [],
-            },
-        )
-        owned = owner.get(name, 0)
-        missing = name not in existing
-        rows.append(
-            {
-                "name": name,
-                "quantity": quantity,
-                "is_sideboard": bool(is_sideboard),
-                "type_line": info["type_line"] or "Unknown",
-                "mana_cost": info["mana_cost"] or "",
-                "cmc": info["cmc"] or 0,
-                "price": info["price"],
-                "image": info["image"],
-                "colors": info["colors"],
-                "in_collection": owned,
-                "fully_owned": (not missing) and owned >= quantity,
-                "missing": missing,
-            }
-        )
-    return rows
+    return build_deck_rows(entries, best, owner, existing)
 
 
 def deck_color_letters(cursor, deck_id):

@@ -100,3 +100,12 @@ def price_from_twins(
         if price is not None:
             return price
     return None
+
+
+def line_total(
+    price: float | None, quantity: int, price_foil: float | None, quantity_foil: int
+) -> float:
+    """Value of a card's non-foil and foil copies; a missing price counts as zero."""
+    regular = price * quantity if price else 0
+    foil = price_foil * quantity_foil if price_foil else 0
+    return regular + foil

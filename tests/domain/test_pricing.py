@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 from magic_collector.domain.pricing import (
     is_price_fresh,
+    line_total,
     next_refresh_at,
     price_from_json,
     price_from_twins,
@@ -62,3 +63,9 @@ def test_next_refresh_is_24h_after_the_oldest_timestamp():
     newer = old + timedelta(hours=3)
     assert next_refresh_at([newer.isoformat(), old.isoformat(), None]) == old + timedelta(hours=24)
     assert next_refresh_at([None]) is None
+
+
+def test_line_total_values_both_finishes_and_ignores_missing_prices():
+    assert line_total(2.0, 3, 5.0, 1) == 11.0
+    assert line_total(None, 3, 5.0, 2) == 10.0
+    assert line_total(None, 3, None, 2) == 0

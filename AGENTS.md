@@ -19,7 +19,7 @@ uv run pytest                       # whole suite
 uv run pytest tests/web/test_sets.py    # single file
 ```
 
-Lint, format, type-check, measure coverage and run the hooks (dev dependencies, ruff rules `E,F,I,B,UP,S,SIM`, mypy lenient baseline (strict flags on `domain/`), coverage floor `fail_under` in `pyproject.toml`):
+Lint, format, type-check, measure coverage and run the hooks (dev dependencies, ruff rules `E,F,I,B,UP,S,SIM` plus `D` (Google docstring style) on `domain/`, mypy lenient baseline (strict flags on `domain/`), coverage floor `fail_under` in `pyproject.toml`):
 ```bash
 uv run ruff check .                 # lint (add --fix for safe fixes)
 uv run ruff format .                # format

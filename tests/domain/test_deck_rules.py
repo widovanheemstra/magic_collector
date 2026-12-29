@@ -2,13 +2,16 @@ import json
 
 from magic_collector.domain.deck_rules import (
     build_card_info,
+    build_deck_rows,
     color_letters_from_identities,
     deck_curve,
+    deck_value,
     deck_warnings,
     format_display_name,
     format_expectation,
     group_deck_rows,
     is_legendary_creature,
+    merge_deck_entries,
     order_formats,
 )
 
@@ -133,3 +136,30 @@ def test_deck_curve_ignores_sideboard_and_scales_to_the_tallest_bar():
         {"label": "7+", "count": 1, "pct": 25},
     ]
     assert deck_curve([]) == []
+
+
+def test_deck_value_skips_unpriced_cards():
+    assert deck_value([("Bolt", 4), ("Ghost", 2)], {"Bolt": 1.5, "Ghost": None}) == 6.0
+
+
+def test_merge_deck_entries_normalizes_names_and_sums_per_zone():
+    entries = [("A-Bolt", 2, 0), ("Bolt", 1, 0), ("Bolt", 3, 1)]
+    assert merge_deck_entries(entries) == [("Bolt", 3, False), ("Bolt", 3, True)]
+
+
+def test_build_deck_rows_marks_unknown_cards_and_ownership():
+    best = {
+        "Bolt": {
+            "type_line": "Instant",
+            "mana_cost": "{R}",
+            "cmc": 1,
+            "price": 1.0,
+            "image": "u",
+            "colors": ["R"],
+        }
+    }
+    rows = build_deck_rows([("Bolt", 4, False), ("Ghost", 1, True)], best, {"Bolt": 4}, {"Bolt"})
+    bolt, ghost = rows
+    assert bolt["fully_owned"] and not bolt["missing"] and bolt["in_collection"] == 4
+    assert ghost["missing"] and not ghost["fully_owned"]
+    assert ghost["type_line"] == "Unknown" and ghost["is_sideboard"] is True

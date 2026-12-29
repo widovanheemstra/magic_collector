@@ -2,7 +2,7 @@
 
 **What to build:** Check every user and developer document against the finished code and write upgrade notes.
 
-**Blocked by:** 01–29 (except 31)
+**Blocked by:** 01–29, 32 (except 31)
 
 **Status:** ready-for-agent
 
@@ -19,4 +19,3 @@
 - [ ] Complies with C1–C14 (spec §Compliance); no new violation introduced
 
 ## Comments
-
