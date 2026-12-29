@@ -102,6 +102,10 @@ _Avoid_: total, portfolio
 The currency — USD or EUR — you chose to show values in.
 _Avoid_: locale
 
+**Fresh prices**:
+A card's prices when they were refreshed less than 24 hours ago (`prices_updated_at`). Scryfall updates prices once a day, so fresh prices are never refreshed again; older or never-refreshed prices are stale. A user cannot force an earlier refresh.
+_Avoid_: cached prices, up-to-date prices
+
 **Price history**:
 The record of a card's prices across refreshes.
 _Avoid_: price log

@@ -142,3 +142,74 @@ def test_set_sync_does_not_overwrite_fresh_prices(client, db, sample_data, monke
 
     row = db.execute('SELECT prices FROM cards WHERE id = ?', (ember,)).fetchone()
     assert json.loads(row['prices'])['usd'] == '0.25'
+
+
+def test_partial_update_tells_the_user_why_cards_were_skipped(
+        client, db, sample_data, transport):
+    _stamp(db, sample_data.card_ids['tide'], _ago(1))
+
+    done = _run_update(client)[-1]
+
+    assert '1 cards skipped' in done['message']
+    assert 'at most once per 24 hours' in done['message']
+
+
+def test_all_fresh_message_states_the_24_hour_rule(client, db, sample_data, transport):
+    for card_id in sample_data.card_ids.values():
+        _stamp(db, card_id, _ago(2))
+
+    done = _run_update(client)[-1]
+
+    assert 'at most once per 24 hours' in done['message']
+
+
+def test_single_card_refresh_says_when_prices_were_skipped(
+        client, db, sample_data, transport):
+    ember = sample_data.card_ids['ember']
+    _stamp(db, ember, _ago(2))
+
+    body = client.get(f'/refresh_card/{ember}').get_data(as_text=True)
+
+    assert 'prices were skipped' in body
+    assert 'at most once per 24 hours' in body
+
+
+def test_single_card_refresh_of_stale_card_has_no_skip_note(
+        client, db, sample_data, transport):
+    ember = sample_data.card_ids['ember']
+    _stamp(db, ember, _ago(30))
+
+    body = client.get(f'/refresh_card/{ember}').get_data(as_text=True)
+
+    assert 'skipped' not in body
+
+
+def test_bulk_loader_stamps_new_cards_and_keeps_fresh_prices(
+        client, db, seed, monkeypatch):
+    import os
+    import load_bulk_cards
+    monkeypatch.setattr(load_bulk_cards, 'DATABASE', os.environ['DATABASE'])
+    payload = {'id': 'bulk-1', 'name': 'Bulk Card', 'set': 'tst', 'set_name': 'Test Set',
+               'prices': {'usd': '1.00'}}
+
+    assert load_bulk_cards.store_cards([payload]) == (1, 0)
+    first = db.execute(
+        'SELECT prices_updated_at FROM cards WHERE id = ?', ('bulk-1',)).fetchone()[0]
+    assert first and first > _ago(1)
+
+    payload['prices'] = {'usd': '5.00'}
+    load_bulk_cards.store_cards([payload])
+    row = db.execute('SELECT prices, prices_updated_at FROM cards WHERE id = ?', ('bulk-1',)).fetchone()
+    assert json.loads(row['prices']) == {'usd': '1.00'}
+    assert row['prices_updated_at'] == first
+
+
+def test_init_db_adds_prices_updated_at_to_an_existing_database(db):
+    import app as app_module
+    db.execute('ALTER TABLE cards DROP COLUMN prices_updated_at')
+    db.commit()
+
+    app_module.init_db()
+
+    columns = [r['name'] for r in db.execute('PRAGMA table_info(cards)')]
+    assert 'prices_updated_at' in columns

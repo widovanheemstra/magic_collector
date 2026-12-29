@@ -12,7 +12,8 @@ from urllib.parse import urlencode
 from dotenv import load_dotenv
 
 from card_names import normalize_card_name, normalize_card_faces
-from price_freshness import utc_now_iso, is_price_fresh, prices_to_store, next_refresh_at, format_next_refresh
+from card_store import upsert_card, save_legalities_history, save_card_keywords, save_prices_history
+from price_freshness import utc_now_iso, is_price_fresh, next_refresh_at, format_next_refresh
 from search_text import normalize_search_text
 
 # Load environment variables from .env file
@@ -834,41 +835,6 @@ def store_sets(sets_data):
     conn.commit()
     conn.close()
 
-def save_legalities_history(cursor, card_id, legalities_data):
-    """Save legalities history for a card"""
-    if legalities_data and isinstance(legalities_data, dict):
-        for format_name, status in legalities_data.items():
-            cursor.execute('''
-                INSERT INTO card_legalities_history (card_id, format_name, legality_status)
-                VALUES (?, ?, ?)
-            ''', (card_id, format_name, status))
-
-def save_card_keywords(cursor, card_id, keywords):
-    """Replace a card's keyword abilities in card_keywords."""
-    if not card_id:
-        return
-    cursor.execute('DELETE FROM card_keywords WHERE card_id = ?', (card_id,))
-    for keyword in keywords or []:
-        name = str(keyword).strip()
-        if name:
-            cursor.execute(
-                'INSERT OR IGNORE INTO card_keywords (card_id, keyword) VALUES (?, ?)',
-                (card_id, name),
-            )
-
-
-def save_prices_history(cursor, card_id, prices_data):
-    """Save prices history for a card"""
-    if prices_data and isinstance(prices_data, dict):
-        for price_type, price_value in prices_data.items():
-            if price_value is not None:
-                # Determine currency based on price type
-                currency = 'USD' if 'usd' in price_type.lower() else 'EUR' if 'eur' in price_type.lower() else 'TIX' if 'tix' in price_type.lower() else 'Unknown'
-                cursor.execute('''
-                    INSERT INTO card_prices_history (card_id, price_type, price_value, currency)
-                    VALUES (?, ?, ?, ?)
-                ''', (card_id, price_type, str(price_value), currency))
-
 def get_default_group_id():
     """Return the id of the default 'My Collection' group (created in init_db)."""
     conn = sqlite3.connect(DATABASE)
@@ -1164,100 +1130,8 @@ def store_cards(cards_data, set_code):
     """Store cards data in the database"""
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
-    
     for card_data in cards_data:
-        # Convert complex fields to JSON strings
-        legalities = json.dumps(card_data.get('legalities', {}))
-        games = json.dumps(card_data.get('games', []))
-        finishes = json.dumps(card_data.get('finishes', []))
-        prices, prices_updated_at, _ = prices_to_store(
-            cursor, card_data.get('id'), json.dumps(card_data.get('prices', {})))
-        related_uris = json.dumps(card_data.get('related_uris', {}))
-        purchase_uris = json.dumps(card_data.get('purchase_uris', {}))
-        image_uris = json.dumps(card_data.get('image_uris', {}))
-        colors = json.dumps(card_data.get('colors', []))
-        color_identity = json.dumps(card_data.get('color_identity', []))
-        
-        card_name = normalize_card_name(card_data.get('name', ''))
-        card_oracle_text = card_data.get('oracle_text', '')
-        mana_cost = card_data.get('mana_cost', '')
-        type_line = card_data.get('type_line', '')
-
-
-        # Handle card_faces data - store as JSON for better parsing
-        card_faces_data = card_data.get('card_faces', [])
-        if card_faces_data:
-            card_faces_data = normalize_card_faces(card_faces_data)
-            card_name = card_faces_data[0].get('name', '') + " // " + card_faces_data[1].get('name', '') 
-            card_oracle_text = card_faces_data[0].get('oracle_text', '') + " \n//\n " + card_faces_data[1].get('oracle_text', '') 
-            mana_cost = card_faces_data[0].get('mana_cost', '') + "  // " + card_faces_data[1].get('mana_cost', '') 
-            type_line = card_faces_data[0].get('type_line', '') + " // " + card_faces_data[1].get('type_line', '') 
-
-            # Store card_faces as JSON for better parsing
-            card_faces = json.dumps(card_faces_data)
-        else:
-            # No card_faces data, store as empty string
-            card_faces = ''
-        
-        cursor.execute('''
-            INSERT OR REPLACE INTO cards (
-                id, name, mana_cost, cmc, type_line, oracle_text, power, toughness,
-                colors, color_identity, legalities, games, reserved, foil, nonfoil,
-                finishes, oversized, promo, reprint, variation, set_id, set_code,
-                set_name, collector_number, rarity, artist, border_color, frame,
-                full_art, textless, booster, story_spotlight, edhrec_rank, penny_rank,
-                prices, related_uris, purchase_uris, image_uris, card_faces, prices_updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (
-            card_data.get('id'),
-            card_name,
-            mana_cost,
-            card_data.get('cmc'),
-            type_line,
-            card_oracle_text,
-            card_data.get('power'),
-            card_data.get('toughness'),
-            colors,
-            color_identity,
-            legalities,
-            games,
-            card_data.get('reserved', False),
-            card_data.get('foil', False),
-            card_data.get('nonfoil', False),
-            finishes,
-            card_data.get('oversized', False),
-            card_data.get('promo', False),
-            card_data.get('reprint', False),
-            card_data.get('variation', False),
-            card_data.get('set_id'),
-            set_code,
-            card_data.get('set_name'),
-            card_data.get('collector_number'),
-            card_data.get('rarity'),
-            card_data.get('artist'),
-            card_data.get('border_color'),
-            card_data.get('frame'),
-            card_data.get('full_art', False),
-            card_data.get('textless', False),
-            card_data.get('booster', False),
-            card_data.get('story_spotlight', False),
-            card_data.get('edhrec_rank'),
-            card_data.get('penny_rank'),
-            prices,
-            related_uris,
-            purchase_uris,
-            image_uris,
-            card_faces,
-            prices_updated_at
-        ))
-        
-        # Save legalities, keywords and prices history
-        card_id = card_data.get('id')
-        if card_id:
-            save_legalities_history(cursor, card_id, card_data.get('legalities', {}))
-            save_card_keywords(cursor, card_id, card_data.get('keywords', []))
-            save_prices_history(cursor, card_id, card_data.get('prices', {}))
-    
+        upsert_card(cursor, card_data, set_code)
     conn.commit()
     conn.close()
 
@@ -1768,7 +1642,8 @@ def update_collection_prices():
             conn.close()
             if skipped:
                 message = ('Prices are up to date. Next refresh possible after '
-                           + format_next_refresh(next_refresh_at(fresh_stamps)) + '.')
+                           + format_next_refresh(next_refresh_at(fresh_stamps)) + '. '
+                           'We refresh prices at most once per 24 hours.')
             else:
                 message = 'No cards in collection to update'
             yield json.dumps({
@@ -1859,7 +1734,8 @@ def update_collection_prices():
         else:
             message = f'Updated prices and legality for {updated_count} cards.'
         if skipped:
-            message += f' {skipped} cards skipped (prices refreshed less than 24 h ago).'
+            message += (f' {skipped} cards skipped: we refresh prices at most '
+                        'once per 24 hours.')
         yield json.dumps({
             'type': 'done', 'success': error_count == 0, 'total': total,
             'updated': updated_count, 'errors': error_count,
@@ -3480,101 +3356,13 @@ def delete_all_decks():
         return jsonify({'success': False, 'message': f'Error deleting decks: {str(e)}'})
 
 def store_single_card(card_data):
-    """Store a single card in the database"""
+    """Store a single card in the database; True when its fresh prices were kept."""
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
-    
-    # Extract basic card information
-    card_name = normalize_card_name(card_data.get('name', ''))
-    card_oracle_text = card_data.get('oracle_text', '')
-    mana_cost = card_data.get('mana_cost', '')
-    type_line = card_data.get('type_line', '')
-
-    # Handle card_faces data - store as JSON for better parsing
-    card_faces_data = card_data.get('card_faces', [])
-    if card_faces_data:
-        card_faces_data = normalize_card_faces(card_faces_data)
-        card_name = card_faces_data[0].get('name', '') + " // " + card_faces_data[1].get('name', '') 
-        card_oracle_text = card_faces_data[0].get('oracle_text', '') + " \n//\n " + card_faces_data[1].get('oracle_text', '') 
-        mana_cost = card_faces_data[0].get('mana_cost', '') + "  // " + card_faces_data[1].get('mana_cost', '') 
-        type_line = card_faces_data[0].get('type_line', '') + " // " + card_faces_data[1].get('type_line', '') 
-
-        # Store card_faces as JSON for better parsing
-        card_faces = json.dumps(card_faces_data)
-    else:
-        # No card_faces data, store as empty string
-        card_faces = ''
-    
-    # Convert other data to JSON strings
-    legalities = json.dumps(card_data.get('legalities', {}))
-    prices = json.dumps(card_data.get('prices', {}))
-    prices, prices_updated_at, prices_kept = prices_to_store(cursor, card_data.get('id'), prices)
-    related_uris = json.dumps(card_data.get('related_uris', {}))
-    purchase_uris = json.dumps(card_data.get('purchase_uris', {}))
-    image_uris = json.dumps(card_data.get('image_uris', {}))
-    
-    cursor.execute('''
-        INSERT OR REPLACE INTO cards (
-            id, name, mana_cost, cmc, type_line, oracle_text, power, toughness,
-            colors, color_identity, legalities, games, reserved, foil, nonfoil,
-            finishes, oversized, promo, reprint, variation, set_id, set_code,
-            set_name, collector_number, rarity, artist, border_color, frame,
-            full_art, textless, booster, story_spotlight, edhrec_rank, penny_rank,
-            prices, related_uris, purchase_uris, image_uris, card_faces, prices_updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (
-        card_data.get('id'),
-        card_name,
-        mana_cost,
-        card_data.get('cmc', 0),
-        type_line,
-        card_oracle_text,
-        card_data.get('power'),
-        card_data.get('toughness'),
-        json.dumps(card_data.get('colors', [])),
-        json.dumps(card_data.get('color_identity', [])),
-        legalities,
-        json.dumps(card_data.get('games', [])),
-        card_data.get('reserved', False),
-        card_data.get('foil', False),
-        card_data.get('nonfoil', False),
-        json.dumps(card_data.get('finishes', [])),
-        card_data.get('oversized', False),
-        card_data.get('promo', False),
-        card_data.get('reprint', False),
-        card_data.get('variation', False),
-        card_data.get('set_id'),
-        card_data.get('set'),
-        card_data.get('set_name'),
-        card_data.get('collector_number'),
-        card_data.get('rarity'),
-        card_data.get('artist'),
-        card_data.get('border_color'),
-        card_data.get('frame'),
-        card_data.get('full_art', False),
-        card_data.get('textless', False),
-        card_data.get('booster', False),
-        card_data.get('story_spotlight', False),
-        card_data.get('edhrec_rank'),
-        card_data.get('penny_rank'),
-        prices,
-        related_uris,
-        purchase_uris,
-        image_uris,
-        card_faces,
-        prices_updated_at
-    ))
-    
-    # Save legalities, keywords and prices history
-    card_id = card_data.get('id')
-    if card_id:
-        save_legalities_history(cursor, card_id, card_data.get('legalities', {}))
-        save_card_keywords(cursor, card_id, card_data.get('keywords', []))
-        if not prices_kept:
-            save_prices_history(cursor, card_id, card_data.get('prices', {}))
-    
+    prices_kept = upsert_card(cursor, card_data)
     conn.commit()
     conn.close()
+    return prices_kept
 
 @app.route('/refresh_card/<card_id>')
 def refresh_card(card_id):
@@ -3586,9 +3374,11 @@ def refresh_card(card_id):
             return "Card not found in Scryfall API", 404
         
         # Store the updated card data
-        store_single_card(card_data)
+        prices_kept = store_single_card(card_data)
         
-        return f"Card {card_id} refreshed successfully. <a href='/card/{card_id}'>View card</a>"
+        note = (' Its prices were skipped: we refresh prices at most once per 24 hours.'
+                if prices_kept else '')
+        return f"Card {card_id} refreshed successfully.{note} <a href='/card/{card_id}'>View card</a>"
         
     except ScryfallRateLimited as e:
         return str(e), 429
