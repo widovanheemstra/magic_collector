@@ -73,7 +73,7 @@ def ico_bytes(sizes):
     images = [png_bytes(s) for s in sizes]
     out = struct.pack("<HHH", 0, 1, len(images))
     offset = 6 + 16 * len(images)
-    for s, img in zip(sizes, images):
+    for s, img in zip(sizes, images, strict=True):
         out += struct.pack("<BBBBHHII", s, s, 0, 0, 1, 32, len(img), offset)
         offset += len(img)
     return out + b"".join(images)
