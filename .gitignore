@@ -19,3 +19,5 @@ src/magic_collector/static/deck_images/*
 src/magic_collector/static/cards/*
 !src/magic_collector/static/cards/.gitkeep
 References/
+# Bundled card images are not allowed (Wizards content); tiles use Scryfall art
+src/magic_collector/static/group_gallery/

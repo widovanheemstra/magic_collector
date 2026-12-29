@@ -210,10 +210,9 @@ def get_sidebar_context():
 def inject_navigation():
     return get_sidebar_context()
 
-# Tile images (collection groups and decks): pre-bundled choices live in
-# GALLERY_DIR (shared), user uploads are saved into their own per-entity folder.
+# Tile images (collection groups and decks): a picked card's Scryfall art crop,
+# a URL, or an upload saved into the entity's own folder.
 ALLOWED_IMAGE_EXTENSIONS = {'jpg', 'jpeg', 'gif', 'webp', 'png', 'svg'}
-GALLERY_DIR = 'group_gallery'
 GROUP_UPLOAD_DIR = 'group_images'
 DECK_UPLOAD_DIR = 'deck_images'
 
@@ -2261,7 +2260,8 @@ def deck_add_search_api():
     cursor.execute('''
         SELECT c.name, c.mana_cost, c.prices, c.image_uris, c.type_line,
                COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity END), 0) AS nf,
-               COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity END), 0) AS f
+               COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity END), 0) AS f,
+               c.card_faces
         FROM cards c
         LEFT JOIN user_collection uc ON uc.card_id = c.id
         WHERE c.name LIKE ? OR c.type_line LIKE ?
@@ -2271,11 +2271,16 @@ def deck_add_search_api():
     ''', (like, like))
     currency = get_currency()
     results = []
-    for name, mana_cost, prices, image_uris, type_line, nf, f in cursor.fetchall():
+    for name, mana_cost, prices, image_uris, type_line, nf, f, card_faces in cursor.fetchall():
         own = (nf or 0) + (f or 0)
         if scope == 'owned_only' and own == 0:
             continue
         img = parse_optional(image_uris) or {}
+        face_img = {}
+        if not img:
+            faces = parse_optional(card_faces) or []
+            face_img = (faces[0].get('image_uris') or {}) if faces else {}
+        img = img or face_img
         results.append({
             'name': name,
             'mana_cost': mana_cost or '',
@@ -2283,6 +2288,7 @@ def deck_add_search_api():
             'own': own,
             'price': price_with_fallback(cursor, name, prices, False, currency),
             'image': img.get('small') or img.get('normal'),
+            'art_crop': img.get('art_crop'),
         })
     conn.close()
 
@@ -2385,18 +2391,6 @@ def add_set_to_collection(set_code):
         })
     except Exception as e:
         return jsonify({'success': False, 'message': f'Error adding set to collection: {str(e)}'})
-
-@routes.route('/api/tile_gallery_images')
-def api_tile_gallery_images():
-    """List project-bundled images available to pick as a group or deck tile image."""
-    folder = os.path.join(current_app.static_folder, GALLERY_DIR)
-    images = []
-    if os.path.isdir(folder):
-        for fname in sorted(os.listdir(folder)):
-            ext = fname.rsplit('.', 1)[-1].lower() if '.' in fname else ''
-            if ext in ALLOWED_IMAGE_EXTENSIONS:
-                images.append(url_for('static', filename=f'{GALLERY_DIR}/{fname}'))
-    return jsonify({'images': images})
 
 @routes.route('/collection_groups', methods=['POST'])
 def create_collection_group():

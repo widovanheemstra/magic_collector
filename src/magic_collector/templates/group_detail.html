@@ -174,7 +174,7 @@
           <label class="form-label">Image (override)</label>
           <ul class="nav nav-tabs nav-fill" role="tablist">
             <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#editImgUrlPane" type="button">URL</button></li>
-            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#editImgGalleryPane" type="button">Choose from Server</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#editImgCardPane" type="button">Pick a card</button></li>
             <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#editImgUploadPane" type="button">Upload</button></li>
           </ul>
           <div class="tab-content border border-top-0 p-3">
@@ -182,10 +182,12 @@
               <input type="text" name="image_url" id="editImageUrl" class="form-control" value="{{ group.image_url or '' }}" placeholder="https://...">
               <div class="form-text">Leave blank to use the default image.</div>
             </div>
-            <div class="tab-pane fade" id="editImgGalleryPane">
-              <div id="editImageGallery" class="d-flex flex-wrap gap-2 group-gallery-grid">
-                <p class="text-muted small mb-0">Loading…</p>
+            <div class="tab-pane fade" id="editImgCardPane">
+              <input type="search" id="editCardSearch" class="form-control mb-2" placeholder="Search for a card…" autocomplete="off">
+              <div id="editCardResults" class="d-flex flex-wrap gap-2 card-pick-grid">
+                <p class="text-muted small mb-0">Type at least 2 letters of a card name.</p>
               </div>
+              <div class="form-text">The card's art becomes the tile, with the artist credited.</div>
             </div>
             <div class="tab-pane fade" id="editImgUploadPane">
               <input type="file" name="image_file" id="editImageFile" class="form-control" accept=".jpg,.jpeg,.png,.gif,.webp,.svg">

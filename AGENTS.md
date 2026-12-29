@@ -68,6 +68,8 @@ This is a Flask app in the `src/magic_collector/` package (app factory `create_a
 
 **Collection sorting.** `view_collection_group()` (route `/collection/<group_id>`) accepts a `?sort=` query parameter with values `collector_number` (default), `color`, or `rarity`. The `sort_collection()` helper and `parse_mana_cost()` helper in `app.py` handle the sorting logic. Color sort groups cards by MTG color (single-color → multi-color → colorless), then by rarity within each group, then by collector number. Rarity sort orders common → uncommon → rare → mythic. The `group_detail.html` template renders three toggle buttons (Collector, Color, Rarity) in the header bar.
 
+**Tile images.** Deck and binder tiles take a URL, an upload, or a picked card: the picker reuses `/api/deck_add_search` and stores the card's Scryfall `art_crop` URL (`set_tile_image` derives `image_card_id`). No card images are committed; a test fails if any image besides the app icons is tracked under `static/`.
+
 **Double-faced cards.** Cards may have a `card_faces` JSON array instead of (or in addition to) top-level `image_uris`. Templates and `store_cards()` handle both shapes — preserve this when touching card-rendering code.
 
 **Configuration.** All config is a typed `Settings` object (`config.py`, pydantic-settings) read from environment variables and `.env`. `docs/user/configuration.md` lists every setting and `.env.example` shows a local setup; a test keeps both in step with `Settings`. Debug mode is refused on a non-loopback host.
