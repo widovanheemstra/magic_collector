@@ -134,8 +134,8 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [22](issues/22-csrf-and-post-only-mutations.md) | CSRF protection and no state changes over GET | 11 | done |
 | [23](issues/23-safe-uploads.md) | Safe image uploads in a configurable upload folder | 11 | done |
 | [24](issues/24-errors-headers-limits-server.md) | Error handling, security headers, cookies, pinned assets, rate limits and production server | 11 | done |
-| [25](issues/25-extract-inline-js.md) | Move inline JavaScript from templates into static modules | 22 | ready-for-human |
-| [26](issues/26-strict-csp.md) | Strict Content-Security-Policy | 24, 25 | ready-for-human |
+| [25](issues/25-extract-inline-js.md) | Move inline JavaScript from templates into static modules | 22 | done |
+| [26](issues/26-strict-csp.md) | Strict Content-Security-Policy | 24, 25 | done |
 | [27](issues/27-mobile-pwa.md) | Mobile layout and installable PWA | 25 | ready-for-human |
 | [28](issues/28-users-and-login.md) | User accounts, login and local single-user mode | 19, 20, 21, 22 | done |
 | [29](issues/29-per-user-ownership.md) | Per-user collections, binders, decks and settings | 28 | done |

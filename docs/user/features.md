@@ -46,7 +46,7 @@ Choose the theme (light, dark, or follow the system) and the display currency, a
 
 ## On a phone
 
-The pages work down to 360 px wide. On a phone the sidebar becomes a tab bar at the bottom, wide tables scroll sideways, and buttons are at least 44 px high on touch screens. The card preview that appears on hover on a computer is not shown on a touch screen: tap a card to open its page.
+The pages work down to 360 px wide. On a phone the sidebar becomes a tab bar at the bottom, the footer sits directly above the tab bar, the card details (set, release date, rarity and so on) become a list, wide tables scroll sideways, and buttons are at least 44 px high on touch screens. The card preview that appears on hover on a computer is not shown on a touch screen: tap a card to open its page.
 
 ### Install the app
 

@@ -64,3 +64,16 @@ def test_phone_rules_beat_the_fixed_grid_columns(anon_client):
     phones = css.index("Phones (ticket 27)")
     assert phones > fixed  # later in the file, so the phone column counts win
     assert "@media (pointer: coarse)" in css[phones:] and "min-height: 44px" in css[phones:]
+
+
+def test_phone_footer_sits_directly_on_the_tab_bar(anon_client):
+    css = anon_client.get("/static/css/app.css").get_data(as_text=True)
+    assert "bottom: var(--mc-tabbar-h)" in css  # footer
+    assert "height: var(--mc-tabbar-h)" in css  # tab bar
+    assert "bottom: 66px" not in css and "bottom: calc(66px" not in css
+
+
+def test_card_metadata_stacks_as_a_list_on_phones(anon_client):
+    css = anon_client.get("/static/css/app.css").get_data(as_text=True)
+    phone = css[css.index("the metadata becomes a list") :]
+    assert ".mc-meta-grid { grid-template-columns: 1fr; }" in phone[:400]

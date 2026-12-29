@@ -481,7 +481,11 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 @media (max-width: 1023.98px) {
   .mc-sidebar { display: none; }
   .mc-main { padding: 8px 18px 190px; }
-  .mc-legal { left: 0; bottom: 66px; padding: 5px 14px; font-size: 10px; }
+  /* The footer sits directly on the tab bar: both use --mc-tabbar-h, so no
+     strip of scrolling content shows between them. */
+  :root { --mc-tabbar-h: 61px; }
+  .mc-legal { left: 0; bottom: var(--mc-tabbar-h); padding: 5px 14px 14px; font-size: 10px; }
+  /* 14px below: the raised add button overlaps the footer by 12px. */
 
   .mc-tabbar {
     display: grid;
@@ -492,6 +496,9 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
     right: 0;
     bottom: 0;
     z-index: 40;
+    box-sizing: border-box;
+    height: var(--mc-tabbar-h);
+    align-items: center;
     border-top: 1px solid var(--ln);
     background: var(--bg);
     padding: 6px 4px 10px;
@@ -932,6 +939,21 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-meta-cell:nth-child(3n+2), .mc-meta-cell:nth-child(3n+3) { border-left: 1px solid var(--ln); }
 .mc-meta-cell:nth-child(n+4) { border-top: 1px solid var(--ln); }
 .mc-meta-value { font-size: 14px; }
+/* Phones: the metadata becomes a list, one "label  value" row per field. */
+@media (max-width: 767.98px) {
+  .mc-meta-grid { grid-template-columns: 1fr; }
+  .mc-meta-cell {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .mc-meta-cell:nth-child(3n+2), .mc-meta-cell:nth-child(3n+3) { border-left: 0; }
+  .mc-meta-cell + .mc-meta-cell { border-top: 1px solid var(--ln); }
+  .mc-meta-cell .mc-label { flex: none; }
+  .mc-meta-cell .mc-meta-value { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+  .mc-meta-cell .mc-meta-value.d-flex { justify-content: flex-end; }
+}
 
 .mc-side-box { border: 1px solid var(--ln); padding: 16px; }
 .mc-own-groups { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
@@ -1876,8 +1898,8 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 /* Installed app: keep clear of the phone's home indicator. */
 @supports (padding: env(safe-area-inset-bottom)) {
   @media (max-width: 1023.98px) {
+    :root { --mc-tabbar-h: calc(61px + env(safe-area-inset-bottom)); }
     .mc-tabbar { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
-    .mc-legal { bottom: calc(66px + env(safe-area-inset-bottom)); }
   }
 }
 /* Offline page (cached by the service worker). */
