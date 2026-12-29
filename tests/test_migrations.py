@@ -148,7 +148,6 @@ def test_run_refuses_to_start_on_a_database_that_is_behind(tmp_path, monkeypatch
 
 
 def test_create_app_logs_a_clear_error_when_the_database_is_behind(tmp_path, monkeypatch, caplog):
-
     with caplog.at_level(logging.ERROR):
         create_app(Settings(_env_file=None, database_url=_url(tmp_path, 'behind.db')))
 

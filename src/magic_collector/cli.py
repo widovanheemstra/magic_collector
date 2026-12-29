@@ -12,11 +12,11 @@ logger = logging.getLogger(__name__)
 def _run(settings: Settings) -> int:
     from magic_collector import migrate
 
-    app = create_app(settings)
     if not migrate.is_current(settings.database_url):
         print(f'The database {settings.database_path} is missing or behind this version.\n'
               'Run `magic-collector db upgrade` first.', file=sys.stderr)
         return 1
+    app = create_app(settings)
     app.run(debug=settings.debug, host=settings.host, port=settings.port)
     return 0
 

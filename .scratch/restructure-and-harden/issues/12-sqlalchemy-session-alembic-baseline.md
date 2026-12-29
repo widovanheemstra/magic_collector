@@ -34,3 +34,11 @@ Schema changes made by tickets 02, 04 and 05 with `ALTER TABLE` must be part of 
 - Tests removed (the ticket removes `init_db()`): the three `init_db` tests in `tests/web/test_single_pool.py` (fold of the old grouped schema) and `test_init_db_adds_prices_updated_at_to_an_existing_database`. The fold of pre-ticket-04 databases was not carried into the baseline; `db upgrade` refuses such databases with instructions.
 - Checked on a copy of the real `magic_collector.db`: adopted without data change, second run is a no-op. It has a stray `trade_data` table (not from `init_db`), which `alembic check` reports as a removal; it is left alone.
 - `uv.lock` specifiers for sqlalchemy and alembic were edited by hand to `==` (the sandbox cannot write the uv cache); run `uv lock` once to confirm it produces no diff.
+
+- Code-review follow-ups (open for later tickets):
+  - D22: legacy code shares the session connection only once the request session has an open transaction. When tickets 13+ start using sessions, make `get_raw_connection()` always take the session's connection inside an app context.
+  - `tests/test_migrations.py` builds its "old schema" from `0001_baseline` itself, so it proves "data untouched" but not "baseline equals old `init_db()`". Replace with a frozen copy of the old DDL if that matters.
+  - `PRAGMA foreign_keys=ON` is now enforced for legacy code. Checked: the app only deletes from `decks` (cascades), `collection_groups`/`binder_cards`, `user_collection` and `deck_cards`; it never deletes cards or sets. Not checked against real data beyond the adoption run.
+  - The lost coverage from the removed tests is the single-pool fold of the old grouped schema.
+  - The real `alembic check` (CLI) was run by hand; only `compare_metadata` is in the test suite.
+  - The ticket text says `migrations/`; the directory is `src/magic_collector/migrations/`.

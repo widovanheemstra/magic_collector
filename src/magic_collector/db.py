@@ -70,12 +70,16 @@ def get_engine() -> Engine:
     return _engine
 
 
+def _new_session() -> Session:
+    return Session(bind=get_engine(), expire_on_commit=False)
+
+
 def get_session() -> Session:
     """The session for the current app context (closed automatically at its end)."""
     if not has_app_context():
         raise RuntimeError('get_session() needs an app context; use unit_of_work() elsewhere')
     if 'db_session' not in g:
-        g.db_session = Session(bind=get_engine(), expire_on_commit=False)
+        g.db_session = _new_session()
     return g.db_session
 
 
@@ -93,7 +97,7 @@ def unit_of_work():
     session of its own and closes it afterwards.
     """
     owns = not has_app_context()
-    session = Session(bind=get_engine(), expire_on_commit=False) if owns else get_session()
+    session = _new_session() if owns else get_session()
     try:
         yield session
         session.commit()
