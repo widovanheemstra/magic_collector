@@ -13,11 +13,12 @@ src/magic_collector/
 ├── db.py                SQLAlchemy engine, request session, unit_of_work(), get_raw_connection()
 ├── schema.py            table definitions = Alembic's target metadata
 ├── migrate.py           `db upgrade` and the startup check
-├── migrations/          Alembic environment and revisions (0001_baseline)
-├── models/              ORM models: catalog (sets, cards, history), collection (pool, binders), deck, setting
+├── migrations/          Alembic environment and revisions (0001_baseline ... 0004_users)
+├── models/              ORM models: catalog (sets, cards, history), collection (pool, binders), deck, setting, user
 ├── web/                 blueprints/ (one per surface, plus site and uploads), validation.py (input parsing helpers),
 │                        context.py (current_currency), security.py (secret key, CSRF, safe redirects),
-│                        uploads.py (request file -> storage)
+│                        uploads.py (request file -> storage), auth.py (Flask-Login, login guard,
+│                        PUBLIC_ENDPOINTS), errors.py, headers.py, limits.py
 ├── storage/             uploads.py: the only code that checks and stores uploaded files (UPLOAD_DIR)
 ├── domain/              pure code: no Flask, no database, no network (see below)
 ├── schemas/             Pydantic models: scryfall, requests, responses
@@ -52,7 +53,7 @@ See [scryfall.md](scryfall.md) for the Scryfall client, payload models, limits a
 
 ## App factory
 
-`create_app(settings=None)` builds a `Flask` app, stores the `Settings` in `app.config['SETTINGS']`, configures logging and registers every surface as a blueprint (`web/blueprints/`: settings, site, catalog, collection, search, selection, decks) and the template filters (`web/filters.py`). Tests build their own app with a temporary database; nothing reads the environment at import time.
+`create_app(settings=None)` builds a `Flask` app, stores the `Settings` in `app.config['SETTINGS']`, configures logging and registers every surface as a blueprint (`web/blueprints/`: accounts, settings, site, catalog, collection, search, selection, decks, uploads) and the template filters (`web/filters.py`). Tests build their own app with a temporary database; nothing reads the environment at import time.
 
 `create_app` also builds the database engine (`db.init_app`). It logs an error if the database is missing or behind the code; it never migrates. See [database.md](database.md).
 

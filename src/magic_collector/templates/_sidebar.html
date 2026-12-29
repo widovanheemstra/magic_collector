@@ -61,6 +61,27 @@
             <button type="submit" formaction="{{ url_for('settings.set_currency', currency='USD') }}"
                     class="mc-seg-opt {% if currency == 'USD' %}is-active{% endif %}">USD $</button>
         </form>
+        {% if current_user.is_authenticated %}
+        <div class="mc-sidebar-user">
+            <a class="mc-sidebar-settings" href="{{ url_for('accounts.change_password') }}" data-no-spa
+               title="Account">
+                <i data-lucide="user" width="15" height="15"></i>
+                <span>{{ current_user.username }}</span>
+            </a>
+            {% if not single_user_mode %}
+            <form method="POST" action="{{ url_for('accounts.logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="mc-sidebar-settings mc-linkbtn" type="submit">
+                    <i data-lucide="log-out" width="15" height="15"></i><span>Log out</span>
+                </button>
+            </form>
+            {% endif %}
+        </div>
+        {% else %}
+        <a class="mc-sidebar-settings" href="{{ url_for('accounts.login') }}" data-no-spa>
+            <i data-lucide="log-in" width="15" height="15"></i><span>Log in</span>
+        </a>
+        {% endif %}
         <a class="mc-sidebar-settings {% if nav_active == 'settings' %}is-active{% endif %}"
            data-spa-exact="/settings"
            href="{{ url_for('settings.view_settings') }}">

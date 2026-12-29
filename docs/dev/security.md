@@ -1,6 +1,6 @@
 # Security
 
-The security model of the app and the rules for changes. The code lives in `web/security.py` (secret key, CSRF, safe redirects), `web/errors.py` (error answers), `web/headers.py` (security headers) and `storage/uploads.py` (uploads).
+The security model of the app and the rules for changes. The code lives in `web/security.py` (secret key, CSRF, safe redirects), `web/errors.py` (error answers), `web/headers.py` (security headers), `web/auth.py` (login and the login guard) and `storage/uploads.py` (uploads).
 
 ## Threat model
 
@@ -10,6 +10,7 @@ The app runs locally today and is built to be hosted later (spec D3). It guards 
 - a script injected through card data, a deck name or an upload (XSS);
 - an upload that is not really an image, or one that is too big;
 - error answers that leak stack traces, SQL or file paths;
+- someone using another person's collection, or guessing passwords;
 - abuse of the routes that call Scryfall, which would break Scryfall's rate limits (C3, C13).
 
 ## CSRF and sessions
@@ -21,6 +22,17 @@ The app runs locally today and is built to be hosted later (spec D3). It guards 
 - A failed check answers JSON (`{"success": false, "message": ...}`) to scripts and the `error.html` page to a form post, both with HTTP 400.
 - The secret key signs the session and the tokens. See `SECRET_KEY` in [configuration.md](../user/configuration.md): locally it is generated once into `instance/secret_key` (mode 600); on a non-loopback host the app refuses to start without it.
 - Tests: the `client` fixture sends a valid token with every write, so a test reads like a real browser. The `raw_client` fixture sends none, for tests of the protection itself (`tests/web/test_csrf.py`).
+
+## Login and private routes
+
+- `web/auth.py` runs a `before_request` guard. Every endpoint is **private** unless it is in `PUBLIC_ENDPOINTS` (sets, cards, card detail, search, the card-name lookups, static files, login and sign-up). A new route is therefore private by default. `tests/web/test_accounts.py` requests every route anonymously and fails when one is neither public nor protected.
+- An anonymous page request gets a redirect to `/login?next=...`; a script request (`wants_json()`) gets 401. `ANONYMOUS_REDIRECTS` sends `/` to `/sets` instead.
+- Passwords: argon2id (`argon2-cffi` defaults) in `services/accounts.py`. Hashes are upgraded on login when the parameters change. An unknown username still costs one hash check, and every failure gives the same message, so neither the answer nor its timing tells which usernames exist. Sign-up gives a generic answer for a taken name.
+- `next` after login must be a path on this site (`safe_next`), so login cannot be used as an open redirect.
+- The session is cleared on login and logout. Logout is POST only (CSRF-protected).
+- Login and sign-up posts are rate limited (`RATE_LIMIT_LOGIN`).
+- `AUTH_MODE=local-single-user` signs every request in as the built-in local user through a Flask-Login request loader. `config.py` refuses that mode on a non-loopback host.
+- Tests: `client` is signed in as the test user (`TEST_USERNAME`); `anon_client` is not. `client.login_as(id)` and `client.logout()` switch users.
 
 ## No state changes over GET
 
@@ -92,7 +104,7 @@ Bootstrap 5.1.3, lucide 0.577.0 and the Barlow fonts are vendored in `static/ven
 
 ## Rate limits
 
-`web/limits.py` (Flask-Limiter, per client address) limits the routes that call Scryfall (`/fetch_sets`, `/fetch_cards/<set>`, `/refresh_card/<id>`, `/update_collection_prices`, `/add_set_to_collection/<set>`; `RATE_LIMIT_SCRYFALL`) and the public JSON endpoints (`/api/card_names`, `/api/card_by_name`, `/api/card_search`, `/api/deck_advanced_search`, deck warnings, selection options, database stats; `RATE_LIMIT_API`). This keeps the app inside Scryfall's rules (C3) and stops the JSON endpoints from serving as an open card-data API (C13). Over the limit, the answer is 429 with `Retry-After`. Decorate a new route of either kind with `@limits.scryfall` or `@limits.public_api`.
+`web/limits.py` (Flask-Limiter, per client address) limits the routes that call Scryfall (`/fetch_sets`, `/fetch_cards/<set>`, `/refresh_card/<id>`, `/update_collection_prices`, `/add_set_to_collection/<set>`; `RATE_LIMIT_SCRYFALL`) and the public JSON endpoints (`/api/card_names`, `/api/card_by_name`, `/api/card_search`, `/api/deck_advanced_search`, deck warnings, selection options, database stats; `RATE_LIMIT_API`). This keeps the app inside Scryfall's rules (C3) and stops the JSON endpoints from serving as an open card-data API (C13). Over the limit, the answer is 429 with `Retry-After`. Login and sign-up posts have `@limits.login` (`RATE_LIMIT_LOGIN`). Decorate a new route of either kind with `@limits.scryfall` or `@limits.public_api`.
 
 ## Production server
 

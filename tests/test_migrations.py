@@ -105,6 +105,7 @@ def test_upgrade_adopts_a_pre_alembic_database_without_touching_data(tmp_path):
     with closing(sqlite3.connect(path)) as conn:
         assert conn.execute("SELECT image_card_id FROM collection_groups").fetchall() == [(None,)]
     after["collection_groups"] = [row[:-1] for row in after["collection_groups"]]
+    after.pop("users")  # added by 0004 (ticket 28)
     assert after == before
     assert migrate.is_current(_url(tmp_path))
 

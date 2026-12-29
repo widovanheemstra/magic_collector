@@ -2,7 +2,8 @@
 
 Scryfall-backed routes are limited so this app never makes a user's clicks
 turn into a flood of Scryfall calls (C3). The public JSON endpoints are
-limited so they cannot serve as an open card-data API (C13). Limits are
+limited so they cannot serve as an open card-data API (C13). Login and
+sign-up posts are limited against password guessing. Limits are
 per client address and stored in memory locally (``RATE_LIMIT_STORAGE``).
 Values come from the settings at request time.
 """
@@ -24,6 +25,8 @@ def _settings() -> Settings:
 # Decorators for the routes. A route with both gets both.
 scryfall = limiter.limit(lambda: _settings().rate_limit_scryfall, scope="scryfall")
 public_api = limiter.limit(lambda: _settings().rate_limit_api, scope="api")
+# Login and sign-up posts, against password guessing (only POSTs count).
+login = limiter.limit(lambda: _settings().rate_limit_login, scope="login", methods=["POST"])
 
 
 def init_app(app: Flask, settings: Settings) -> None:

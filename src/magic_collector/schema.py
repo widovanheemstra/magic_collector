@@ -243,3 +243,18 @@ settings = Table(
     Column("key", Text, primary_key=True, nullable=True),
     Column("value", Text),
 )
+
+users = Table(
+    "users",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("username", Text, nullable=False),
+    Column("email", Text),
+    # argon2 hash; NULL means the account cannot log in with a password (the built-in local user).
+    Column("password_hash", Text),
+    Column("is_admin", Boolean, nullable=False, server_default=text("FALSE")),
+    _created_at(),
+    Column("last_login_at", TIMESTAMP),
+    UniqueConstraint("username", name="uq_users_username"),
+    sqlite_autoincrement=True,
+)

@@ -54,6 +54,21 @@ _APP.config["TESTING"] = True
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 
+# The user every ``client`` is signed in as (ticket 28). Hashed once per session.
+TEST_USER_ID = 1
+TEST_USERNAME = "tester"
+TEST_PASSWORD = "correct horse battery"  # noqa: S105 (test fixture)
+_TEST_PASSWORD_HASH = None
+
+
+def _test_password_hash():
+    global _TEST_PASSWORD_HASH
+    if _TEST_PASSWORD_HASH is None:
+        from magic_collector.services.accounts import hash_password
+
+        _TEST_PASSWORD_HASH = hash_password(TEST_PASSWORD)
+    return _TEST_PASSWORD_HASH
+
 
 class CsrfClient(FlaskClient):
     """Test client that sends a valid CSRF token with every state-changing request.
@@ -62,6 +77,19 @@ class CsrfClient(FlaskClient):
     """
 
     send_csrf = True
+
+    def login_as(self, user_id=TEST_USER_ID):
+        """Sign this client in as ``user_id`` (as Flask-Login does after a login)."""
+        with self.session_transaction() as sess:
+            sess["_user_id"] = str(user_id)
+            sess["_fresh"] = True
+        return self
+
+    def logout(self):
+        """Drop the signed-in user from this client's session."""
+        with self.session_transaction() as sess:
+            sess.pop("_user_id", None)
+        return self
 
     def csrf_token(self):
         """A signed token for this client's session (created on first use)."""
@@ -130,6 +158,10 @@ def fresh_db():
         tables = [r[0] for r in conn.execute(_TABLES_WIPED)]
         for table in tables:
             conn.execute(f"DELETE FROM {table}")
+        conn.execute(
+            "INSERT INTO users (id, username, password_hash, is_admin) VALUES (?, ?, ?, 1)",
+            (TEST_USER_ID, TEST_USERNAME, _test_password_hash()),
+        )
         conn.execute("INSERT INTO collection_groups (name) VALUES ('My Collection')")
         conn.commit()
     yield
@@ -137,7 +169,13 @@ def fresh_db():
 
 @pytest.fixture
 def client(monkeypatch):
-    """Flask test client driving the app end to end (sends CSRF tokens)."""
+    """Flask test client driving the app end to end, signed in, sending CSRF tokens."""
+    return _APP.test_client().login_as()
+
+
+@pytest.fixture
+def anon_client():
+    """Test client with nobody signed in."""
     return _APP.test_client()
 
 
@@ -153,7 +191,7 @@ def upload_dir():
 @pytest.fixture
 def raw_client():
     """Test client that sends no CSRF token, for testing the protection."""
-    client = _APP.test_client()
+    client = _APP.test_client().login_as()
     client.send_csrf = False
     return client
 

@@ -15,7 +15,15 @@ logger = logging.getLogger(__name__)
 
 BASELINE = "0001_baseline"
 # Columns later revisions add; an old database need not have them to be adopted.
-POST_BASELINE_COLUMNS = {("collection_groups", "image_card_id")}
+# Added by revisions after the baseline: an old database lacks them and is still adoptable.
+POST_BASELINE_COLUMNS = {
+    ("collection_groups", "image_card_id"),
+    ("user_collection", "owner_id"),
+    ("collection_groups", "owner_id"),
+    ("decks", "owner_id"),
+    ("settings", "owner_id"),
+}
+POST_BASELINE_TABLES = {"users"}
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 
@@ -48,6 +56,8 @@ def _check_adoptable(engine) -> None:
     problems = []
     for table in metadata.sorted_tables:
         if table.name not in existing:
+            if table.name in POST_BASELINE_TABLES:
+                continue
             problems.append(f"missing table {table.name}")
             continue
         have = {c["name"] for c in inspector.get_columns(table.name)}

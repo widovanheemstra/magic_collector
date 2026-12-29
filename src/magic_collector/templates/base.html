@@ -33,6 +33,9 @@
             {% for message in get_flashed_messages(category_filter=['error']) %}
             <div class="alert alert-danger" role="alert">{{ message }}</div>
             {% endfor %}
+            {% for message in get_flashed_messages(category_filter=['success']) %}
+            <div class="alert alert-success" role="status">{{ message }}</div>
+            {% endfor %}
             {% block content %}{% endblock %}
         </main>
     </div>

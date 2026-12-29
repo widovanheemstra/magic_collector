@@ -1839,3 +1839,8 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-grid[data-cols="5"], .mc-grid-cards[data-cols="5"] { --cols: 5; }
 .mc-grid[data-cols="6"], .mc-grid-cards[data-cols="6"] { --cols: 6; }
 .mc-grid[data-cols="7"], .mc-grid-cards[data-cols="7"] { --cols: 7; }
+
+/* Accounts (ticket 28) */
+.mc-auth-card { max-width: 28rem; }
+.mc-sidebar-user { display: flex; flex-direction: column; gap: 2px; }
+.mc-linkbtn { background: none; border: 0; padding: 0; width: 100%; text-align: left; font: inherit; cursor: pointer; }

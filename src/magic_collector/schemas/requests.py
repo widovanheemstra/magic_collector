@@ -9,7 +9,14 @@ from collections.abc import Iterable
 from typing import Literal, Protocol
 from urllib.parse import urlencode
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
 Currency = Literal["USD", "EUR"]
 Theme = Literal["light", "dark", "system"]
@@ -659,3 +666,57 @@ class UpdateDeckForm(BaseModel):
     def header_only(self) -> bool:
         """True when only the deck header was sent (no card lists)."""
         return self.main_deck_text is None and self.sideboard_text is None
+
+
+# --- Accounts ---------------------------------------------------------------------------------
+
+USERNAME_PATTERN = r"^[A-Za-z0-9_.-]{3,64}$"
+MIN_PASSWORD = 10
+MAX_PASSWORD = 256
+
+
+class LoginForm(BaseModel):
+    """``POST /login``."""
+
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=MAX_PASSWORD)
+    next: str | None = Field(default=None, max_length=2048)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def _strip(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class NewPassword(BaseModel):
+    """A new password typed twice."""
+
+    password: str = Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)
+    confirm: str = Field(max_length=MAX_PASSWORD)
+
+    @field_validator("confirm")
+    @classmethod
+    def _same(cls, value: str, info: ValidationInfo) -> str:
+        if "password" in info.data and value != info.data["password"]:
+            raise ValueError("the two passwords are not the same")
+        return value
+
+
+class ChangePasswordForm(NewPassword):
+    """``POST /account/password``."""
+
+    current: str = Field(min_length=1, max_length=MAX_PASSWORD)
+
+
+class SignupForm(NewPassword):
+    """``POST /signup`` (only when ``ALLOW_SIGNUP`` is on)."""
+
+    username: str = Field(pattern=USERNAME_PATTERN)
+    email: str | None = Field(default=None, max_length=254)
+
+    @field_validator("username", "email", mode="before")
+    @classmethod
+    def _strip(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value

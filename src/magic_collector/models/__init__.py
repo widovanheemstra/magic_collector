@@ -16,6 +16,7 @@ from magic_collector.models.catalog import (
 from magic_collector.models.collection import BinderCard, CollectionEntry, CollectionGroup
 from magic_collector.models.deck import Deck, DeckCard
 from magic_collector.models.setting import Setting
+from magic_collector.models.user import User
 
 __all__ = [
     "BinderCard",
@@ -30,4 +31,5 @@ __all__ = [
     "Deck",
     "DeckCard",
     "Setting",
+    "User",
 ]

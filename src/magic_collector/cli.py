@@ -1,6 +1,7 @@
 """``magic-collector`` command line entry point."""
 
 import argparse
+import getpass
 import logging
 import sys
 from pathlib import Path
@@ -131,6 +132,82 @@ def _move_uploads(settings: Settings) -> int:
     return 0
 
 
+def _ask_password(password_stdin: bool) -> str | None:
+    """Read a new password from stdin (one line) or ask for it twice; None when invalid."""
+    from pydantic import ValidationError
+
+    from magic_collector.schemas.requests import NewPassword
+
+    if password_stdin:
+        password = sys.stdin.readline().rstrip("\n")
+        confirm = password
+    else:
+        password = getpass.getpass("Password: ")
+        confirm = getpass.getpass("Password again: ")
+    try:
+        NewPassword.model_validate({"password": password, "confirm": confirm})
+    except ValidationError as exc:
+        for error in exc.errors():
+            print(f"Password refused: {error['msg']}", file=sys.stderr)
+        return None
+    return password
+
+
+def _create_user(
+    settings: Settings, username: str, *, admin: bool, email: str | None, password_stdin: bool
+) -> int:
+    from pydantic import ValidationError
+
+    from magic_collector import db
+    from magic_collector.schemas.requests import SignupForm
+    from magic_collector.services import accounts
+    from magic_collector.services.errors import ServiceError
+
+    if not _require_current_database(settings):
+        return 1
+    password = _ask_password(password_stdin)
+    if password is None:
+        return 1
+    try:
+        SignupForm.model_validate(
+            {"username": username, "email": email, "password": password, "confirm": password}
+        )
+    except ValidationError as exc:
+        for error in exc.errors():
+            print(f"Refused: {'.'.join(map(str, error['loc']))}: {error['msg']}", file=sys.stderr)
+        return 1
+    db.configure(settings)
+    try:
+        with db.unit_of_work() as session:
+            accounts.create_user(session, username, password, email=email, is_admin=admin)
+    except ServiceError as error:
+        print(error.message, file=sys.stderr)
+        return 1
+    print(f"Created {'admin ' if admin else ''}user {username!r}.")
+    return 0
+
+
+def _set_password(settings: Settings, username: str, *, password_stdin: bool) -> int:
+    from magic_collector import db
+    from magic_collector.services import accounts
+    from magic_collector.services.errors import ServiceError
+
+    if not _require_current_database(settings):
+        return 1
+    password = _ask_password(password_stdin)
+    if password is None:
+        return 1
+    db.configure(settings)
+    try:
+        with db.unit_of_work() as session:
+            accounts.set_password(session, username, password)
+    except ServiceError as error:
+        print(error.message, file=sys.stderr)
+        return 1
+    print(f"Password of {username!r} changed.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="magic-collector", description="Magic: The Gathering collection manager."
@@ -158,6 +235,16 @@ def main(argv: list[str] | None = None) -> int:
         "move-uploads",
         help="move tile uploads from static/ into UPLOAD_DIR and update their URLs (idempotent)",
     )
+    user_parser = sub.add_parser("create-user", help="create an account (asks for the password)")
+    user_parser.add_argument("username")
+    user_parser.add_argument("--admin", action="store_true", help="make the account an admin")
+    user_parser.add_argument("--email", default=None, help="optional email address")
+    password_parser = sub.add_parser("set-password", help="set a user's password (asks for it)")
+    password_parser.add_argument("username")
+    for p in (user_parser, password_parser):
+        p.add_argument(
+            "--password-stdin", action="store_true", help="read the password from standard input"
+        )
     args = parser.parse_args(argv)
 
     if args.command is None:
@@ -173,6 +260,16 @@ def main(argv: list[str] | None = None) -> int:
         return _backfill_a_prefix(Settings())
     if args.command == "move-uploads":
         return _move_uploads(Settings())
+    if args.command == "create-user":
+        return _create_user(
+            Settings(),
+            args.username,
+            admin=args.admin,
+            email=args.email,
+            password_stdin=args.password_stdin,
+        )
+    if args.command == "set-password":
+        return _set_password(Settings(), args.username, password_stdin=args.password_stdin)
     if args.command == "db":
         if args.db_command == "upgrade":
             return _db_upgrade(Settings())

@@ -14,7 +14,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     import logging
 
     from magic_collector import db, migrate
-    from magic_collector.web import errors, headers, limits, security
+    from magic_collector.web import auth, errors, headers, limits, security
 
     settings = settings or Settings()
     configure_logging(settings.log_level)
@@ -26,6 +26,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     headers.init_app(app, settings)
     limits.init_app(app, settings)
     errors.init_app(app)
+    auth.init_app(app)
 
     db.init_app(app, settings)
     if not migrate.is_current(settings.database_url):
@@ -37,6 +38,7 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     from magic_collector.web import filters
     from magic_collector.web.blueprints import (
+        accounts,
         catalog,
         collection,
         decks,
@@ -49,6 +51,7 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     filters.register(app)
     for blueprint in (
+        accounts.bp,
         settings_blueprint.bp,
         site.bp,
         catalog.bp,
