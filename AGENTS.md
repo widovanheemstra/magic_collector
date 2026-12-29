@@ -10,7 +10,7 @@ uv run magic-collector run   # (or `uv run app.py`) serves on http://127.0.0.1:5
 
 Smoke-test the Scryfall API (standalone script, not part of the pytest suite):
 ```bash
-uv run scripts/test_api.py
+uv run scripts/smoke_scryfall_api.py
 ```
 
 Run the test suite (pytest is a dev dependency; `testpaths` in `pyproject.toml` keeps the standalone script out of collection):
@@ -57,7 +57,7 @@ The pattern below was established by ticket 01 (`.scratch/updates-and-features/i
 
 ## Architecture
 
-This is a Flask app in the `src/magic_collector/` package (app factory `create_app(settings)`; see `docs/dev/architecture.md`). Most routes and SQL still live in the single module `legacy.py` (~4300 lines), which tickets 12-21 split into layers. It is backed by a local SQLite database, with Scryfall as the external data source.
+This is a Flask app in the `src/magic_collector/` package (app factory `create_app(settings)`; see `docs/dev/architecture.md`). Most routes and SQL still live in the single module `legacy.py`, which tickets 12-21 split into layers. It is backed by a local SQLite database, with Scryfall as the external data source.
 
 **Data flow.** The canonical store is SQLite (`magic_collector.db`, configurable via `DATABASE_URL`). The schema is owned by Alembic (`migrations/`, `schema.py`); `magic-collector db upgrade` creates it, or adopts an old database by stamping `0001_baseline`. `db.py` holds the SQLAlchemy engine; legacy code gets its DB-API connection from `db.get_raw_connection()` (never `sqlite3.connect`, a test scans for it). Test/REPL code must run `migrate.upgrade_database(url)` before use. The app pulls from Scryfall on demand via `/fetch_sets` and `/fetch_cards/<set_code>`, then `store_sets()` / `store_cards()` persist into SQLite. Every write of a Scryfall card to `cards` (set sync, single-card refresh, deck imports, the bulk loader) goes through `card_store.upsert_card()`; `store_cards()` / `store_single_card()` are thin wrappers.
 
@@ -89,6 +89,17 @@ This is a Flask app in the `src/magic_collector/` package (app factory `create_a
 - Schema changes need two things: a table/column change in `schema.py` and an Alembic revision in `src/magic_collector/migrations/versions/` (`uv run alembic revision --autogenerate -m "..."`, then review it). A test fails if `schema.py` and the migrated database differ.
 - When adding routes that read/write the collection, reuse the `*_collection*` helpers rather than issuing raw SQL — they handle the foil/non-foil split and timestamps.
 - `pyproject.toml` is the authoritative dep list (managed with uv; exact versions pinned in `uv.lock`); `requirements.txt` was migrated away.
+
+## Docs and compliance
+
+Docs: user guides in `docs/user/`, developer guides in `docs/dev/` (start with `architecture.md`), decisions in `docs/adr/`, design reference in `docs/design/`. Update the doc for any topic you change. See also `CONTRIBUTING.md` and `SECURITY.md`.
+
+Scryfall and Wizards rules C1–C14 are binding (`docs/dev/compliance.md`; source terms in `docs/compliance/`). In short:
+- Call Scryfall only through `integrations.scryfall.request()`; respect its rate limits and the 24 h price rule.
+- Keep the Fan Content disclaimer in every page footer and the README.
+- Never crop, stretch or alter a full card image; show artist credit with art crops.
+- Never commit card images or Scryfall data; use no Wizards/Scryfall logos as branding.
+- When online: card pages stay public and free; no open card-data API; no selling the content.
 
 ## Agent skills
 

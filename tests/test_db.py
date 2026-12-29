@@ -84,7 +84,10 @@ def test_only_db_module_opens_sqlite_connections():
     offenders = []
     for folder in ("src", "scripts"):
         for path in (ROOT / folder).rglob("*.py"):
-            if path.name in ("db.py", "test_api.py"):  # test_api.py: standalone smoke script
+            if path.name in (
+                "db.py",
+                "smoke_scryfall_api.py",
+            ):  # smoke_scryfall_api.py: standalone smoke script
                 continue
             if re.search(r"sqlite3\.connect\(", path.read_text(encoding="utf-8")):
                 offenders.append(str(path.relative_to(ROOT)))

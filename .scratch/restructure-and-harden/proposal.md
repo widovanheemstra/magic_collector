@@ -20,7 +20,7 @@ When we agree on this proposal, it becomes `spec.md` in this folder, and the pha
 | D8 | 2026-12-28 | **ADRs agreed.** | §6 lists the ADRs to write (0002–0008). |
 | D9 | 2026-12-28 | **Multi-user: each user has their own collection, binders and decks, and can share things later** (sharing to be refined). | Ownership (`owner_id`) is designed in phase 3 and switched on in phase 6. See "Accounts and ownership" in §3. Q1 closed. |
 | D10 | 2026-12-28 | **SQLite first, PostgreSQL later.** | Code must stay portable: no SQLite-only SQL outside `db.py`. CI gets a PostgreSQL job before the move. Q2 closed. |
-| D11 | 2026-12-28 | **Local only for now.** Hosting platform to be decided later. | Phase 7 (hosting) is parked. Phases 0–6 still prepare for it. The relevant Scryfall and Wizards terms are in [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md). |
+| D11 | 2026-12-28 | **Local only for now.** Hosting platform to be decided later. | Phase 7 (hosting) is parked. Phases 0–6 still prepare for it. The relevant Scryfall and Wizards terms are in [`scryfall-and-wizards-terms.md`](../../docs/compliance/scryfall-and-wizards-terms.md). |
 | D12 | 2026-12-28 | **"App" = a website that works like an app on phones** (responsive + installable PWA), not a native app. | New phase 5a (mobile/PWA). No token-based API needed. Q5 closed. |
 | D13 | 2026-12-28 | **The names "Magic Collector" and the Kaldheim themes stay.** "Magic: The Gathering" is the registered word mark; "Magic" alone is only claimed as a logo design. | No rename. Branding rules C12 apply (plain-text name, no Wizards logos/symbols). Q6 closed. |
 | D14 | 2026-12-28 | **The app must comply with the Scryfall API rules and the Wizards Fan Content Policy.** Compliance is a hard requirement, not advice. | New §2.3 with requirements C1–C14, each with a test or check. New phase 0a fixes the current violations first. ADR 0008. Every PR checks compliance. |
@@ -40,7 +40,7 @@ When we agree on this proposal, it becomes `spec.md` in this folder, and the pha
 | Config | `load_dotenv()` and `os.getenv` run at import time. `DATABASE` is a module global. Tests must set env vars *before* `import app` (see `tests/conftest.py`). |
 | Tests | **139 tests, all green** (1.3 s). They test at the HTTP seam (Flask test client + temp SQLite). This is our biggest asset: we can move code around under them without changing them much. |
 | Tooling | uv is already used (`uv.lock`). No linter, formatter, type checker, CI, pre-commit, dependency audit or secret scan. No `.github/`. `.python-version` says 3.15, but `requires-python` says `>=3.11.9`. |
-| External terms | Scryfall API rules and the Wizards Fan Content Policy apply. The current code breaks some Scryfall rules (rate limits, missing headers). See [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md), findings T1–T12. |
+| External terms | Scryfall API rules and the Wizards Fan Content Policy apply. The current code breaks some Scryfall rules (rate limits, missing headers). See [`scryfall-and-wizards-terms.md`](../../docs/compliance/scryfall-and-wizards-terms.md), findings T1–T12. |
 | Repo | Fork of `pazhukov/magic_collector` (`upstream` remote). **No licence file**, not now and not in the history (see Q3). `Agents.md` has the wrong case: `CLAUDE.md` imports `@AGENTS.md`. This works on macOS but not on Linux (CI, containers). |
 
 Architecture context: the aild-mcp Docs Repository (Version 0.2, commit 9f2db1d) has only Draft/Advisory principles about AI applications. This app has no AI components, so none of them apply.
@@ -83,7 +83,7 @@ What is already good: SQL uses `?` parameters everywhere, uploads get a server-g
 
 ### 2.3 Compliance requirements (binding, D14)
 
-Source: [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md). Each requirement has a check, so compliance can't silently break. A requirement marked **now** applies to the app today, also when it runs locally. **Before public** means: before the repo or the site is public. The GitHub repo is already public, so the repo rules (C10) apply now.
+Source: [`scryfall-and-wizards-terms.md`](../../docs/compliance/scryfall-and-wizards-terms.md). Each requirement has a check, so compliance can't silently break. A requirement marked **now** applies to the app today, also when it runs locally. **Before public** means: before the repo or the site is public. The GitHub repo is already public, so the repo rules (C10) apply now.
 
 | # | Requirement | From | When | How we check it |
 | :- | :--- | :--- | :--- | :--- |
@@ -345,7 +345,7 @@ Written in the style of `docs/adr/0001-…` (context and decision, considered op
 1. ~~**Q1. One owner or many users?**~~ Decided (D9): multi-user, each user has their own data; sharing to be refined.
 2. ~~**Q2. Database for online hosting.**~~ Decided (D10): SQLite first, PostgreSQL later.
 3. **Q3. Licence (open).** The repo has **no licence file**, and neither did the original upstream history. Without a licence, the original author keeps all rights to their code. Before we publish or host this version, we should either (a) ask the original author to add a licence (or give written permission), or (b) make sure that their code is fully replaced. Which licence do you want for your own version? I am not a lawyer, so check this if it matters to you.
-4. **Q4. Hosting platform (open, parked by D11).** Decide later. The terms that apply are summarised in [`scryfall-and-wizards-terms.md`](scryfall-and-wizards-terms.md).
+4. **Q4. Hosting platform (open, parked by D11).** Decide later. The terms that apply are summarised in [`scryfall-and-wizards-terms.md`](../../docs/compliance/scryfall-and-wizards-terms.md).
 5. ~~**Q5. "App".**~~ Decided (D12): a website that works like an app on phones (PWA).
 6. ~~**Q6. Product name and branding.**~~ Decided (D13): names stay; branding rules C12 apply.
 7. **Q7. Sharing (open, D15).** What can be shared (decks, binders, the whole collection, wishlists), with whom (link, public, other users), and can others copy a shared deck into their own account? Not defined yet.

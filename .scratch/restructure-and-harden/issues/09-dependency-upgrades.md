@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** blocked-on-network
 
 **Requirements:** S8
 
@@ -24,3 +24,4 @@
 
 ## Comments
 
+- 2026-12-29: NOT done. The agent sandbox could not reach PyPI (TLS error `OSStatus -26276` from uv), so `uv lock` failed. Owner: in `pyproject.toml` change `flask==2.3.3` to `flask>=3.1.0,<3.2` and `requests==2.31.0` to `requests>=2.32.5`, run `uv lock --upgrade-package flask --upgrade-package requests`, fix any Flask 3 break, run `uv run pytest` and `uv run pip-audit`. Ticket 08 CI (`uv sync --locked`, `pip-audit`) depends on this.

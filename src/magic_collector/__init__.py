@@ -33,4 +33,7 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     legacy.configure(settings)
     legacy.routes.install(app)
+    if settings.debug:
+        # Design reference page; not part of the public app.
+        app.add_url_rule("/theme-demo", "view_theme_demo", legacy.view_theme_demo)
     return app

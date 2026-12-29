@@ -2,7 +2,7 @@
 
 Retrieved: 2026-12-28. Sources are listed at the end. Quotes are verbatim; everything else is a summary.
 
-> **Status: binding.** Decision D14 (2026-12-28): magic_collector must comply with these terms. The requirements that follow from them are C1–C14 in [`proposal.md` §2.4](proposal.md). This file is the source; the proposal is the checklist.
+> **Status: binding.** Decision D14 (2026-12-28): magic_collector must comply with these terms. The requirements that follow from them are C1–C14 in [`proposal.md` §2.4](../../.scratch/restructure-and-harden/proposal.md). This file is the source; the proposal is the checklist.
 >
 > This is a summary for planning, not legal advice. The terms can change. Read the sources yourself before the app goes public.
 

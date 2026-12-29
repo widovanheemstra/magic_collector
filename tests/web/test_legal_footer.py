@@ -34,7 +34,6 @@ def _page_urls(sample_data):
         "/search",
         "/search?q=ember",
         "/settings",
-        "/theme-demo",
         "/decks",
         f"/deck/{d.deck_id}",
         "/deck/new",

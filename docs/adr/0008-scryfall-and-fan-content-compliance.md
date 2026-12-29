@@ -1,6 +1,6 @@
 # Compliance with the Scryfall API rules and the Fan Content Policy
 
-The app uses Scryfall data and images and shows Wizards of the Coast content, so the **Scryfall API rules** and the **Wizards Fan Content Policy** are **hard requirements**, not preferences. C1–C10 and C12 apply to local use as well, because the repository is public; C11, C13 and C14 apply once the site is online. We recorded them as requirements **C1–C14** and gave each one a check, so compliance cannot break silently. Spec decision D14: [spec](../../.scratch/restructure-and-harden/spec.md). Source terms and sources: [terms document](../../.scratch/restructure-and-harden/scryfall-and-wizards-terms.md).
+The app uses Scryfall data and images and shows Wizards of the Coast content, so the **Scryfall API rules** and the **Wizards Fan Content Policy** are **hard requirements**, not preferences. C1–C10 and C12 apply to local use as well, because the repository is public; C11, C13 and C14 apply once the site is online. We recorded them as requirements **C1–C14** and gave each one a check, so compliance cannot break silently. Spec decision D14: [spec](../../.scratch/restructure-and-harden/spec.md). Source terms and sources: [terms document](../compliance/scryfall-and-wizards-terms.md).
 
 ## Requirements
 

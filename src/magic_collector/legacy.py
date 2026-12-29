@@ -2957,7 +2957,6 @@ def view_settings():
     )
 
 
-@routes.route("/theme-demo")
 def view_theme_demo():
     """Theme demo page showing Kaldheim theme"""
     return render_template("theme_demo.html")

@@ -2,7 +2,7 @@
 
 :root {
     /* Kaldheim Dark Theme - dark, frosted navy with frost-cyan & gold accents.
-       Palette mirrors the `T` object in example/kaldheim-peasant-forge.jsx */
+       Palette mirrors the `T` object in docs/design/kaldheim-peasant-forge.jsx */
     --forge-bg: #0a0e16;          /* deepest background */
     --forge-bg2: #0e141f;         /* secondary background (modals) */
     --forge-panel: #121b29;       /* panel / card background */

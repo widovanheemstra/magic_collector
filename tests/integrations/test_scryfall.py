@@ -181,7 +181,8 @@ def test_only_the_helper_mentions_the_scryfall_api_host():
     offenders = [
         name
         for name in tracked
-        if name not in ("src/magic_collector/integrations/scryfall.py", "scripts/test_api.py")
+        if name
+        not in ("src/magic_collector/integrations/scryfall.py", "scripts/smoke_scryfall_api.py")
         and not name.startswith("tests/")
         and "api.scryfall.com" in (root / name).read_text(encoding="utf-8")
     ]
