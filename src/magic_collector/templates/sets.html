@@ -9,7 +9,7 @@
         <p class="mc-sub mb-0">{{ "{:,}".format(sets|length) }} sets from Scryfall</p>
     </div>
     <div class="mc-page-actions">
-        <button class="mc-btn mc-btn-primary" type="button" id="syncSetsBtn" onclick="syncSets()">
+        <button class="mc-btn mc-btn-primary" type="button" id="syncSetsBtn" data-action="sync-sets">
             <i data-lucide="refresh-cw" width="15" height="15"></i> Sync with Scryfall
         </button>
     </div>
@@ -18,16 +18,16 @@
 <div class="mc-toolbar">
     <div class="mc-search">
         <i data-lucide="search" width="15" height="15"></i>
-        <input type="search" id="setSearch" placeholder="Filter sets…" oninput="filterSets()" autocomplete="off">
+        <input type="search" id="setSearch" placeholder="Filter sets…" data-input-action="filter-sets" autocomplete="off">
     </div>
     <div class="mc-toolbar-right">
-        <select id="setTypeFilter" class="mc-select mc-w-set" onchange="filterSets()">
+        <select id="setTypeFilter" class="mc-select mc-w-set" data-change-action="filter-sets">
             <option value="">All types</option>
             {% for t in set_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
         </select>
         <div class="mc-seg" role="group" aria-label="Set filter">
-            <button type="button" class="mc-seg-opt is-active" id="setScopeAll" onclick="setSetScope('all')">All sets</button>
-            <button type="button" class="mc-seg-opt" id="setScopeOwned" onclick="setSetScope('owned')">Owned sets</button>
+            <button type="button" class="mc-seg-opt is-active" id="setScopeAll" data-action="set-scope" data-scope="all">All sets</button>
+            <button type="button" class="mc-seg-opt" id="setScopeOwned" data-action="set-scope" data-scope="owned">Owned sets</button>
         </div>
     </div>
 </div>
@@ -49,7 +49,7 @@
         {% for s in sets %}
         {% set pct = (s.owned_unique / s.card_count * 100)|round|int if s.card_count else 100 %}
         <tr class="set-tile" data-set-code="{{ s.code|lower }}" data-set-name="{{ s.name|lower }}" data-set-type="{{ s.set_type|lower }}"
-            data-owned="{{ '1' if s.owned_qty else '0' }}" onclick="viewSetCards('{{ s.code }}')">
+            data-owned="{{ '1' if s.owned_qty else '0' }}" data-action="view-set" data-set-code="{{ s.code }}">
             <td>
                 {% if s.icon_svg_uri %}<img src="{{ s.icon_svg_uri }}" alt="" class="mc-set-icon" width="22" height="22">{% endif %}
             </td>
@@ -84,56 +84,9 @@
 {% else %}
 <div class="mc-empty">
     <p class="mb-2">No sets loaded yet.</p>
-    <button class="mc-btn mc-btn-primary" type="button" onclick="syncSets()">Sync with Scryfall</button>
+    <button class="mc-btn mc-btn-primary" type="button" data-action="sync-sets">Sync with Scryfall</button>
 </div>
 {% endif %}
 
-<script>
-let SET_SCOPE = 'all';
-
-function viewSetCards(setCode) {
-    (window.spaNavigate || (u => { window.location.href = u; }))('/cards/' + setCode);
-}
-
-function setSetScope(scope) {
-    SET_SCOPE = scope;
-    document.getElementById('setScopeAll').classList.toggle('is-active', scope === 'all');
-    document.getElementById('setScopeOwned').classList.toggle('is-active', scope === 'owned');
-    filterSets();
-}
-
-function filterSets() {
-    const q = document.getElementById('setSearch').value.trim().toLowerCase();
-    const type = document.getElementById('setTypeFilter').value.toLowerCase();
-    let shown = 0;
-    document.querySelectorAll('#setsGrid .set-tile').forEach(tile => {
-        const matchQ = !q || tile.dataset.setName.includes(q) || tile.dataset.setCode.includes(q);
-        const matchT = !type || tile.dataset.setType === type;
-        const matchS = SET_SCOPE === 'all' || tile.dataset.owned === '1';
-        const show = matchQ && matchT && matchS;
-        tile.style.display = show ? '' : 'none';
-        if (show) shown++;
-    });
-}
-
-async function syncSets() {
-    const btn = document.getElementById('syncSetsBtn');
-    const original = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="refresh-cw"></i> Syncing…';
-    renderLucideIcons();
-    try {
-        const r = await fetch('/fetch_sets', { method: 'POST' });
-        const d = await r.json();
-        if (d.success) window.location.reload();
-        else alert(d.message || 'Sync failed');
-    } catch (e) {
-        alert('Error: ' + e.message);
-    } finally {
-        btn.disabled = false;
-        btn.innerHTML = original;
-        renderLucideIcons();
-    }
-}
-</script>
+<script defer src="{{ url_for('static', filename='js/pages/sets.js') }}"></script>
 {% endblock %}

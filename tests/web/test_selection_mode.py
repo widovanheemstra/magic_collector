@@ -350,7 +350,7 @@ def test_selection_routes_reject_empty_selection(client):
 
 
 def _search_scope(html):
-    match = re.search(r'scope:\s*"([^"]+)"', html)
+    match = re.search(r'"scope":\s*"([^"]+)"', html)
     assert match, "selection partial config missing"
     return match.group(1)
 
@@ -393,8 +393,9 @@ def test_search_selection_persists_across_pages_and_resets_when_query_changes(
     # The partial keys sessionStorage by this scope, so a card picked on page 1
     # is restored on page 2 and included in the action payloads.
     assert _search_scope(page1) == _search_scope(page2)
-    assert "mc-selection:" in page2
-    assert "sessionStorage.getItem(STORAGE_KEY)" in page2
+    script = client.get("/static/js/selection-mode.js").get_data(as_text=True)
+    assert 'src="/static/js/selection-mode.js"' in page2
+    assert "mc-selection:" in script and "sessionStorage.getItem(STORAGE_KEY)" in script
     # A different search starts with a fresh selection scope.
     assert _search_scope(page1) != _search_scope(other)
 

@@ -1,6 +1,7 @@
 import re
 
 import pytest
+from conftest import script_tag, with_scripts
 
 
 @pytest.fixture
@@ -25,8 +26,8 @@ def test_card_tiles_show_pointer_cursor(app_css):
 
 
 def test_spa_router_loads_and_uses_the_shared_href_resolver(client):
-    html = client.get("/").get_data(as_text=True)
-    assert '<script src="/static/js/spa-href.js"></script>' in html
+    html = with_scripts(client, "/")
+    assert script_tag("spa-href.js") in html
     assert "window.spaResolveHref(href, window.location)" in html
 
 
@@ -39,7 +40,7 @@ def test_color_pips_show_a_clear_selected_state(app_css):
 
 def test_search_filters_script_is_loaded(client):
     html = client.get("/").get_data(as_text=True)
-    assert '<script src="/static/js/search-filters.js"></script>' in html
+    assert script_tag("search-filters.js") in html
 
 
 def test_set_picker_options_are_an_overlay_shown_on_focus(app_css):
@@ -73,7 +74,7 @@ def test_set_picker_is_wider_and_renders_tags(app_css):
 
 def test_advanced_search_js_is_loaded_globally(client):
     html = client.get("/").get_data(as_text=True)
-    assert '<script src="/static/js/advanced-search.js"></script>' in html
+    assert script_tag("advanced-search.js") in html
 
 
 def test_advanced_search_tiles_form_a_grid_and_keep_card_aspect_ratio(app_css):

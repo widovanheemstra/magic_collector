@@ -88,7 +88,7 @@ This is a Flask app in the `src/magic_collector/` package (app factory `create_a
 
 **Configuration.** All config is a typed `Settings` object (`config.py`, pydantic-settings) read from environment variables and `.env`. `docs/user/configuration.md` lists every setting and `.env.example` shows a local setup; a test keeps both in step with `Settings`. Debug mode is refused on a non-loopback host.
 
-**Frontend.** Server-rendered Jinja2 templates in `src/magic_collector/templates/` extending `base.html` (Bootstrap 5 + Font Awesome via CDN). No build step, no JS framework.
+**Frontend.** Server-rendered Jinja2 templates in `src/magic_collector/templates/` extending `base.html`, with Bootstrap 5.1.3 and lucide vendored in `static/vendor/`. No build step, no JS framework, no inline JavaScript: page behaviour is in `static/js/pages/<page>.js`, data reaches it through `|tojson` JSON blocks, and buttons use `data-action` (see `docs/dev/frontend.md`).
 
 ## Notes for editing
 

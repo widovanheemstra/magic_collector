@@ -24,10 +24,10 @@
         </div>
     </div>
     <div class="mc-page-actions">
-        <button class="mc-btn mc-btn-secondary" type="button" onclick="fetchCards('{{ set_info.code }}')">
+        <button class="mc-btn mc-btn-secondary" type="button" data-action="fetch-cards" data-set-code="{{ set_info.code }}">
             <i data-lucide="refresh-cw" width="15" height="15"></i> Refresh cards
         </button>
-        <button class="mc-btn mc-btn-primary" type="button" onclick="addSetToCollection('{{ set_info.code }}', this)">
+        <button class="mc-btn mc-btn-primary" type="button" data-action="add-set" data-set-code="{{ set_info.code }}">
             <i data-lucide="plus" width="15" height="15"></i> Add set to collection
         </button>
     </div>
@@ -41,7 +41,7 @@
     <div class="mc-toolbar-left">
         <div class="mc-search">
             <i data-lucide="search" width="15" height="15"></i>
-            <input type="search" id="cardSearch" placeholder="Filter cards…" oninput="filterCards()" autocomplete="off">
+            <input type="search" id="cardSearch" placeholder="Filter cards…" data-input-action="filter-cards" autocomplete="off">
         </div>
         {% include "_selection_mode.html" %}
     </div>
@@ -68,75 +68,11 @@
 {% else %}
 <div class="mc-empty">
     <p class="mb-2">No cards loaded for this set yet.</p>
-    <button class="mc-btn mc-btn-primary" type="button" onclick="fetchCards('{{ set_info.code }}')">
+    <button class="mc-btn mc-btn-primary" type="button" data-action="fetch-cards" data-set-code="{{ set_info.code }}">
         <i data-lucide="download" width="15" height="15"></i> Fetch cards
     </button>
 </div>
 {% endif %}
 
-<script>
-function filterCards() {
-    const q = document.getElementById('cardSearch').value.trim().toLowerCase();
-    let shown = 0;
-    document.querySelectorAll('#cardsGrid [data-filter-name]').forEach(el => {
-        const match = !q || el.dataset.filterName.includes(q);
-        el.style.display = match ? '' : 'none';
-        if (match) shown++;
-    });
-}
-
-function fetchCards(setCode) {
-    const btn = event.target.closest('button');
-    if (btn) { btn.disabled = true; }
-    fetch('/fetch_cards/' + setCode, { method: 'POST' })
-        .then(r => r.json())
-        .then(d => {
-            if (d.success) window.location.reload();
-            else alert('Error: ' + d.message);
-        })
-        .catch(e => alert('Error: ' + e.message));
-}
-
-function addSetToCollection(setCode, btn) {
-    if (!confirm('Add 1x of every card in this set to your collection? Cards will be fetched from Scryfall if not yet loaded.')) return;
-    const original = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="loader"></i> Adding…';
-    renderLucideIcons();
-    fetch('/add_set_to_collection/' + setCode, { method: 'POST' })
-        .then(r => r.json())
-        .then(d => {
-            if (d.success) window.location.reload();
-            else alert(d.message || 'Failed');
-        })
-        .catch(e => { alert('Error: ' + e.message); btn.disabled = false; btn.innerHTML = original; renderLucideIcons(); });
-}
-
-document.querySelectorAll('#cardsGrid .mc-quick-add').forEach(function(btn) {
-    btn.addEventListener('click', function(e) {
-        e.stopPropagation();
-        e.preventDefault();
-        const cardId = btn.dataset.cardId;
-        fetch('/add_to_collection', {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ card_id: cardId, quantity: 1, is_foil: false })
-        }).then(r => r.json()).then(d => {
-            if (!d.success) { alert(d.message); return; }
-            let badge = document.getElementById('badge-' + cardId + '-0');
-            if (!badge) {
-                const frame = btn.closest('.mc-card-frame');
-                let wrap = frame.querySelector('.mc-qty-badges');
-                if (!wrap) { wrap = document.createElement('div'); wrap.className = 'mc-qty-badges'; frame.appendChild(wrap); }
-                badge = document.createElement('span');
-                badge.className = 'mc-qty-badge';
-                badge.id = 'badge-' + cardId + '-0';
-                wrap.prepend(badge);
-            }
-            const m = badge.textContent.match(/(\d+)/);
-            badge.textContent = ((m ? parseInt(m[1]) : 0) + 1) + '×';
-            badge.style.display = '';
-        });
-    });
-});
-</script>
+<script defer src="{{ url_for('static', filename='js/pages/cards.js') }}"></script>
 {% endblock %}

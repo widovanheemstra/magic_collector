@@ -35,13 +35,13 @@
                 <p class="text-muted">Experience the icy beauty of our custom theme inspired by Magic: The Gathering's Kaldheim plane</p>
 
                 <div class="d-flex justify-content-center flex-wrap gap-2 mt-3">
-                    <button class="btn btn-secondary kaldheim-icon theme-toggle" onclick="applyTheme('none')">
+                    <button class="btn btn-secondary kaldheim-icon theme-toggle" data-action="demo-theme" data-theme-name="none">
                         <i class="fas fa-circle-half-stroke me-2"></i>Default
                     </button>
-                    <button class="btn btn-primary kaldheim-icon theme-toggle" onclick="applyTheme('ice')">
+                    <button class="btn btn-primary kaldheim-icon theme-toggle" data-action="demo-theme" data-theme-name="ice">
                         <i class="fas fa-snowflake me-2"></i>Kaldheim Ice
                     </button>
-                    <button class="btn btn-warning kaldheim-icon theme-toggle" onclick="applyTheme('dark')">
+                    <button class="btn btn-warning kaldheim-icon theme-toggle" data-action="demo-theme" data-theme-name="dark">
                         <i class="fas fa-moon me-2"></i>Kaldheim Dark
                     </button>
                 </div>
@@ -517,30 +517,6 @@
 </div>
 
 <!-- Demo-page local theme switcher (independent of the global navbar picker) -->
-<script>
-const DEMO_THEME_FILES = {
-    ice:  '/static/css/kaldheim-theme.css',
-    dark: '/static/css/kaldheim-dark-theme.css',
-};
-
-function applyTheme(theme) {
-    const link = document.getElementById('themeStylesheet');
-    if (theme === 'none') {
-        link.href = '';
-        link.disabled = true;
-    } else {
-        link.href = DEMO_THEME_FILES[theme] || '';
-        link.disabled = false;
-    }
-    sessionStorage.setItem('demoTheme', theme);
-}
-
-// Restore the last demo-page selection (defaults to Kaldheim Ice).
-// Uses sessionStorage so it doesn't persist across page loads.
-(function() {
-    const saved = sessionStorage.getItem('demoTheme') || 'ice';
-    applyTheme(saved);
-})();
-</script>
+<script defer src="{{ url_for('static', filename='js/pages/theme-demo.js') }}"></script>
 
 {% endblock %}

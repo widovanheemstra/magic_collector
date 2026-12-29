@@ -1801,3 +1801,36 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 }
 .mc-leave-box p { margin: 0 0 16px; font-size: 14px; line-height: 1.5; }
 .mc-leave-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+
+
+/* ── Moved from base.html <style> (ticket 25: no inline styles under the strict CSP) ── */
+.card-image {
+    width: 100%;
+    height: auto;
+    max-height: 300px;
+    object-fit: contain;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+.card-img-top { padding: 10px; }
+.set-card { transition: transform 0.2s; }
+.set-card:hover { transform: translateY(-5px); }
+.mana-symbol { width: 20px; height: 20px; display: inline-block; margin-right: 2px; }
+
+/* ── Tile image card picker ─────────────────────── */
+.card-pick-grid {
+    max-height: 260px;
+    overflow-y: auto;
+    align-content: flex-start;
+}
+.card-pick-grid img {
+    width: 96px;
+    height: 96px;
+    object-fit: contain;
+    cursor: pointer;
+    padding: 4px;
+    transition: border-color .15s;
+}
+.card-pick-grid img:hover {
+    border-color: #0d6efd !important;
+}

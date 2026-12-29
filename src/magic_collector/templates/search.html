@@ -62,12 +62,5 @@
 </div>
 {% endif %}
 
-<script>
-(function () {
-    if (window.mcAdvancedSearch) window.mcAdvancedSearch.initAll();
-    /* Keep the first structured field focused for fast entry. */
-    var searchInput = document.querySelector('.mc-search-fields input');
-    if (searchInput) searchInput.focus();
-})();
-</script>
+<script defer src="{{ url_for('static', filename='js/pages/search.js') }}"></script>
 {% endblock %}

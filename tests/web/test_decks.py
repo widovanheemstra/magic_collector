@@ -1,5 +1,7 @@
 import re
 
+from conftest import script_tag, with_scripts
+
 
 def _format_options(html):
     """Return list of (value, selected, label) tuples from the format select."""
@@ -211,7 +213,7 @@ def test_deck_pages_still_show_format(client, sample_data):
 
 def test_deck_title_is_click_to_edit_and_rename_endpoint_saves(client, seed, db):
     deck_id = seed.deck("Untitled deck", main=[], format="")
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
+    html = with_scripts(client, f"/deck/{deck_id}")
     assert 'id="deckTitle"' in html
     assert 'role="button"' in html
     assert "/rename" in html
@@ -300,7 +302,7 @@ def test_deck_advanced_search_api_returns_card_text_type_and_abilities(client, s
 
 
 def test_deck_advanced_search_results_render_as_larger_tiles(client, sample_data):
-    html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
+    html = with_scripts(client, f"/deck/{sample_data.deck_id}")
     assert 'class="mc-adv-results" id="deckAdvancedResults"' in html
     assert "mc-adv-card-img" in html
     assert "mc-adv-card-text" in html
@@ -320,7 +322,7 @@ def test_deck_advanced_search_uses_the_reusable_component(client, seed, sample_d
     assert "data-set-option" in form
     assert 'data-set-owned="1"' in form and 'data-set-owned="0"' in form
     assert "data-search-reset" in form
-    assert '<script src="/static/js/advanced-search.js"></script>' in html
+    assert script_tag("advanced-search.js") in html
     assert "mc-set-options-static" not in html
 
 
@@ -368,7 +370,7 @@ def test_save_draft_endpoint_persists_new_deck_and_cards(client, seed, db):
 
 
 def test_deck_builder_registers_leave_guard_with_save_cancel_neglect(client, sample_data):
-    html = client.get("/deck/new").get_data(as_text=True)
+    html = with_scripts(client, "/deck/new")
     assert "window.mcNavigationGuard" in html
     assert "Save deck" in html
     assert ">Drop</button>" in html

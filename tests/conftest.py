@@ -175,6 +175,25 @@ def db():
     conn.close()
 
 
+_LOCAL_SCRIPT = re.compile(r'<script\b[^>]*\bsrc="(/static/[^"]+\.js)"')
+
+
+def with_scripts(client, url):
+    """A page's HTML followed by the source of every local script it loads.
+
+    Page behaviour lives in static/js/ (ticket 25); tests that check what a
+    page's script does read it through here.
+    """
+    html = client.get(url).get_data(as_text=True)
+    sources = [client.get(src).get_data(as_text=True) for src in _LOCAL_SCRIPT.findall(html)]
+    return "\n".join([html, *sources])
+
+
+def script_tag(name):
+    """The deferred <script> tag base.html renders for static/js/<name>."""
+    return f'<script defer src="/static/js/{name}"></script>'
+
+
 class Seed:
     """Insert fixture rows using the schema and JSON shapes the app expects."""
 

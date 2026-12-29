@@ -1,3 +1,6 @@
+from conftest import script_tag
+
+
 def _seed_storm_captain(seed):
     return seed.card(
         "Storm Captain",
@@ -315,7 +318,7 @@ def test_multiple_sets_are_ored_in_the_query(client, sample_data):
 
 def test_set_picker_filter_script_is_loaded(client, sample_data):
     html = client.get("/search").get_data(as_text=True)
-    assert '<script src="/static/js/search-filters.js"></script>' in html
+    assert script_tag("search-filters.js") in html
 
 
 # --- Structured fields on SQLite --------------------------------------------

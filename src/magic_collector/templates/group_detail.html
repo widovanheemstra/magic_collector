@@ -52,7 +52,7 @@
 <div class="mc-toolbar">
     <div class="mc-search">
         <i data-lucide="search" width="15" height="15"></i>
-        <input type="search" id="cardSearch" placeholder="Filter by name or type…" oninput="filterCards()" autocomplete="off">
+        <input type="search" id="cardSearch" placeholder="Filter by name or type…" data-input-action="filter-binder-cards" autocomplete="off">
     </div>
     <div class="mc-toolbar-right">
         <div class="mc-seg" role="group" aria-label="Sort cards">
@@ -148,7 +148,7 @@
 {% else %}
 <div class="mc-empty">
     <p class="mb-2">No cards in this binder yet.</p>
-    <button class="mc-btn mc-btn-primary" type="button" onclick="openAddCardsModal({{ group.id }})">
+    <button class="mc-btn mc-btn-primary" type="button" data-action="open-add-cards" data-group-id="{{ group.id }}">
         <i data-lucide="plus" width="15" height="15"></i> Add cards
     </button>
 </div>
@@ -226,131 +226,6 @@
 </div>
 {% endif %}
 
-<script>
-/* Wrapped in an IIFE: the SPA router re-runs this script on every in-app
- * navigation, but top-level const/let live in the shared global lexical
- * scope — a second run would otherwise throw "Identifier 'GROUP_ID' has
- * already been declared" and kill every handler. filterCards() stays on
- * window because the search field calls it from an inline oninput. */
-(function() {
-initTileImagePicker('edit');
-const GROUP_ID = {{ group.id }};
-
-function filterCards() {
-    const q = document.getElementById('cardSearch').value.trim().toLowerCase();
-    let shown = 0;
-    document.querySelectorAll('[data-filter-name]').forEach(function(el) {
-        const match = !q || el.dataset.filterName.includes(q);
-        el.style.display = match ? '' : 'none';
-        if (match) shown++;
-    });
-}
-
-/* Steppers: optimistic +/- on the live group totals, persisted via
-   /update_collection_quantity (group-scoped). */
-function stepQty(cardId, finish, delta) {
-    const qtyEl = document.getElementById('qty-' + cardId + '-' + finish);
-    const oldQty = parseInt(qtyEl.textContent) || 0;
-    const newQty = Math.max(0, oldQty + delta);
-
-    const tile = document.querySelector('[data-card-id="' + cardId + '"]');
-    const priceNf = parseFloat(tile ? tile.dataset.priceNf : 0) || 0;
-    const priceF = parseFloat(tile ? tile.dataset.priceF : 0) || 0;
-
-    function apply(qty) {
-        qtyEl.textContent = qty;
-        const badge = document.getElementById('badge-' + cardId + '-' + finish);
-        if (badge) badge.textContent = qty + '×';
-        if (qty === 0 && finish === 0) { if (badge) badge.style.display = 'none'; }
-        if (qty === 0 && finish === 1 && badge) badge.textContent = '';
-        const t0 = document.getElementById('qty-' + cardId + '-0');
-        const t1 = document.getElementById('qty-' + cardId + '-1');
-        const nf = parseInt(t0 ? t0.textContent : 0) || 0;
-        const f = parseInt(t1 ? t1.textContent : 0) || 0;
-        const total = nf * priceNf + f * priceF;
-        const valueEl = document.getElementById('value-' + cardId);
-        const footValue = document.getElementById('footValue');
-        if (valueEl) valueEl.textContent = total ? '{{ currency_symbol }}' + total.toFixed(2) : '';
-        recalcFoot();
-        if (nf + f === 0) {
-            const wrap = tile || qtyEl.closest('.mc-card-tile, tr');
-            if (wrap) wrap.style.opacity = '0.25';
-        }
-    }
-
-    if (newQty === oldQty) return;
-    apply(newQty);
-
-    fetch('/update_collection_quantity', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ card_id: cardId, quantity: newQty, is_foil: finish, group_id: GROUP_ID })
-    }).then(r => r.json()).then(d => {
-        if (!d.success) { apply(oldQty); return; }
-        /* Server confirms; keep the optimistic value but resync badge text with real value. */
-    }).catch(() => apply(oldQty));
-}
-
-function recalcFoot() {
-    const rows = document.querySelectorAll('[data-card-id]');
-    let qty = 0, unique = 0, value = 0;
-    rows.forEach(function(tile) {
-        const t0 = document.getElementById('qty-' + tile.dataset.cardId + '-0');
-        const t1 = document.getElementById('qty-' + tile.dataset.cardId + '-1');
-        const nf = parseInt(t0 ? t0.textContent : 0) || 0;
-        const f = parseInt(t1 ? t1.textContent : 0) || 0;
-        if (nf + f > 0) unique++;
-        qty += nf + f;
-        const pNf = parseFloat(tile.dataset.priceNf) || 0;
-        const pF = parseFloat(tile.dataset.priceF) || 0;
-        value += nf * pNf + f * pF;
-    });
-    const elQ = document.getElementById('footQty');
-    const elU = document.getElementById('footUnique');
-    const elV = document.getElementById('footValue');
-    if (elQ) elQ.textContent = qty.toLocaleString() + ' cards';
-    if (elU) elU.textContent = unique.toLocaleString() + ' unique';
-    if (elV) elV.textContent = value ? '{{ currency_symbol }}' + value.toFixed(2) : '';
-}
-
-document.querySelectorAll('.mc-step-btn').forEach(function(btn) {
-    btn.addEventListener('click', function(e) {
-        e.stopPropagation();
-        const row = btn.closest('[data-card-id]');
-        stepQty(row.dataset.cardId, parseInt(btn.dataset.finish), parseInt(btn.dataset.delta));
-    });
-});
-
-/* Remove from binder: membership only. Ownership stays in My Collection. */
-document.querySelectorAll('[data-remove-binder-card]').forEach(function(btn) {
-    btn.addEventListener('click', function(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        const cardId = btn.dataset.removeBinderCard;
-        fetch('/collection_groups/{{ group.id }}/cards/remove', {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ card_id: cardId })
-        }).then(r => r.json()).then(d => {
-            if (!d.success) { alert(d.message); return; }
-            const wrap = btn.closest('[data-card-id], tr');
-            if (wrap) wrap.remove();
-            recalcFoot();
-        }).catch(() => alert('Could not remove from binder'));
-    });
-});
-
-const deleteBtn = document.getElementById('confirmDeleteGroup');
-if (deleteBtn) {
-    deleteBtn.addEventListener('click', function() {
-        fetch('/collection_groups/{{ group.id }}/delete', { method: 'POST' })
-            .then(r => r.json())
-            .then(d => {
-                if (d.success) (window.spaNavigate || (u => location.href = u))('{{ url_for("collection.view_collection") }}');
-                else alert(d.message);
-            });
-    });
-}
-
-window.filterCards = filterCards;
-})();
-</script>
+<script type="application/json" id="group-data">{{ {"group_id": group.id, "collection_url": url_for("collection.view_collection")}|tojson }}</script>
+<script defer src="{{ url_for('static', filename='js/pages/group-detail.js') }}"></script>
 {% endblock %}
