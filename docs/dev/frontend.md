@@ -69,4 +69,3 @@ Pure helpers are exposed on `window` in the browser and on `globalThis` in Node.
 - It caches only `/static/` files and `/offline` (`templates/offline.html`, which does not extend `base.html` so it holds no personal data). Pages are fetched and never stored; API answers, uploads and every non-GET request go to the network. Do not widen this: cached HTML would keep one user's data on the device after logout.
 - Phone rules are at the end of `app.css` (after the `data-cols` grid rules, so they win). Touch screens get 44 px controls and no hover popup. The fixed footer rests directly on the tab bar: both use `--mc-tabbar-h` (61 px plus the safe-area inset), so change that one variable when the tab bar's height changes.
 - `tests/web/test_pwa.py` checks the manifest, the worker's rules and the offline page. Installing and offline behaviour are checked by hand in a browser.
-

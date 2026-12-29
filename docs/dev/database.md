@@ -46,4 +46,3 @@ The app does not migrate on startup. `create_app` logs an error if the database 
 ## Ownership in queries
 
 Every repository function on owned data takes `owner` and filters on it (`repositories/ownership.py`: `pool_of`, `groups_of`, `decks_of`). Binder members and deck card rows are filtered through a group or deck of the owner. `owner=None` is an anonymous visitor: the filters become `false()`, so public pages show the catalog with nothing owned. Writes take `owner: int`. A missing row and another user's row look the same: services raise a 404 `ServiceError`, except that a missing binder page or binder form goes back to `/collection` with a message, and deleting a missing deck or binder succeeds without changes. Admin commands (`move-uploads`, the A- prefix backfill) work across all users on purpose. `tests/web/test_ownership.py` aims every owned route at another user's ids.
-
