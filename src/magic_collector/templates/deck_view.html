@@ -186,7 +186,7 @@
         <div class="mc-db-block">
             <div class="mc-db-block-label">Ownership</div>
             <div class="mc-db-own-num">{{ deck.owned_copies }} / {{ deck.total_cards }} <span class="mc-muted">owned</span></div>
-            <div class="mc-progress"><span style="width:{{ deck.pct }}%;" {% if deck.pct >= 100 %}class="is-complete"{% endif %}></span></div>
+            <div class="mc-progress"><span data-pct-width="{{ deck.pct }}" {% if deck.pct >= 100 %}class="is-complete"{% endif %}></span></div>
             {% if deck.missing_names %}
             <div class="mc-db-own-missing">
                 <span>Missing {{ deck.missing_names|length }}:</span> {{ deck.missing_names|join(', ') }}.
@@ -203,7 +203,7 @@
             <div class="mc-db-curve">
                 {% for b in deck.curve %}
                 <div class="mc-db-curve-col" title="{{ b.count }} card{{ 's' if b.count != 1 else '' }}">
-                    <div class="mc-db-curve-bar"><span style="height:{{ b.pct }}%;"></span></div>
+                    <div class="mc-db-curve-bar"><span data-pct-height="{{ b.pct }}"></span></div>
                     <span class="mc-db-curve-label">{{ b.label }}</span>
                 </div>
                 {% endfor %}
@@ -259,7 +259,7 @@
         </div>
         <div class="mb-3">
           <label class="form-label">Cover image URL</label>
-          <input type="text" name="image_url" class="form-control" value="{{ deck.image_url or '' }}" placeholder="https://...">
+          <input type="text" name="image_url" class="form-control" value="{{ deck.image_url or '' }}" placeholder="https://cards.scryfall.io/...">
           <div class="form-text">Leave blank to keep the current cover (set automatically from the first card added).</div>
         </div>
         <div class="mb-3">

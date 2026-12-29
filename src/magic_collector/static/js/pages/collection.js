@@ -11,10 +11,10 @@
             if (q) {
                 // While searching, also consider binders beyond the 5-recent overview.
                 const match = tile.dataset.filterName.includes(q);
-                tile.style.display = match ? '' : 'none';
+                tile.hidden = !match;
                 if (match) shown++;
             } else {
-                tile.style.display = beyond ? 'none' : '';
+                tile.hidden = beyond;
                 shown++;
             }
         });
@@ -34,7 +34,7 @@
         function renderStatus() {
             status.className = 'mc-update-status';
             if (statusKind) status.classList.add(statusKind);
-            status.style.display = 'block';
+            status.hidden = false;
             status.textContent = statusText;
             if (!errorItems.length) return;
 

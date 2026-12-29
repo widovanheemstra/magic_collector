@@ -30,6 +30,24 @@ def field_errors(exc: ValidationError) -> list[FieldError]:
     ]
 
 
+# Tile images must be shown under the strict CSP (img-src 'self' and Scryfall's image hosts).
+TILE_IMAGE_PREFIXES = ("https://cards.scryfall.io/",)
+
+
+def check_tile_image_url(value: str | None) -> str | None:
+    """Accept a Scryfall card image or a path on this site (an upload); refuse other hosts."""
+    if value is None:
+        return None
+    if value.startswith(TILE_IMAGE_PREFIXES):
+        return value
+    if value.startswith("/") and not value.startswith("//") and "\\" not in value:
+        return value
+    raise ValueError(
+        "must be a Scryfall card image (https://cards.scryfall.io/...): "
+        "pick a card or upload an image instead"
+    )
+
+
 class CurrencyChoice(BaseModel):
     """``/set_currency/<currency>``: case-insensitive display currency."""
 
@@ -152,6 +170,11 @@ class BinderForm(BaseModel):
         if isinstance(value, str):
             return value.strip() or None
         return value
+
+    @field_validator("image_url")
+    @classmethod
+    def _allowed_tile_url(cls, value: str | None) -> str | None:
+        return check_tile_image_url(value)
 
 
 class ResolveCardsRequest(BaseModel):
@@ -572,6 +595,11 @@ class DraftDeckRequest(BaseModel):
     def _blank_url(cls, value: object) -> object:
         return (value.strip() or None) if isinstance(value, str) else value
 
+    @field_validator("image_url")
+    @classmethod
+    def _allowed_tile_url(cls, value: str | None) -> str | None:
+        return check_tile_image_url(value)
+
     @field_validator("cards", mode="before")
     @classmethod
     def _none_is_empty(cls, value: object) -> object:
@@ -621,6 +649,11 @@ class UpdateDeckForm(BaseModel):
     @classmethod
     def _blank_url(cls, value: object) -> object:
         return (value.strip() or None) if isinstance(value, str) else value
+
+    @field_validator("image_url")
+    @classmethod
+    def _allowed_tile_url(cls, value: str | None) -> str | None:
+        return check_tile_image_url(value)
 
     @property
     def header_only(self) -> bool:

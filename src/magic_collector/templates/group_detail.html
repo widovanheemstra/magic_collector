@@ -76,7 +76,7 @@
 
 {% if cards %}
 {% if view_style == 'grid' %}
-<div class="mc-grid mc-grid-cards" id="cardsGrid" style="--cols:6;">
+<div class="mc-grid mc-grid-cards" id="cardsGrid" data-cols="6">
     {% for card in cards %}
     {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from='collection', group_id=group.id) %}
     {% set show_steppers = True %}
@@ -184,7 +184,7 @@
           </ul>
           <div class="tab-content border border-top-0 p-3">
             <div class="tab-pane fade show active" id="editImgUrlPane">
-              <input type="text" name="image_url" id="editImageUrl" class="form-control" value="{{ group.image_url or '' }}" placeholder="https://...">
+              <input type="text" name="image_url" id="editImageUrl" class="form-control" value="{{ group.image_url or '' }}" placeholder="https://cards.scryfall.io/...">
               <div class="form-text">Leave blank to use the default image.</div>
             </div>
             <div class="tab-pane fade" id="editImgCardPane">
@@ -195,7 +195,7 @@
               <div class="form-text">Accepted formats: JPG, GIF, WEBP, PNG, SVG. Replaces any current image.</div>
             </div>
           </div>
-          <div class="mt-2" id="editImagePreviewWrap" style="{% if not group.image_url %}display:none;{% endif %}">
+          <div class="mt-2" id="editImagePreviewWrap"{% if not group.image_url %} hidden{% endif %}>
             <img id="editImagePreview" src="{{ group.image_url or '' }}" class="border p-1 mc-preview-img">
           </div>
         </div>

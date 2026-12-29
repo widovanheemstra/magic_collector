@@ -85,6 +85,7 @@
                 // (enforced by the origin check in the click handler below)
                 container.innerHTML = newEl.innerHTML; // nosec
                 runScripts(container);
+                window.mcApplyInlineStyles(container);
                 renderLucideIcons();
                 syncSidebar(res.url.split('?')[0]);
                 window.scrollTo(0, 0);

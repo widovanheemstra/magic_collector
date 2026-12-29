@@ -8,6 +8,13 @@ import pytest
 from magic_collector.services import catalog
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "src/magic_collector/templates"
+# Ticket 26: the enforced policy, exactly.
+EXPECTED_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' https://cards.scryfall.io https://svgs.scryfall.io data:; "
+    "font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+)
 SECRET = "boom: SELECT * FROM cards at /Users/someone/app.py line 12"
 
 
@@ -66,8 +73,8 @@ def test_security_headers_on_every_response(client, sample_data):
         assert headers["X-Content-Type-Options"] == "nosniff"
         assert headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
         assert "camera=()" in headers["Permissions-Policy"]
-        assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
-        assert "script-src 'self'" in headers["Content-Security-Policy-Report-Only"]
+        assert headers["Content-Security-Policy"] == EXPECTED_CSP
+        assert "Content-Security-Policy-Report-Only" not in headers
 
 
 def test_session_cookie_is_httponly_and_lax(client):
@@ -154,3 +161,20 @@ def test_serve_runs_waitress(monkeypatch, capsys):
     monkeypatch.setattr(waitress, "serve", lambda app, **kw: calls.update(kw))
     assert cli.main(["serve", "--threads", "2"]) == 0
     assert calls == {"host": "127.0.0.1", "port": 5001, "threads": 2}
+
+
+def test_templates_carry_no_inline_styles():
+    # style-src 'self' forbids style="" and <style>; the debug theme demo has its own policy.
+    for path in TEMPLATES.glob("*.html"):
+        if path.name == "theme_demo.html":
+            continue
+        html = path.read_text()
+        assert not re.search(r"\sstyle\s*=", html), path.name
+        assert "<style" not in html, path.name
+
+
+def test_static_scripts_set_no_style_attributes():
+    js_root = TEMPLATES.parent / "static/js"
+    for path in js_root.rglob("*.js"):
+        source = path.read_text()
+        assert "setAttribute('style'" not in source and 'style="' not in source, path.name

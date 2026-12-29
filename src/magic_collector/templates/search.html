@@ -23,7 +23,7 @@
     </div>
 </div>
 
-<div class="mc-grid mc-grid-cards" id="searchResults" style="--cols:6;">
+<div class="mc-grid mc-grid-cards" id="searchResults" data-cols="6">
     {% for card in results %}
     {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from='search') %}
     {% set show_add = True %}

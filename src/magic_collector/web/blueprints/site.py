@@ -2,11 +2,12 @@
 
 from typing import Any
 
-from flask import Blueprint, current_app, render_template, request
+from flask import Blueprint, current_app, make_response, render_template, request
 from flask.typing import ResponseReturnValue
 
 from magic_collector import db
 from magic_collector.services import collection
+from magic_collector.web.headers import THEME_DEMO_CSP
 
 bp = Blueprint("site", __name__)
 
@@ -41,5 +42,7 @@ def inject_navigation() -> dict[str, Any]:
 
 
 def view_theme_demo() -> ResponseReturnValue:
-    """Design reference page (registered only in debug mode)."""
-    return render_template("theme_demo.html")
+    """Design reference page (registered only in debug mode), with its own looser CSP."""
+    response = make_response(render_template("theme_demo.html"))
+    response.headers["Content-Security-Policy"] = THEME_DEMO_CSP
+    return response

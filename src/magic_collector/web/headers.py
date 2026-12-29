@@ -1,20 +1,31 @@
 """Security headers on every response and the session cookie flags.
 
-The Content-Security-Policy for scripts and styles is report-only until the
-inline JavaScript is gone (ticket 26 enforces it). ``frame-ancestors``,
-``base-uri``, ``form-action`` and ``object-src`` are enforced now.
+The Content-Security-Policy is enforced and strict (ticket 26): scripts,
+styles, fonts and requests only from this site; images also from Scryfall's
+image hosts and ``data:`` (upload previews, Bootstrap's inline SVG icons).
+Templates carry no inline scripts or styles, so no nonce or hash is needed.
+A route may set its own policy (the upload route, the debug theme demo).
 """
 
 from flask import Flask, Response
 
 from magic_collector.config import Settings
 
-ENFORCED_CSP = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
-STRICT_CSP = (
+CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "
     "img-src 'self' https://cards.scryfall.io https://svgs.scryfall.io data:; "
-    "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
-    "form-action 'self'; object-src 'none'"
+    "font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+)
+# Only the debug-only /theme-demo page: Font Awesome and Google Fonts from their CDNs,
+# and the demo's inline style attributes.
+THEME_DEMO_CSP = (
+    "default-src 'self'; script-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; "
+    "font-src 'self' https://cdnjs.cloudflare.com https://fonts.gstatic.com; "
+    "img-src 'self' https://cards.scryfall.io https://svgs.scryfall.io data:; "
+    "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; "
+    "object-src 'none'"
 )
 PERMISSIONS_POLICY = (
     "camera=(), microphone=(), geolocation=(), payment=(), usb=(), "
@@ -28,8 +39,7 @@ def _add_headers(response: Response) -> Response:
     headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
     headers.setdefault("X-Frame-Options", "DENY")
-    headers.setdefault("Content-Security-Policy", ENFORCED_CSP)
-    headers.setdefault("Content-Security-Policy-Report-Only", STRICT_CSP)
+    headers.setdefault("Content-Security-Policy", CSP)
     return response
 
 

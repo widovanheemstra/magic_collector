@@ -34,6 +34,28 @@ function mcReady(fn) {
     else fn();
 }
 
+/* ── Values that used to be inline style attributes ─────────────────
+ * The strict CSP (style-src 'self') forbids inline style attributes, so the
+ * server renders data-* values and this applies them through CSSOM:
+ *   data-bg="<url>"        -> background-image
+ *   data-pct-width="<n>"   -> width: n%
+ *   data-pct-height="<n>"  -> height: n%
+ * Called on load and after every SPA content swap. */
+function mcApplyInlineStyles(root) {
+    var scope = root || document;
+    scope.querySelectorAll('[data-bg]').forEach(function (el) {
+        el.style.backgroundImage = 'url(' + JSON.stringify(el.getAttribute('data-bg')) + ')';
+    });
+    scope.querySelectorAll('[data-pct-width]').forEach(function (el) {
+        el.style.width = (parseFloat(el.getAttribute('data-pct-width')) || 0) + '%';
+    });
+    scope.querySelectorAll('[data-pct-height]').forEach(function (el) {
+        el.style.height = (parseFloat(el.getAttribute('data-pct-height')) || 0) + '%';
+    });
+}
+window.mcApplyInlineStyles = mcApplyInlineStyles;
+document.addEventListener('DOMContentLoaded', function () { mcApplyInlineStyles(document); });
+
 /* ── Lucide icons ─────────────────────────────────────────────────
  * Replace <i data-lucide="..."> placeholders with inline SVGs.
  * Called on load and after every SPA content swap. */
@@ -56,9 +78,9 @@ function initTileImagePicker(prefix) {
     if (!urlInput || !fileInput || !cardGrid || !searchInput) return;
 
     function showPreview(src) {
-        if (!src) { previewWrap.style.display = 'none'; preview.src = ''; return; }
+        if (!src) { previewWrap.hidden = true; preview.src = ''; return; }
         preview.src = src;
-        previewWrap.style.display = 'block';
+        previewWrap.hidden = false;
     }
 
     urlInput.addEventListener('input', () => showPreview(urlInput.value.trim()));

@@ -16,7 +16,7 @@
     {% for d in decks %}
     <a class="mc-deck-card" href="{{ url_for('decks.deck_view', deck_id=d.id) }}">
         <div class="mc-deck-cover{% if not d.image_url %} mc-deck-cover-empty{% elif d.image_url|full_card_image %} mc-cover-contain{% endif %}"
-             {% if d.image_url %}style="background-image:url('{{ d.image_url }}');"{% endif %}>
+             {% if d.image_url %}data-bg="{{ d.image_url }}"{% endif %}>
             {% if not d.image_url %}<span class="mc-deck-initial">{{ d.name[:1] }}</span>{% endif %}
         </div>
         <div class="mc-deck-body">
@@ -36,7 +36,7 @@
             </div>
             <div class="mc-deck-progress">
                 <div class="mc-progress flex-grow-1">
-                    <span style="width:{{ d.pct }}%;" {% if d.pct >= 100 %}class="is-complete"{% endif %}></span>
+                    <span data-pct-width="{{ d.pct }}" {% if d.pct >= 100 %}class="is-complete"{% endif %}></span>
                 </div>
                 <span class="mc-deck-owned">{{ d.owned_copies }}/{{ d.total_cards }}</span>
             </div>

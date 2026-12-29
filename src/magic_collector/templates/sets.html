@@ -63,7 +63,7 @@
             <td>
                 {% if s.owned_qty %}
                 <div class="d-flex align-items-center gap-2">
-                    <div class="mc-progress flex-grow-1"><span style="width:{{ pct }}%;"></span></div>
+                    <div class="mc-progress flex-grow-1"><span data-pct-width="{{ pct }}"></span></div>
                     <span class="mc-muted mc-nowrap">{{ s.owned_unique }} / {{ s.card_count or s.synced or 0 }}</span>
                 </div>
                 {% else %}

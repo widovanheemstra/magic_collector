@@ -65,8 +65,24 @@ Never redirect to a raw `Referer` header or a `next` parameter. Use `security.sa
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 | `Permissions-Policy` | camera, microphone, geolocation, payment, USB and ad-topic APIs off |
 | `X-Frame-Options` | `DENY` |
-| `Content-Security-Policy` | `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'` (enforced) |
-| `Content-Security-Policy-Report-Only` | the strict policy for scripts, styles and images (ticket 26 enforces it) |
+| `Content-Security-Policy` | the strict policy below (enforced) |
+
+The policy (ticket 26):
+
+```
+default-src 'self'; script-src 'self'; style-src 'self';
+img-src 'self' https://cards.scryfall.io https://svgs.scryfall.io data:;
+font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self';
+frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
+```
+
+It needs no nonce or hash, because templates have no inline scripts (ticket 25) and no inline styles. Keep it that way:
+
+- No `style="..."` and no `<style>` in templates (a test checks). For a value computed on the server, render a `data-*` attribute that `core.js` applies through CSSOM, which the CSP allows: `data-bg` (background image), `data-pct-width`, `data-pct-height`. Show and hide with the `hidden` attribute, not `display:none`.
+- Scripts may set `element.style.x`, but never `setAttribute('style', ...)` or `style=` in an HTML string.
+- Images come only from this site, `cards.scryfall.io`, `svgs.scryfall.io` and `data:` (upload previews, Bootstrap's built-in SVG icons). For that reason a binder or deck tile URL must be a Scryfall card image or a path on this site; `schemas.requests.check_tile_image_url` refuses other hosts with a field error.
+- `data:` stays out of `script-src` and `style-src`.
+- The upload route sends its own `default-src 'none'; sandbox`. The debug-only `/theme-demo` page sends a looser policy (`THEME_DEMO_CSP`), because it loads Font Awesome and Google Fonts from their CDNs and uses inline styles.
 
 The session cookie is `HttpOnly` and `SameSite=Lax`, and `Secure` when `HOST` is not a loopback address. The `currency` cookie has the same flags.
 

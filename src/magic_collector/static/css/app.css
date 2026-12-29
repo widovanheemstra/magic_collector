@@ -1834,3 +1834,8 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .card-pick-grid img:hover {
     border-color: #0d6efd !important;
 }
+
+/* Grid column counts (were inline style="--cols:N"; the strict CSP forbids inline styles). */
+.mc-grid[data-cols="5"], .mc-grid-cards[data-cols="5"] { --cols: 5; }
+.mc-grid[data-cols="6"], .mc-grid-cards[data-cols="6"] { --cols: 6; }
+.mc-grid[data-cols="7"], .mc-grid-cards[data-cols="7"] { --cols: 7; }

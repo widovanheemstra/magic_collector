@@ -46,10 +46,12 @@ def test_binder_with_card_tile_credits_artist(client, db, art_card):
     assert CREDIT in client.get("/collection").get_data(as_text=True)
 
 
+# A non-card image on this site (an upload). Other hosts are refused (ticket 26: strict CSP).
+UPLOADED = "/uploads/binders/binder-1-0123456789abcdef.png"
+
+
 def test_uploaded_or_external_image_has_no_card_and_no_credit(client, db, art_card):
-    client.post(
-        "/collection_groups", data={"name": "Mine", "image_url": "https://example.com/a.png"}
-    )
+    client.post("/collection_groups", data={"name": "Mine", "image_url": UPLOADED})
     row = db.execute(
         "SELECT id, image_card_id FROM collection_groups WHERE name = 'Mine'"
     ).fetchone()
@@ -63,7 +65,7 @@ def test_changing_a_binder_image_to_a_non_card_url_forgets_the_card(client, db, 
     gid = db.execute("SELECT id FROM collection_groups WHERE name = 'Angels'").fetchone()["id"]
     client.post(
         f"/collection_groups/{gid}/update",
-        data={"name": "Angels", "image_url": "https://example.com/a.png"},
+        data={"name": "Angels", "image_url": UPLOADED},
     )
     assert (
         db.execute("SELECT image_card_id FROM collection_groups WHERE id = ?", (gid,)).fetchone()[0]
@@ -111,3 +113,12 @@ def test_art_crop_tile_without_a_known_artist_still_credits_wizards(client, db, 
     gid = db.execute("SELECT id FROM collection_groups WHERE name = 'Orphan'").fetchone()["id"]
     html = client.get(f"/collection/{gid}").get_data(as_text=True)
     assert "© Wizards of the Coast" in html and "Illustrated by" not in html
+
+
+def test_an_image_url_on_another_host_is_refused(client, db):
+    resp = client.post(
+        "/collection_groups", data={"name": "Ext", "image_url": "https://example.com/a.png"}
+    )
+    assert db.execute("SELECT COUNT(*) FROM collection_groups WHERE name='Ext'").fetchone()[0] == 0
+    page = client.get(resp.headers["Location"]).get_data(as_text=True)
+    assert "Invalid image_url" in page and "cards.scryfall.io" in page

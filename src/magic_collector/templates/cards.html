@@ -58,7 +58,7 @@
     </div>
 </div>
 
-<div class="mc-grid mc-grid-cards" id="cardsGrid" style="--cols:7;">
+<div class="mc-grid mc-grid-cards" id="cardsGrid" data-cols="7">
     {% for card in cards %}
     {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from='set', set_code=set_info.code) %}
     {% set show_add = True %}

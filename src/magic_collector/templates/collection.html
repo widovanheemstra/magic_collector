@@ -22,7 +22,7 @@
         </button>
     </div>
 </div>
-<div id="updateStatus" class="mc-update-status" style="display:none;"></div>
+<div id="updateStatus" class="mc-update-status" hidden></div>
 
 <div class="mc-toolbar">
     <div class="mc-search">
@@ -43,10 +43,10 @@
     <div class="mc-binders-grid{% if not binders_all %} is-recent{% endif %}" id="bindersGrid">
         {% for g in binders %}
         <a class="mc-binder-box" data-filter-name="{{ g.name|lower }}"
-           {% if not binders_all and loop.index0 >= 5 %}data-beyond="1" style="display:none"{% endif %}
+           {% if not binders_all and loop.index0 >= 5 %}data-beyond="1" hidden{% endif %}
            href="{{ url_for('collection.view_collection_group', group_id=g.id) }}">
             {% if g.image_url and g.image_url.startswith(('/static/', 'http')) %}
-            <span class="mc-binder-cover{% if g.image_url|full_card_image %} mc-cover-contain{% endif %}" style="background-image:url('{{ g.image_url }}');"></span>
+            <span class="mc-binder-cover{% if g.image_url|full_card_image %} mc-cover-contain{% endif %}" data-bg="{{ g.image_url }}"></span>
             {% else %}
             <span class="mc-binder-cover mc-binder-cover-empty"></span>
             {% endif %}
@@ -102,7 +102,7 @@
                 <td class="mc-muted">{{ (s.released_at or '')[:10] }}</td>
                 <td>
                     <div class="d-flex align-items-center gap-2">
-                        <div class="mc-progress flex-grow-1"><span style="width:{{ pct }}%;"></span></div>
+                        <div class="mc-progress flex-grow-1"><span data-pct-width="{{ pct }}"></span></div>
                         <span class="mc-muted mc-nowrap">{{ s.owned_unique }} / {{ s.card_count }}</span>
                     </div>
                 </td>
@@ -114,7 +114,7 @@
     {% endif %}
 {% else %}
     {% if all_cards %}
-    <div class="mc-grid mc-grid-cards" id="cardsGrid" style="--cols:7;">
+    <div class="mc-grid mc-grid-cards" id="cardsGrid" data-cols="7">
         {% for card in all_cards %}
             {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from='collection') %}
             {% include "_card_tile.html" %}
@@ -147,7 +147,7 @@
           </ul>
           <div class="tab-content border border-top-0 p-3">
             <div class="tab-pane fade show active" id="newImgUrlPane">
-              <input type="text" name="image_url" id="newImageUrl" class="form-control" placeholder="https://...">
+              <input type="text" name="image_url" id="newImageUrl" class="form-control" placeholder="https://cards.scryfall.io/...">
               <div class="form-text">Leave blank to use a default image until you add cards.</div>
             </div>
             <div class="tab-pane fade" id="newImgCardPane">
@@ -158,7 +158,7 @@
               <div class="form-text">Accepted formats: JPG, GIF, WEBP, PNG, SVG.</div>
             </div>
           </div>
-          <div class="mt-2" id="newImagePreviewWrap" style="display:none;">
+          <div class="mt-2" id="newImagePreviewWrap" hidden>
             <img id="newImagePreview" class="border p-1 mc-preview-img">
           </div>
         </div>
