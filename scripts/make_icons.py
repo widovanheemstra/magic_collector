@@ -1,41 +1,32 @@
-"""Generate the neutral app icons (no Wizards or Scryfall artwork; ticket 03, C12).
+"""Generate the app icons from the brand mark in the sidebar (ticket 03, C12).
 
-Two overlapping playing cards on a rounded indigo tile. Pure standard library,
-so it runs without extra dependencies: ``uv run scripts/make_icons.py``.
+The mark is the one in ``.mc-brand-mark``: a diamond outline with a small solid
+diamond inside, in the theme accent colour. No Wizards or Scryfall artwork.
+Pure standard library: ``uv run scripts/make_icons.py``.
 """
-import math
 import struct
 import zlib
 from pathlib import Path
 
 STATIC = Path(__file__).resolve().parent.parent / 'src' / 'magic_collector' / 'static'
-BG, CARD_BACK, CARD_FRONT, ACCENT = (63, 81, 181), (197, 202, 233), (255, 255, 255), (63, 81, 181)
+ACCENT = (89, 128, 166)       # --ac, light theme
+TILE_BG = (242, 242, 243)     # --bg, light theme
+
+# Half-diagonal of the outer diamond, ring thickness and inner diamond, as
+# fractions of the icon size. Proportions follow the CSS (18px box, 6px core),
+# with a thicker ring so it stays legible at 16px.
+OUTER, RING, CORE = 0.47, 0.13, 0.47 / 3
 
 
-def _in_round_rect(x, y, cx, cy, hw, hh, r, angle):
-    dx, dy = x - cx, y - cy
-    c, s = math.cos(-angle), math.sin(-angle)
-    px, py = abs(dx * c - dy * s), abs(dx * s + dy * c)
-    qx, qy = px - (hw - r), py - (hh - r)
-    return math.hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) <= r
-
-
-def _pixel(u, v):
+def _pixel(u, v, outer, background):
     """Colour at unit-square coordinates, or None for transparent."""
-    if not _in_round_rect(u, v, .5, .5, .5, .5, .22, 0):
-        return None
-    if _in_round_rect(u, v, .58, .5, .20, .29, .04, math.radians(10)):
-        # a diamond emblem on the front card
-        a = math.radians(10)
-        dx, dy = u - .58, v - .5
-        rx, ry = dx * math.cos(-a) - dy * math.sin(-a), dx * math.sin(-a) + dy * math.cos(-a)
-        return ACCENT if abs(rx) + abs(ry) < .085 else CARD_FRONT
-    if _in_round_rect(u, v, .40, .5, .20, .29, .04, math.radians(-14)):
-        return CARD_BACK
-    return BG
+    d = abs(u - .5) + abs(v - .5)
+    if d <= outer * CORE / OUTER or outer - RING * outer / OUTER <= d <= outer:
+        return ACCENT
+    return background
 
 
-def render(size, samples=4):
+def render(size, outer, background, samples=4):
     rows = []
     for y in range(size):
         row = bytearray()
@@ -43,7 +34,8 @@ def render(size, samples=4):
             acc, n = [0, 0, 0, 0], samples * samples
             for sy in range(samples):
                 for sx in range(samples):
-                    col = _pixel((x + (sx + .5) / samples) / size, (y + (sy + .5) / samples) / size)
+                    col = _pixel((x + (sx + .5) / samples) / size, (y + (sy + .5) / samples) / size,
+                                outer, background)
                     if col:
                         acc[0] += col[0]; acc[1] += col[1]; acc[2] += col[2]; acc[3] += 1
             a = acc[3]
@@ -52,8 +44,8 @@ def render(size, samples=4):
     return rows
 
 
-def png_bytes(size):
-    raw = b''.join(b'\x00' + r for r in render(size))
+def png_bytes(size, outer=OUTER, background=None):
+    raw = b''.join(b'\x00' + r for r in render(size, outer, background))
     def chunk(tag, data):
         body = tag + data
         return struct.pack('>I', len(data)) + body + struct.pack('>I', zlib.crc32(body))
@@ -72,9 +64,12 @@ def ico_bytes(sizes):
 
 
 if __name__ == '__main__':
-    for name, size in [('android-chrome-192x192.png', 192), ('android-chrome-512x512.png', 512),
-                       ('apple-touch-icon.png', 180), ('favicon-16x16.png', 16),
-                       ('favicon-32x32.png', 32)]:
+    # Browser tabs: transparent, mark fills the icon.
+    for name, size in [('favicon-16x16.png', 16), ('favicon-32x32.png', 32)]:
         (STATIC / name).write_bytes(png_bytes(size))
     (STATIC / 'favicon.ico').write_bytes(ico_bytes([16, 32]))
+    # Home-screen icons: opaque tile, mark inside the safe zone.
+    for name, size in [('android-chrome-192x192.png', 192), ('android-chrome-512x512.png', 512),
+                       ('apple-touch-icon.png', 180)]:
+        (STATIC / name).write_bytes(png_bytes(size, outer=.30, background=TILE_BG))
     print('icons written to', STATIC)
