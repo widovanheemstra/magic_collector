@@ -71,7 +71,7 @@ def _classify(exc: Exception) -> str:
         return f"Scryfall returned HTTP {status}" if status else "Scryfall API HTTP error"
     if isinstance(exc, requests.exceptions.RequestException | ScryfallError):
         return "Network error: could not reach Scryfall"
-    return f"Unexpected error: {exc}"
+    return "Unexpected error (details are in the server log)"
 
 
 def _nothing_to_do(plan: RefreshPlan) -> PriceDoneEvent:
@@ -151,10 +151,10 @@ def refresh_events(session: Session, plan: RefreshPlan) -> Iterator[str]:
                 )
             error_count += len(not_found)
             session.commit()
-        except Exception as exc:
+        except Exception as exc:  # justified: the NDJSON stream must report and go on
             session.rollback()
             reason = _classify(exc)
-            logger.warning("Error updating batch starting at %s: %s", start, reason)
+            logger.warning("Error updating batch starting at %s: %s", start, reason, exc_info=exc)
             error_count += len(batch)
             batch_errors.extend(PriceRefreshError(card=label(c), reason=reason) for c in batch)
             if isinstance(exc, ScryfallRateLimited):

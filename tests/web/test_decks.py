@@ -399,7 +399,7 @@ def test_deck_add_card_reports_scryfall_rate_limit_not_missing_card(
         },
     )
     data = resp.get_json()
-    assert resp.status_code == 200
+    assert resp.status_code == 429
     assert data["success"] is False
     assert "rate limit" in data["message"].lower()
     assert "not found" not in data["message"].lower()

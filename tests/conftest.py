@@ -116,6 +116,14 @@ def _insert(table, row):
 
 
 @pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Each test starts with fresh rate-limit counters."""
+    from magic_collector.web.limits import limiter
+
+    limiter.reset()
+
+
+@pytest.fixture(autouse=True)
 def fresh_db():
     """Empty database + full schema (My Collection recreated)."""
     with closing(connect()) as conn:

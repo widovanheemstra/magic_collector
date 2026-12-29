@@ -17,6 +17,7 @@ from magic_collector.schemas.requests import (
 from magic_collector.schemas.responses import DeckRenamedResponse, MessageResponse
 from magic_collector.services import deck_pages, decks, search
 from magic_collector.services.errors import ServiceError
+from magic_collector.web import limits
 from magic_collector.web.context import current_currency
 from magic_collector.web.uploads import UploadRejected, prepared_upload, store
 from magic_collector.web.validation import json_body, json_errors, service_failure
@@ -78,6 +79,7 @@ def clear_deck(deck_id: int) -> ResponseReturnValue:
 
 
 @bp.route("/api/deck/<int:deck_id>/warnings")
+@limits.public_api
 def deck_warnings_api(deck_id: int) -> ResponseReturnValue:
     """Preview playability warnings for a format without saving the deck."""
     try:
@@ -173,6 +175,7 @@ def deck_rename_api(deck_id: int) -> ResponseReturnValue:
 
 
 @bp.route("/api/deck_advanced_search")
+@limits.public_api
 def deck_advanced_search_api() -> ResponseReturnValue:
     """Advanced card search results for the deck builder's search panel."""
     try:

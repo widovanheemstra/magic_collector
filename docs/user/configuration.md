@@ -12,6 +12,10 @@ Settings come from environment variables or a `.env` file in the folder you star
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. |
 | `INSTANCE_DIR` | `instance` | Folder for files of this install that are not code: the generated secret key and, by default, uploads. Git ignores `instance/`. |
 | `UPLOAD_DIR` | `<INSTANCE_DIR>/uploads` | Folder for uploaded binder and deck tile images. Keep it outside the code tree. |
+| `RATE_LIMIT_ENABLED` | `true` | Turn the rate limits below on or off. |
+| `RATE_LIMIT_SCRYFALL` | `10 per minute` | Limit per client address on the routes that call Scryfall (sync sets, refresh cards, update prices, add a set). |
+| `RATE_LIMIT_API` | `120 per minute` | Limit per client address on the public JSON endpoints (card names, card search, deck search). |
+| `RATE_LIMIT_STORAGE` | `memory://` | Where the limiter counts requests. `memory://` is right for one process; a hosted setup with several processes needs a shared store, for example `redis://...`. |
 | `MAX_UPLOAD_MB` | `5` | Largest request body the app accepts, uploads included, in megabytes (1 to 100). A bigger request gets HTTP 413. |
 
 Create the database with `uv run magic-collector db upgrade` (see [installation.md](installation.md)), then run the app with `uv run magic-collector run` (or `uv run app.py`).

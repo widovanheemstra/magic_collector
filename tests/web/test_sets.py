@@ -61,7 +61,7 @@ def test_fetch_sets_reports_scryfall_rate_limit(client, db, monkeypatch):
     _rate_limit_scryfall(monkeypatch)
     resp = client.post("/fetch_sets")
     data = resp.get_json()
-    assert resp.status_code == 200
+    assert resp.status_code == 429
     assert data["success"] is False
     assert "rate limit" in data["message"].lower()
     assert db.execute("SELECT COUNT(*) FROM sets").fetchone()[0] == 0
@@ -71,7 +71,7 @@ def test_fetch_cards_reports_scryfall_rate_limit(client, db, monkeypatch):
     _rate_limit_scryfall(monkeypatch)
     resp = client.post("/fetch_cards/lea")
     data = resp.get_json()
-    assert resp.status_code == 200
+    assert resp.status_code == 429
     assert data["success"] is False
     assert "rate limit" in data["message"].lower()
     assert db.execute("SELECT COUNT(*) FROM cards").fetchone()[0] == 0

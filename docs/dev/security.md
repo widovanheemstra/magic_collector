@@ -51,6 +51,33 @@ Never redirect to a raw `Referer` header or a `next` parameter. Use `security.sa
 - `/uploads/<kind>/<name>` serves only names that match that pattern, with the fixed `Content-Type` of the extension, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
 - `magic-collector move-uploads` moves uploads from before ticket 23 (`static/group_images/`, `static/deck_images/`) into `UPLOAD_DIR` with the same checks. An SVG or a missing file is not moved: the tile loses its image, and the old file is left in place.
 
+## Error handling in code
+
+`web/errors.py` answers every error. A script (`fetch`, a JSON body, an `/api/` path) gets `{"success": false, "message": ...}`; a browser gets `error.html`. Both use the status code (400, 404, 405, 413, 422, 429, 500, and 502 when Scryfall cannot be reached). `ScryfallRateLimited` answers 429 and any other `ScryfallError` answers 502, so routes do not catch them only to answer. An unexpected exception is logged with its traceback and answered with a fixed message.
+
 ## Headers and CSP
 
-To be written (tickets 24 and 26).
+`web/headers.py` adds to every response (a header a route set itself is kept):
+
+| Header | Value |
+|---|---|
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | camera, microphone, geolocation, payment, USB and ad-topic APIs off |
+| `X-Frame-Options` | `DENY` |
+| `Content-Security-Policy` | `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'` (enforced) |
+| `Content-Security-Policy-Report-Only` | the strict policy for scripts, styles and images (ticket 26 enforces it) |
+
+The session cookie is `HttpOnly` and `SameSite=Lax`, and `Secure` when `HOST` is not a loopback address. The `currency` cookie has the same flags.
+
+## Third-party assets
+
+Bootstrap 5.1.3, lucide 0.577.0 and the Barlow fonts are vendored in `static/vendor/` (with their licence files). The files are byte-identical to the upstream releases, so their SRI hashes still match. No page loads a script or stylesheet from a CDN. The only exception is the debug-only `/theme-demo` page, which loads Font Awesome 6.0.0 pinned with an SRI `integrity` hash. A test fails on a CDN script or stylesheet without `integrity` and `crossorigin`. To upgrade a vendored library, replace its folder with the new release (new version in the folder name), update `base.html`, and check every page.
+
+## Rate limits
+
+`web/limits.py` (Flask-Limiter, per client address) limits the routes that call Scryfall (`/fetch_sets`, `/fetch_cards/<set>`, `/refresh_card/<id>`, `/update_collection_prices`, `/add_set_to_collection/<set>`; `RATE_LIMIT_SCRYFALL`) and the public JSON endpoints (`/api/card_names`, `/api/card_by_name`, `/api/card_search`, `/api/deck_advanced_search`, deck warnings, selection options, database stats; `RATE_LIMIT_API`). This keeps the app inside Scryfall's rules (C3) and stops the JSON endpoints from serving as an open card-data API (C13). Over the limit, the answer is 429 with `Retry-After`. Decorate a new route of either kind with `@limits.scryfall` or `@limits.public_api`.
+
+## Production server
+
+`magic-collector serve` runs waitress, which has no debugger and no reloader. `magic-collector run` is the Flask development server. Debug mode is refused on a non-loopback host (`config.py`), and `serve` refuses it everywhere.

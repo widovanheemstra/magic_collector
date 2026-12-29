@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     upload_dir: str = ""
     # Largest accepted request body (uploads included), in megabytes.
     max_upload_mb: int = Field(default=5, ge=1, le=100)
+    # Rate limits (Flask-Limiter syntax, per client address).
+    rate_limit_enabled: bool = True
+    rate_limit_scryfall: str = "10 per minute"
+    rate_limit_api: str = "120 per minute"
+    rate_limit_storage: str = "memory://"
 
     @field_validator("database_url")
     @classmethod

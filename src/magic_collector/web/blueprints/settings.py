@@ -2,15 +2,16 @@
 
 import logging
 
-from flask import Blueprint, redirect, render_template, url_for
+from flask import Blueprint, current_app, redirect, render_template, url_for
 from flask.typing import ResponseReturnValue
 from pydantic import ValidationError
 from werkzeug.wrappers import Response
 
 from magic_collector import db
 from magic_collector.schemas.requests import CurrencyChoice, ThemeChoice
-from magic_collector.schemas.responses import DatabaseStatsResponse, MessageResponse
+from magic_collector.schemas.responses import DatabaseStatsResponse
 from magic_collector.services import database_stats, preferences
+from magic_collector.web import limits
 from magic_collector.web.context import current_currency
 from magic_collector.web.security import safe_referrer
 from magic_collector.web.validation import flash_invalid
@@ -47,7 +48,14 @@ def set_currency(currency: str) -> ResponseReturnValue:
     preferences.save_currency(db.get_session(), choice.currency)
     resp = _back()
     # The cookie is kept for compatibility with older pages.
-    resp.set_cookie("currency", choice.currency, max_age=60 * 60 * 24 * 365)
+    resp.set_cookie(
+        "currency",
+        choice.currency,
+        max_age=60 * 60 * 24 * 365,
+        httponly=True,
+        samesite="Lax",
+        secure=current_app.config["SESSION_COOKIE_SECURE"],
+    )
     return resp
 
 
@@ -76,13 +84,8 @@ def view_settings() -> ResponseReturnValue:
 
 
 @bp.route("/get_database_stats")
+@limits.public_api
 def get_database_stats() -> ResponseReturnValue:
     """Database statistics as JSON."""
-    try:
-        stats = database_stats.get_database_stats(db.get_session())
-    except Exception as exc:
-        logger.exception("Could not read database stats")
-        return MessageResponse(
-            success=False, message=f"Error getting database stats: {exc}"
-        ).model_dump()
+    stats = database_stats.get_database_stats(db.get_session())
     return DatabaseStatsResponse(stats=stats).model_dump()

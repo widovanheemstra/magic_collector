@@ -10,7 +10,7 @@
  * collide with Bootstrap's `.btn`, `.card`, `.table`, etc.
  */
 
-@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@400;500;600&display=swap');
+/* Barlow and Barlow Condensed are vendored: static/vendor/fonts/barlow.css (linked in base.html). */
 
 /* ── Tokens ───────────────────────────────────────────────────────────── */
 

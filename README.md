@@ -57,7 +57,7 @@ Settings come from environment variables or a `.env` file (copy `.env.example`).
 
 1. Run the application:
    ```bash
-   uv run magic-collector run
+   uv run magic-collector serve   # or `run` for the Flask development server
    ```
 
 2. Open your web browser and navigate to `http://localhost:5001`

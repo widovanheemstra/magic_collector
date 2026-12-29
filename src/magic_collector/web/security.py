@@ -74,11 +74,20 @@ def safe_referrer(fallback: str) -> str:
 
 
 def wants_json() -> bool:
-    """True when the caller is a script (``fetch``) rather than a page load or form post."""
+    """True when the caller is a script (``fetch``) rather than a page load or a form post.
+
+    Browsers name ``text/html`` in ``Accept`` for page loads and form posts;
+    ``fetch`` sends ``*/*``. Without either hint a GET is a page and anything
+    else is a script.
+    """
     if request.is_json or request.path.startswith("/api/"):
         return True
-    best = request.accept_mimetypes.best_match(["application/json", "text/html"])
-    return best == "application/json" or request.headers.get("X-Requested-With") == "fetch"
+    accept = request.headers.get("Accept", "")
+    if "text/html" in accept:
+        return False
+    if "application/json" in accept or "*/*" in accept:
+        return True
+    return request.method != "GET"
 
 
 def _csrf_failed(error: CSRFError) -> ResponseReturnValue:
@@ -86,7 +95,7 @@ def _csrf_failed(error: CSRFError) -> ResponseReturnValue:
         "CSRF check failed on %s %s: %s", request.method, request.path, error.description
     )
     message = "The form expired or was sent from another site. Reload the page and try again."
-    if wants_json() or request.headers.get("X-CSRFToken") is not None:
+    if wants_json():
         return jsonify(MessageResponse(success=False, message=message).model_dump()), 400
     return render_template("error.html", status=400, title="Bad request", message=message), 400
 

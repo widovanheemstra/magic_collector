@@ -28,6 +28,7 @@ from magic_collector.schemas.requests import (
 from magic_collector.schemas.responses import AddedResponse, MessageResponse, QuantityResponse
 from magic_collector.services import bulk_add, collection, price_refresh
 from magic_collector.services.collection import SORT_MODES, VIEW_STYLES, BinderError
+from magic_collector.web import limits
 from magic_collector.web.context import current_currency
 from magic_collector.web.uploads import UploadRejected, prepared_upload, store
 from magic_collector.web.validation import (
@@ -95,6 +96,7 @@ def clear_collection() -> ResponseReturnValue:
 
 
 @bp.route("/update_collection_prices", methods=["POST"])
+@limits.scryfall
 def update_collection_prices() -> ResponseReturnValue:
     """Refresh prices and legality of the owned cards, streaming progress as NDJSON.
 

@@ -17,6 +17,7 @@ from magic_collector.schemas.requests import (
 )
 from magic_collector.services import selection
 from magic_collector.services.errors import ServiceError
+from magic_collector.web import limits
 from magic_collector.web.validation import json_errors, parse_json, service_failure
 
 bp = Blueprint("selection", __name__)
@@ -39,6 +40,7 @@ def _run_write[Body: SelectionRequest](
 
 
 @bp.route("/api/selection/options")
+@limits.public_api
 def selection_options() -> ResponseReturnValue:
     """Existing binders and decks for the reusable selection-mode pickers."""
     return selection.options(db.get_session()).model_dump()

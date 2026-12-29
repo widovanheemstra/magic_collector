@@ -32,6 +32,21 @@ def _run(settings: Settings) -> int:
     return 0
 
 
+def _serve(settings: Settings, *, threads: int) -> int:
+    """Serve the app with waitress, a production WSGI server (no debugger, no reloader)."""
+    from waitress import serve
+
+    if not _require_current_database(settings):
+        return 1
+    if settings.debug:
+        print("Refusing to serve with DEBUG=true; use `magic-collector run` for development.")
+        return 1
+    app = create_app(settings)
+    print(f"Serving Magic Collector on http://{settings.host}:{settings.port} (waitress)")
+    serve(app, host=settings.host, port=settings.port, threads=threads)
+    return 0
+
+
 def _db_upgrade(settings: Settings) -> int:
     from magic_collector import migrate
 
@@ -121,7 +136,13 @@ def main(argv: list[str] | None = None) -> int:
         prog="magic-collector", description="Magic: The Gathering collection manager."
     )
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("run", help="serve the web app (host, port and debug come from Settings)")
+    sub.add_parser(
+        "run", help="development server (Flask; host, port and debug come from Settings)"
+    )
+    serve_parser = sub.add_parser(
+        "serve", help="production server (waitress; host and port come from Settings)"
+    )
+    serve_parser.add_argument("--threads", type=int, default=4, help="worker threads (default 4)")
     db_parser = sub.add_parser("db", help="database commands")
     db_sub = db_parser.add_subparsers(dest="db_command")
     db_sub.add_parser(
@@ -144,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "run":
         return _run(Settings())
+    if args.command == "serve":
+        return _serve(Settings(), threads=args.threads)
     if args.command == "load-bulk":
         return _load_bulk(Settings(), assume_yes=args.yes)
     if args.command == "backfill-a-prefix":

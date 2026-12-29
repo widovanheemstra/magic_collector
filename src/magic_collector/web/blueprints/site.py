@@ -1,13 +1,11 @@
-"""Site-wide pieces: the favicon, navigation data for every page and the Scryfall 429 answer."""
+"""Site-wide pieces: the favicon and navigation data for every page (errors: web/errors.py)."""
 
 from typing import Any
 
-from flask import Blueprint, current_app, jsonify, render_template, request
+from flask import Blueprint, current_app, render_template, request
 from flask.typing import ResponseReturnValue
 
 from magic_collector import db
-from magic_collector.integrations.scryfall import ScryfallRateLimited
-from magic_collector.schemas.responses import MessageResponse
 from magic_collector.services import collection
 
 bp = Blueprint("site", __name__)
@@ -40,12 +38,6 @@ def inject_navigation() -> dict[str, Any]:
     context = collection.sidebar_context(db.get_session())
     context["nav_active"] = NAV_ACTIVE_BY_ENDPOINT.get(request.endpoint or "", "")
     return context
-
-
-@bp.app_errorhandler(ScryfallRateLimited)
-def handle_scryfall_rate_limited(error: ScryfallRateLimited) -> ResponseReturnValue:
-    """Answer a route that hit Scryfall's rate limit like every other failure."""
-    return jsonify(MessageResponse(success=False, message=str(error)).model_dump())
 
 
 def view_theme_demo() -> ResponseReturnValue:

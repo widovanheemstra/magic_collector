@@ -5,7 +5,8 @@
 Install deps and run the web app (managed with uv; `uv sync` installs into a local `.venv`, exact versions are pinned in `uv.lock`):
 ```bash
 uv sync
-uv run magic-collector run   # (or `uv run app.py`) serves on http://127.0.0.1:5001 by default
+uv run magic-collector serve # waitress (production server) on http://127.0.0.1:5001 by default
+uv run magic-collector run   # Flask dev server (or `uv run app.py`)
 ```
 
 Smoke-test the Scryfall API (standalone script, not part of the pytest suite):

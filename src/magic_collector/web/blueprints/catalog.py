@@ -17,12 +17,15 @@ from magic_collector.schemas.responses import (
     NamesResponse,
 )
 from magic_collector.services import catalog, catalog_sync
+from magic_collector.web import limits
 from magic_collector.web.context import current_currency
 from magic_collector.web.validation import json_errors
 
 logger = logging.getLogger(__name__)
 
 bp = Blueprint("catalog", __name__)
+
+RATE_LIMITED_MESSAGE = "Scryfall is rate limiting us (HTTP 429). Wait a few minutes and try again."
 
 
 @bp.route("/")
@@ -101,12 +104,13 @@ def view_card_detail(card_id: str) -> ResponseReturnValue:
 
 
 @bp.route("/fetch_sets", methods=["POST"])
+@limits.scryfall
 def fetch_sets() -> ResponseReturnValue:
     """Fetch and store sets from Scryfall."""
     try:
         count = catalog_sync.sync_sets()
-    except ScryfallRateLimited as exc:
-        return MessageResponse(success=False, message=str(exc)).model_dump()
+    except ScryfallRateLimited:
+        return MessageResponse(success=False, message=RATE_LIMITED_MESSAGE).model_dump(), 429
     except ScryfallError as exc:
         logger.warning("Error fetching sets: %s", exc)
         return MessageResponse(success=False, message="Failed to fetch sets").model_dump()
@@ -114,6 +118,7 @@ def fetch_sets() -> ResponseReturnValue:
 
 
 @bp.route("/fetch_cards/<set_code>", methods=["POST"])
+@limits.scryfall
 def fetch_cards(set_code: str) -> ResponseReturnValue:
     """Fetch and store the cards of one set from Scryfall."""
     try:
@@ -122,8 +127,8 @@ def fetch_cards(set_code: str) -> ResponseReturnValue:
         return json_errors(exc)
     try:
         count = catalog_sync.sync_set_cards(choice.set_code)
-    except ScryfallRateLimited as exc:
-        return MessageResponse(success=False, message=str(exc)).model_dump()
+    except ScryfallRateLimited:
+        return MessageResponse(success=False, message=RATE_LIMITED_MESSAGE).model_dump(), 429
     except ScryfallError as exc:
         logger.warning("Error fetching cards for set %s: %s", choice.set_code, exc)
         count = 0
@@ -137,15 +142,11 @@ def fetch_cards(set_code: str) -> ResponseReturnValue:
 
 
 @bp.route("/refresh_card/<card_id>", methods=["POST"])
+@limits.scryfall
 def refresh_card(card_id: str) -> ResponseReturnValue:
     """Refresh one card from Scryfall (prices younger than 24 h are kept)."""
-    try:
-        prices_kept = catalog_sync.refresh_card(card_id)
-    except ScryfallRateLimited as exc:
-        return str(exc), 429
-    except Exception as exc:
-        logger.exception("Error refreshing card %s", card_id)
-        return f"Error refreshing card: {escape(str(exc))}", 500
+    # ScryfallRateLimited (429) and other ScryfallErrors (502) are answered by web/errors.py.
+    prices_kept = catalog_sync.refresh_card(card_id)
     if prices_kept is None:
         return "Card not found in Scryfall API", 404
     note = (
@@ -158,6 +159,7 @@ def refresh_card(card_id: str) -> ResponseReturnValue:
 
 
 @bp.route("/add_set_to_collection/<set_code>", methods=["POST"])
+@limits.scryfall
 def add_set_to_collection(set_code: str) -> ResponseReturnValue:
     """Add 1x of every card in a set to the pool (fetching the set's cards when needed)."""
     try:
@@ -174,6 +176,7 @@ def add_set_to_collection(set_code: str) -> ResponseReturnValue:
 
 
 @bp.route("/api/card_names")
+@limits.public_api
 def api_card_names() -> ResponseReturnValue:
     """Up to 8 distinct card names starting with the query (for autocomplete)."""
     try:
@@ -184,6 +187,7 @@ def api_card_names() -> ResponseReturnValue:
 
 
 @bp.route("/api/card_by_name")
+@limits.public_api
 def api_card_by_name() -> ResponseReturnValue:
     """Card detail JSON for the best stored printing of a name (used by the deck view)."""
     try:

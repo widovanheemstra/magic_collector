@@ -184,7 +184,7 @@ def store_cards(
                     upsert_card(session, card.as_record(), set_code)
                 session.flush()
             chunk_stored, chunk_failed = len(chunk), 0
-        except Exception:
+        except Exception:  # justified: CLI bulk load; the bad card is found and logged below
             # Find the bad card(s): redo the chunk one card at a time.
             chunk_stored = chunk_failed = 0
             for card in chunk:
@@ -192,7 +192,7 @@ def store_cards(
                     with db.unit_of_work() as session:
                         upsert_card(session, card.as_record(), set_code)
                     chunk_stored += 1
-                except Exception:
+                except Exception:  # justified: one bad card must not stop a bulk load
                     logger.exception("Could not store card %s", card.name)
                     chunk_failed += 1
         if on_progress and (stored + chunk_stored) // 1000 > stored // 1000:
@@ -262,7 +262,7 @@ def sync_missing_cards(card_names: list[str]) -> list[str]:
         except ScryfallRateLimited:
             # Not "card not found": let the route tell the user to try later.
             raise
-        except Exception as exc:
+        except ScryfallError as exc:
             logger.warning("Error syncing cards from Scryfall: %s", exc)
             still_missing.extend(name for name in batch if name)
     return still_missing

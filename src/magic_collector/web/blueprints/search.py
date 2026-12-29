@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from magic_collector import db
 from magic_collector.schemas.requests import CardPickerQuery, SearchQuery
 from magic_collector.services import search
+from magic_collector.web import limits
 from magic_collector.web.context import current_currency
 from magic_collector.web.validation import json_errors
 
@@ -23,6 +24,7 @@ def search_cards() -> ResponseReturnValue:
 
 
 @bp.route("/api/card_search")
+@limits.public_api
 def card_search_api() -> ResponseReturnValue:
     """Cards for the deck-builder add panel and the tile card picker.
 

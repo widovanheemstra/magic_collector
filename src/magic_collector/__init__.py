@@ -14,7 +14,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     import logging
 
     from magic_collector import db, migrate
-    from magic_collector.web import security
+    from magic_collector.web import errors, headers, limits, security
 
     settings = settings or Settings()
     configure_logging(settings.log_level)
@@ -23,6 +23,9 @@ def create_app(settings: Settings | None = None) -> Flask:
     app.config["SETTINGS"] = settings
     security.init_app(app, settings)
     app.config["MAX_CONTENT_LENGTH"] = settings.max_upload_mb * 1024 * 1024
+    headers.init_app(app, settings)
+    limits.init_app(app, settings)
+    errors.init_app(app)
 
     db.init_app(app, settings)
     if not migrate.is_current(settings.database_url):
