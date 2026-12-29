@@ -117,9 +117,9 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [05](issues/05-replace-gallery-card-images.md) | Remove committed card images and replace the tile gallery | 04 | done |
 | [06](issues/06-write-adrs.md) | Write ADRs 0002–0008 | None | done |
 | [07](issues/07-lint-format-types-precommit.md) | ruff, mypy, pytest-cov and pre-commit | 01, 02, 03, 04, 05 | done |
-| [08](issues/08-ci-dependabot-pr-template.md) | GitHub Actions CI, Dependabot and PR template | 07, 09 | ready-for-agent |
-| [09](issues/09-dependency-upgrades.md) | Upgrade Flask and requests; clean dependency audit | None | ready-for-agent |
-| [10](issues/10-repo-housekeeping-doc-skeleton.md) | Repo housekeeping and documentation skeleton | None | ready-for-agent |
+| [08](issues/08-ci-dependabot-pr-template.md) | GitHub Actions CI, Dependabot and PR template | 07, 09 | done |
+| [09](issues/09-dependency-upgrades.md) | Upgrade Flask and requests; clean dependency audit | None | done |
+| [10](issues/10-repo-housekeeping-doc-skeleton.md) | Repo housekeeping and documentation skeleton | None | done |
 | [11](issues/11-src-layout-app-factory-settings.md) | src layout, app factory, Pydantic settings and logging | 07, 08 | done |
 | [12](issues/12-sqlalchemy-session-alembic-baseline.md) | SQLAlchemy engine/session, unit of work and Alembic baseline | 11 | done |
 | [13](issues/13-extract-domain-logic.md) | Move pure logic into `domain/` with unit tests | 11 | ready-for-agent |
