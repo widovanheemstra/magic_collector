@@ -1,0 +1,316 @@
+"""Response schemas: JSON bodies are built from these, never from ad-hoc dicts."""
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from magic_collector.schemas.requests import FieldError, field_errors
+
+
+class DatabaseStats(BaseModel):
+    """Row counts shown on the settings page."""
+
+    model_config = ConfigDict(frozen=True)
+
+    total_cards: int
+    total_sets: int
+    collection_cards: int
+    total_decks: int
+
+
+class DatabaseStatsResponse(BaseModel):
+    """``GET /get_database_stats`` on success."""
+
+    success: bool = True
+    stats: DatabaseStats
+
+
+class MessageResponse(BaseModel):
+    """The ``{success, message}`` shape most JSON endpoints answer with."""
+
+    success: bool
+    message: str
+
+
+class ErrorsResponse(BaseModel):
+    """Answer to invalid JSON input (HTTP 400).
+
+    ``success`` and ``message`` repeat the errors in the shape the page scripts
+    already read from every failed call.
+    """
+
+    errors: list[FieldError]
+    success: bool = False
+    message: str = ""
+
+    @classmethod
+    def from_validation(cls, exc: ValidationError) -> "ErrorsResponse":
+        """Build the answer for a request that failed validation."""
+        errors = field_errors(exc)
+        message = "; ".join(f"Invalid {e.field}: {e.message}" for e in errors)
+        return cls(errors=errors, message=message)
+
+
+# --- Catalog -------------------------------------------------------------------------
+
+
+class NamesResponse(BaseModel):
+    """``GET /api/card_names``: autocomplete names."""
+
+    names: list[str]
+
+
+class AddedResponse(BaseModel):
+    """A write that added things: how many, and a message to show."""
+
+    success: bool = True
+    added: int
+    message: str
+    already_present: int | None = None
+
+
+class CardPayload(BaseModel):
+    """The card detail ``GET /api/card_by_name`` returns."""
+
+    id: str
+    name: str | None
+    mana_cost: str | None
+    cmc: float | None
+    type_line: str | None
+    oracle_text: str | None
+    power: str | None
+    toughness: str | None
+    set_code: str | None
+    set_name: str | None
+    collector_number: str | None
+    rarity: str | None
+    artist: str | None
+    legalities: dict[str, Any] | None
+    prices: dict[str, Any] | None
+    image_uris: dict[str, Any] | None
+    card_faces: list[dict[str, Any]] | None
+
+
+class CardByNameResponse(BaseModel):
+    """``GET /api/card_by_name`` on success."""
+
+    success: bool = True
+    card: CardPayload
+
+
+# --- Collection ----------------------------------------------------------------------
+
+
+class QuantityResponse(BaseModel):
+    """Pool quantities of a card after a change."""
+
+    success: bool = True
+    message: str
+    non_foil_qty: int
+    foil_qty: int
+    new_quantity: int | None = None
+
+
+class ResolvedLine(BaseModel):
+    """One bulk-add line, resolved to a stored printing or reported as not found."""
+
+    ok: bool
+    line: str
+    quantity: int
+    is_foil: bool
+    card_id: str | None = None
+    name: str | None = None
+    set_code: str | None = None
+    note: str | None = None
+    message: str | None = None
+    name_part: str | None = None
+
+
+class ResolveCardsResponse(BaseModel):
+    """``POST /api/resolve_cards``: the preview list."""
+
+    success: bool = True
+    rows: list[ResolvedLine]
+    total: int
+
+
+class PriceRefreshError(BaseModel):
+    """One card the price refresh could not update."""
+
+    card: str
+    reason: str
+
+
+class PriceProgressEvent(BaseModel):
+    """NDJSON ``progress`` line of ``POST /update_collection_prices``."""
+
+    type: str = "progress"
+    updated: int
+    errors: int
+    total: int
+
+
+class PriceErrorEvent(BaseModel):
+    """NDJSON ``error`` line: the cards of one batch that failed."""
+
+    type: str = "error"
+    errors: list[PriceRefreshError]
+
+
+class PriceDoneEvent(BaseModel):
+    """Final NDJSON ``done`` line of the price refresh."""
+
+    type: str = "done"
+    success: bool
+    total: int
+    updated: int
+    errors: int
+    skipped: int
+    error_details: list[PriceRefreshError]
+    message: str
+
+
+# --- Search --------------------------------------------------------------------------
+
+
+class PickerResult(BaseModel):
+    """One card in the deck builder add panel and the tile card picker."""
+
+    name: str | None
+    mana_cost: str
+    type_line: str
+    own: int
+    price: float | None
+    image: str | None
+    art_crop: str | None
+
+
+class CardPickerResponse(BaseModel):
+    """``GET /api/card_search``."""
+
+    results: list[PickerResult]
+
+
+class DeckSearchResult(BaseModel):
+    """One card in the deck builder's advanced-search panel."""
+
+    id: str
+    name: str
+    mana_cost: str
+    type_line: str
+    oracle_text: str
+    abilities: list[str]
+    own: int
+    price: float | None
+    image: str | None
+
+
+class DeckSearchResponse(BaseModel):
+    """``GET /api/deck_advanced_search``."""
+
+    results: list[DeckSearchResult]
+    total_results: int
+    engine: str
+
+
+# --- Selection mode ----------------------------------------------------------------------------
+
+
+class NamedId(BaseModel):
+    """An id with a display name (a binder or a deck in a picker)."""
+
+    id: int
+    name: str
+
+
+class SelectionOptionsResponse(BaseModel):
+    """``GET /api/selection/options``."""
+
+    success: bool = True
+    binders: list[NamedId]
+    decks: list[NamedId]
+
+
+class PreviewItem(BaseModel):
+    """Before and after quantity of one selected card."""
+
+    card_id: str
+    name: str | None
+    before: int
+    after: int
+
+
+class PreviewResponse(BaseModel):
+    """``POST /api/selection/collection/preview``."""
+
+    success: bool = True
+    count: int
+    items: list[PreviewItem]
+
+
+class SelectionResultResponse(BaseModel):
+    """What a selection action changed. Unused counts are left out of the JSON."""
+
+    success: bool = True
+    message: str
+    added: int | None = None
+    removed: int | None = None
+    binder_id: int | None = None
+    deck_id: int | None = None
+
+
+# --- Decks ------------------------------------------------------------------------------------------
+
+
+class DeckSavedResponse(BaseModel):
+    """A deck was created or updated."""
+
+    success: bool = True
+    message: str
+    deck_id: int | None = None
+    missing_cards: list[str] = []
+
+
+class DeckCardSavedResponse(BaseModel):
+    """``POST /deck/<id>/cards``: the new zone totals and deck value."""
+
+    success: bool = True
+    main_total: int
+    side_total: int
+    value: float
+    message: str = "Saved"
+
+
+class DeckCollectionResponse(BaseModel):
+    """``POST /deck/<id>/add_to_collection``."""
+
+    success: bool = True
+    group_id: int
+    group_name: str
+    added: int
+    missing_cards: list[str]
+    message: str
+
+
+class DraftSavedResponse(BaseModel):
+    """``POST /api/deck/save_draft``."""
+
+    success: bool = True
+    deck_id: int
+    missing_cards: list[str]
+    name: str
+
+
+class DeckRenamedResponse(BaseModel):
+    """``POST /api/deck/<id>/rename``."""
+
+    success: bool = True
+    name: str
+
+
+class DeckWarningsResponse(BaseModel):
+    """``GET /api/deck/<id>/warnings``."""
+
+    warnings: list[Any]
+    format: str | None = None
+    error: str | None = None

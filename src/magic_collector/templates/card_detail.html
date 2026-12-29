@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+
+{% block title %}{{ card.name if card else 'Card Not Found' }} - Magic Collector{% endblock %}
+
+{% block content %}
+{% if not card %}
+<div class="mc-empty">Card not found. <a href="{{ url_for('collection.view_collection') }}">Back to collection</a></div>
+{% else %}
+{% set image_data = card.image_uris or {} %}
+{% set top_img = image_data.large or image_data.normal or image_data.small or '' %}
+
+<div class="mc-detail">
+    {# ── Left column: image + prices ─────────────────────────────────── #}
+    <aside class="mc-detail-image">
+        {% if top_img %}
+        <img class="mc-img-card" src="{{ top_img }}" alt="{{ card.name }}">
+        {% elif card_faces_data and card_faces_data[0].image_uris %}
+        <img class="mc-img-card" src="{{ card_faces_data[0].image_uris.large or card_faces_data[0].image_uris.normal }}" alt="{{ card_faces_data[0].name }}">
+        {% else %}
+        <span class="mc-img-card mc-img-placeholder"></span>
+        {% endif %}
+
+        {% if card_faces_data and card_faces_data|length > 1 %}
+        <div class="mc-face-toggle d-flex gap-2 mt-2">
+            {% for face in card_faces_data %}
+            <img class="mc-img-thumb flex-grow-1 mc-face-img" src="{{ face.image_uris.normal or face.image_uris.large or top_img }}"
+                 alt="{{ face.name or '' }}" loading="lazy">
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="mc-price-strip mt-3">
+            <div class="mc-price-cell">
+                <span class="mc-label">EUR</span>
+                <span class="mc-price-value">{% if prices_strip.eur %}{{ prices_strip.eur|round(2) }}{% else %}—{% endif %}</span>
+            </div>
+            <div class="mc-price-cell">
+                <span class="mc-label">EUR foil</span>
+                <span class="mc-price-value">{% if prices_strip.eur_foil %}{{ prices_strip.eur_foil|round(2) }}{% else %}—{% endif %}</span>
+            </div>
+            <div class="mc-price-cell">
+                <span class="mc-label">USD</span>
+                <span class="mc-price-value">{% if prices_strip.usd %}{{ prices_strip.usd|round(2) }}{% else %}—{% endif %}</span>
+            </div>
+        </div>
+        <p class="mc-sub mt-2 mb-0">Prices from Scryfall.</p>
+        <a class="mc-btn mc-btn-secondary mc-btn-block mt-2" href="{{ scryfall_uri }}" target="_blank" rel="noopener">
+            <i data-lucide="external-link" width="15" height="15"></i> View on Scryfall
+        </a>
+    </aside>
+
+    {# ── Middle column: identity, text, metadata, printings ──────────── #}
+    <article class="mc-detail-main">
+        {% if back_url %}
+        <a class="mc-back" href="{{ back_url }}">← {{ back_label }}</a>
+        {% endif %}
+        <h1 class="mc-h1 mb-1">{{ card.name }}</h1>
+        <div class="mc-detail-title-line">
+            {% if card.mana_cost %}<span class="mc-mcost">{{ card.mana_cost|mana_symbols }}</span>{% endif %}
+            <span class="mc-muted">{{ card.type_line }}</span>
+            {% if card.power or card.toughness %}<span class="mc-muted">· {{ card.power }}/{{ card.toughness }}</span>{% endif %}
+        </div>
+
+        {% if card.oracle_text %}
+        <div class="mc-oracle-box">{{ card.oracle_text|mana_symbols }}</div>
+        {% endif %}
+
+        <div class="mc-meta-grid">
+            <div class="mc-meta-cell">
+                <span class="mc-label">Set</span>
+                <span class="mc-meta-value d-flex align-items-center gap-1">
+                    {% if set_info and set_info.icon_svg_uri %}<img src="{{ set_info.icon_svg_uri }}" alt="" class="mc-set-icon" width="16" height="16">{% endif %}
+                    {{ set_info.name if set_info else '' }}
+                </span>
+            </div>
+            <div class="mc-meta-cell">
+                <span class="mc-label">Released</span>
+                <span class="mc-meta-value">{{ (set_info.released_at or '')[:10] }}</span>
+            </div>
+            <div class="mc-meta-cell">
+                <span class="mc-label">Rarity</span>
+                <span class="mc-meta-value">{{ card.rarity }}</span>
+            </div>
+            <div class="mc-meta-cell">
+                <span class="mc-label">Number</span>
+                <span class="mc-meta-value">{{ card.collector_number }}</span>
+            </div>
+            <div class="mc-meta-cell">
+                <span class="mc-label">Mana value</span>
+                <span class="mc-meta-value">{{ card.cmc|round|int if card.cmc is number }}</span>
+            </div>
+            <div class="mc-meta-cell">
+                <span class="mc-label">Artist</span>
+                <span class="mc-meta-value">{{ card.artist }}</span>
+            </div>
+        </div>
+
+        {% if legal_formats or non_legal_formats %}
+        <div class="mt-4">
+            <h3 class="mc-label mb-2">Legal in</h3>
+            <div class="d-flex flex-wrap gap-1">
+                {% for fmt in legal_formats %}
+                <span class="mc-tag">{{ fmt }}</span>
+                {% endfor %}
+                {% if non_legal_formats %}
+                <span class="mc-tag mc-tag-outline" title="{% for f, st in non_legal_formats %}{{ f }}: {{ st }}{% if not loop.last %} · {% endif %}{% endfor %}">
+                    Not legal in {{ non_legal_formats|length }} format{{ 's' if non_legal_formats|length != 1 else '' }}
+                </span>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if other_printings %}
+        <div class="mt-4">
+            <h3 class="mc-h2">Other printings <span class="mc-muted mc-light">({{ other_printings|length }})</span></h3>
+            <table class="mc-table mc-printings">
+                <tbody>
+                    {% for p in other_printings %}
+                    {% set p_img = (p.image_uris.normal or p.image_uris.small) if p.image_uris else None %}
+                    <tr>
+                        <td class="mc-th-narrow">
+                            {% if p_img %}<img src="{{ p_img }}" alt="" class="mc-img-thumb mc-img-thumb-xs">{% endif %}
+                        </td>
+                        <td>
+                            <a href="{{ url_for('catalog.view_card_detail', card_id=p.id, from='collection') }}" class="fw-medium">{{ p.set_name }}</a>
+                            <span class="mc-muted">{{ p.set_code }} {{ p.collector_number }}</span>
+                        </td>
+                        <td class="mc-muted">{{ p.released_at[:10] }}</td>
+                        <td class="mc-muted">{{ p.rarity }}</td>
+                        <td class="text-end">{% if p.price %}{{ currency_symbol }}{{ "%.2f"|format(p.price) }}{% endif %}</td>
+                        <td class="text-end">
+                            {% if p.owned_total %}
+                            <span class="mc-tag">✓ {{ p.owned_total }}{% if p.foil_qty %} <span class="mc-qty-foil">★{{ p.foil_qty }}</span>{% endif %}</span>
+                            {% else %}
+                            <span class="mc-tag mc-tag-outline">Not owned</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </article>
+
+    {# ── Right column: ownership + decks ─────────────────────────────── #}
+    <aside class="mc-detail-side">
+        <div class="mc-side-box">
+            <h3 class="mc-h2">You own <span id="cardOwnedTotal">{{ non_foil_qty + foil_qty }}</span></h3>
+            {% if groups_owned %}
+            <div class="mc-own-groups" id="ownGroups">
+                {% for g in groups_owned %}
+                <div class="mc-own-group" data-group-id="{{ g.group_id }}" >
+                    <span class="mc-own-group-name">{{ g.group_name }}</span>
+                    <div class="mc-own-steppers">
+                        <div class="mc-stepper mc-stepper-inline">
+                            <button type="button" class="mc-step-btn" data-finish="0" data-delta="-1">−</button>
+                            <span class="mc-step-qty" id="own-{{ g.group_id }}-0" data-finish="0">{{ g.regular }}</span>
+                            <button type="button" class="mc-step-btn" data-finish="0" data-delta="1">+</button>
+                        </div>
+                        <div class="mc-stepper mc-stepper-inline">
+                            <button type="button" class="mc-step-btn" data-finish="1" data-delta="-1">−</button>
+                            <span class="mc-step-qty" id="own-{{ g.group_id }}-1" data-finish="1">{{ g.foil }}</span>
+                            <button type="button" class="mc-step-btn" data-finish="1" data-delta="1">+</button>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="mc-muted small">You don't own this printing yet.</p>
+            {% endif %}
+
+            {% if binder_picks %}
+            <div class="mc-add-to mt-3 mc-hair-t pt-3">
+                <span class="mc-label d-block mb-2">Binders</span>
+                {% for b in binder_picks %}
+                <label class="mc-check d-block mb-1" for="binderPick{{ b.id }}">
+                    <input type="checkbox" id="binderPick{{ b.id }}" class="form-check-input mc-binder-pick"
+                           data-group-id="{{ b.id }}" {% if b.member %}checked{% endif %}>
+                    {{ b.name }}
+                </label>
+                {% endfor %}
+                <div class="form-text">Picking a card only adds it to the binder view; your quantity in My Collection is unchanged.</div>
+            </div>
+            {% endif %}
+            {% if add_groups %}
+            <div class="mc-add-to mt-3 mc-hair-t pt-3">
+                <span class="mc-label d-block mb-2">Add a copy</span>
+                <div class="d-flex gap-2">
+                    <select id="addToGroup" class="mc-select mc-flex-grow">
+                        {% for g in add_groups %}
+                        <option value="{{ g.id }}" {% if request.args.get('group_id') == g.id|string %}selected{% endif %}>{{ g.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <select id="addToFinish" class="mc-select mc-w-finish">
+                        <option value="0">Regular</option>
+                        <option value="1">★ Foil</option>
+                    </select>
+                </div>
+                <button class="mc-btn mc-btn-primary mc-btn-block mt-2" id="addCopyBtn" type="button">
+                    <i data-lucide="plus" width="15" height="15"></i> Add
+                </button>
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="mc-side-box">
+            <h3 class="mc-h2">Used in {{ decks_used|length }} deck{{ 's' if decks_used|length != 1 else '' }}</h3>
+            {% if decks_used %}
+            <ul class="mc-deck-uses">
+                {% for d in decks_used %}
+                <li>
+                    <a href="{{ url_for('decks.deck_view', deck_id=d.id) }}" class="fw-medium">{{ d.name }}</a>
+                    <span class="mc-muted small">
+                        {{ d.main }} main{% if d.side %} · {{ d.side }} side{% endif %}
+                        · {{ 'owned' if not d.shares else 'shares your copy' }}
+                    </span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="mc-muted small">Not used in any deck.</p>
+            {% endif %}
+            <div class="d-flex gap-2 mt-2">
+                <a class="mc-btn mc-btn-secondary mc-flex-grow" href="{{ url_for('decks.view_decks') }}">
+                    <i data-lucide="copy" width="15" height="15"></i> Add to deck
+                </a>
+            </div>
+        </div>
+    </aside>
+</div>
+
+<script type="application/json" id="card-data">{{ {"card_id": card.id}|tojson }}</script>
+<script defer src="{{ url_for('static', filename='js/pages/card-detail.js') }}"></script>
+{% endif %}
+{% endblock %}

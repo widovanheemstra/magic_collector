@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+{# Cached by the service worker: it must hold no personal data, so it does not extend base.html. #}
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Offline - Magic Collector</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png">
+    <link href="/static/vendor/bootstrap-5.1.3/bootstrap.min.css" rel="stylesheet">
+    <link href="/static/vendor/fonts/barlow.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+    <main class="mc-main mc-offline">
+        <img src="/static/android-chrome-192x192.png" width="96" height="96" alt="">
+        <h1 class="mc-h1 mb-1">You are offline</h1>
+        <p class="mc-sub">Magic Collector needs a connection to show your cards. Check the network and try again.</p>
+        <p><a class="mc-btn mc-btn-primary" href="/">Try again</a></p>
+    </main>
+    <footer class="mc-legal mc-legal-static">
+        <p>Magic Collector is unofficial Fan Content permitted under the Fan Content Policy.
+            Not approved/endorsed by Wizards. Portions of the materials used are property of
+            Wizards of the Coast. ©Wizards of the Coast LLC.</p>
+        <p>Card data and images provided by Scryfall.</p>
+    </footer>
+</body>
+</html>

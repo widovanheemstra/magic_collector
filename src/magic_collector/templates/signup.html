@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Sign up - Magic Collector{% endblock %}
+
+{% block content %}
+<div class="mc-page-head">
+    <div>
+        <h1 class="mc-h1 mb-1">Sign up</h1>
+        <p class="mc-sub mb-0">Your own collection, binders and decks.</p>
+    </div>
+</div>
+
+<section class="mc-settings-card mc-auth-card">
+    {% for message in errors or [] %}<div class="alert alert-danger" role="alert">{{ message }}</div>{% endfor %}
+    <form method="POST" action="{{ url_for('accounts.signup') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mc-field mb-3">
+            <label class="mc-label d-block mb-1" for="signupUsername">Username</label>
+            <input class="form-control" id="signupUsername" name="username" value="{{ username }}"
+                   autocomplete="username" required minlength="3" maxlength="64"
+                   pattern="[A-Za-z0-9_.\-]{3,64}">
+            <small class="mc-sub">3 to 64 letters, digits, dots, dashes or underscores.</small>
+        </div>
+        <div class="mc-field mb-3">
+            <label class="mc-label d-block mb-1" for="signupEmail">Email (optional)</label>
+            <input class="form-control" id="signupEmail" name="email" type="email" value="{{ email }}"
+                   autocomplete="email" maxlength="254">
+        </div>
+        <div class="mc-field mb-3">
+            <label class="mc-label d-block mb-1" for="signupPassword">Password</label>
+            <input class="form-control" id="signupPassword" name="password" type="password"
+                   autocomplete="new-password" required minlength="10" maxlength="256">
+            <small class="mc-sub">At least 10 characters.</small>
+        </div>
+        <div class="mc-field mb-3">
+            <label class="mc-label d-block mb-1" for="signupConfirm">Password again</label>
+            <input class="form-control" id="signupConfirm" name="confirm" type="password"
+                   autocomplete="new-password" required maxlength="256">
+        </div>
+        <button class="mc-btn mc-btn-primary" type="submit">Create account</button>
+    </form>
+</section>
+{% endblock %}

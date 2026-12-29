@@ -1,0 +1,35 @@
+# Dependencies
+
+How dependencies are chosen, locked, audited and upgraded. uv manages them; `pyproject.toml` lists them and `uv.lock` pins every version.
+
+## Adding a dependency
+
+```bash
+uv add <package>             # runtime dependency
+uv add --dev <package>       # tool for development (dev group)
+```
+
+Commit `pyproject.toml` and `uv.lock` together. Pre-commit runs `uv lock --check`, so a lockfile that does not match fails. Prefer the standard library or an existing dependency; record a larger choice in an ADR (see ADR 0006). Front-end libraries are vendored under `static/vendor/` with their version in the folder name; no CDN, because the CSP allows only this site.
+
+## Upgrading
+
+```bash
+uv lock --upgrade-package <package>   # one package
+uv lock --upgrade                     # everything
+uv sync
+uv run pytest
+```
+
+Dependabot opens weekly pull requests for uv and for the GitHub Actions (pinned by commit hash).
+
+## Audit
+
+`uv run pip-audit` checks the locked versions against known vulnerabilities; CI runs it on every push. Fix a finding by upgrading the package. If no fixed version exists, record why it is accepted in the pull request, ignore it in CI with `--ignore-vuln` and list it below.
+
+Accepted findings (remove each as soon as a fixed release is out):
+
+| Finding | Package | Why it is accepted | Since |
+|---|---|---|---|
+| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) | pillow 13.0.0 (latest; no fix yet) | Crash in `ImageMath` integer divide/modulo on a crafted TIFF. The app never uses `ImageMath`, and `storage/uploads.py` opens uploads with only the JPEG, PNG, WebP and GIF decoders, so a TIFF is never parsed. | 2026-12-29 |
+
+Locally, run the audit with the same ignores as CI: `uv run pip-audit --skip-editable --ignore-vuln GHSA-rr9w-vmjp-9cg9 --ignore-vuln CVE-2026-137940`.

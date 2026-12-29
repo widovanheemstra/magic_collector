@@ -1,0 +1,65 @@
+<div class="modal fade" id="addCardsModal" tabindex="-1"
+     aria-labelledby="addCardsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content rounded-0">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title" id="addCardsModalLabel">Add cards</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="mc-label d-block mb-1" for="addCardsQuick">Quick add</label>
+                    <div class="d-flex gap-2">
+                        <input type="text" id="addCardsQuick" class="mc-input mc-flex-grow"
+                               placeholder="Card name…" autocomplete="off">
+                        <button type="button" class="mc-btn mc-btn-primary" id="addCardsQuickBtn">Add</button>
+                    </div>
+                </div>
+
+                <label class="mc-label d-block mb-1" for="addCardsText">Or paste a list</label>
+                <textarea id="addCardsText" class="mc-textarea" rows="8"
+                          placeholder="4 Lightning Bolt&#10;2 Sol Ring (CMM)&#10;1 Counterspell *F*&#10;3 Heartless Act (TLA) 82"></textarea>
+                <p class="mc-muted small mt-1 mb-2">
+                    One card per line: <code>[qty] Name [(SET)] [number] [*F*]</code>. <code>*F*</code>
+                    marks foil. Lines you can't find locally are skipped unless marked otherwise.
+                </p>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label class="mc-label d-block mb-1" for="addCardsGroup">Add to binder</label>
+                        <select id="addCardsGroup" class="mc-select">
+                            {% if sidebar_default_binder %}
+                            <option value="{{ sidebar_default_binder.id }}">{{ sidebar_default_binder.name }}</option>
+                            {% endif %}
+                            {% for binder in sidebar_binders %}
+                            <option value="{{ binder.id }}">{{ binder.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6 d-flex align-items-end">
+                        <label class="mc-check" for="addCardsFoil">
+                            <input type="checkbox" id="addCardsFoil" class="form-check-input">
+                            Mark all as foil
+                        </label>
+                    </div>
+                </div>
+
+                <div id="addCardsPreview" class="mc-bulk-preview" hidden>
+                    <div class="mc-bulk-preview-head">
+                        <span class="mc-label" id="addCardsPreviewTitle">Parsed lines</span>
+                        <button type="button" class="mc-icobtn" id="addCardsClear" title="Clear list">
+                            <i data-lucide="trash-2" width="14" height="14"></i>
+                        </button>
+                    </div>
+                    <ul class="mc-bulk-rows" id="addCardsRows"></ul>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="mc-btn mc-btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="mc-btn mc-btn-primary" id="addCardsSubmit" disabled>Add cards</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{# Behaviour: static/js/add-cards.js (loaded by base.html). #}

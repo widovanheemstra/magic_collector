@@ -12,16 +12,17 @@ from pathlib import Path
 
 import pytest
 
-JS_TEST_DIR = Path(__file__).parent / 'js'
+JS_TEST_DIR = Path(__file__).parent / "js"
 
 
 def test_spa_href_resolver_regression_suite():
-    node = shutil.which('node')
+    node = shutil.which("node")
     if not node:
-        pytest.skip('node is not installed')
+        pytest.skip("node is not installed")
     proc = subprocess.run(
         # Glob form: this node build does not traverse a bare directory arg.
-        [node, '--test', str(JS_TEST_DIR / '*.test.mjs')],
-        capture_output=True, text=True,
+        [node, "--test", str(JS_TEST_DIR / "*.test.mjs")],
+        capture_output=True,
+        text=True,
     )
-    assert proc.returncode == 0, f'{proc.stdout}\n{proc.stderr}'
+    assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"

@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}Settings - Magic Collector{% endblock %}
+
+{% block content %}
+<div class="mc-page-head">
+    <div>
+        <h1 class="mc-h1 mb-1">Settings</h1>
+        <p class="mc-sub mb-0">Appearance, currency and data management</p>
+    </div>
+</div>
+
+<div class="mc-settings-grid">
+    <section class="mc-settings-card">
+        <h2 class="mc-h2">Appearance</h2>
+        <div class="mc-field">
+            <span class="mc-label d-block mb-1">Theme</span>
+            <form class="mc-segmented" method="POST" action="{{ url_for('settings.set_theme', theme='system') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% for t in ['system', 'light', 'dark'] %}
+                <button type="submit" formaction="{{ url_for('settings.set_theme', theme=t) }}"
+                        class="mc-seg{% if current_theme == t %} is-active{% endif %}">
+                    {{ t }}
+                </button>
+                {% endfor %}
+            </form>
+        </div>
+        <div class="mc-field">
+            <label class="mc-label d-block mb-1" for="currencySelect">Display currency</label>
+            <form method="POST" action="{{ url_for('settings.set_currency', currency=current_currency) }}" id="currencyForm"
+                  data-action-template="{{ url_for('settings.set_currency', currency='CURRENCY') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <select class="mc-select w-auto" id="currencySelect" name="currency">
+                    <option value="USD" {% if current_currency == 'USD' %}selected{% endif %}>USD ($)</option>
+                    <option value="EUR" {% if current_currency == 'EUR' %}selected{% endif %}>EUR (€)</option>
+                </select>
+            </form>
+            <p class="mc-muted small mt-1 mb-0">Used for card prices across the app.</p>
+        </div>
+    </section>
+
+    <section class="mc-settings-card">
+        <h2 class="mc-h2">Your data</h2>
+        <div class="mc-stat-grid">
+            <div class="mc-stat">
+                <span class="mc-stat-num">{{ "{:,}".format(stats.total_cards) }}</span>
+                <span>Cards in database</span>
+            </div>
+            <div class="mc-stat">
+                <span class="mc-stat-num">{{ "{:,}".format(stats.total_sets) }}</span>
+                <span>Sets</span>
+            </div>
+            <div class="mc-stat">
+                <span class="mc-stat-num">{{ "{:,}".format(stats.collection_cards) }}</span>
+                <span>Cards in collection</span>
+            </div>
+            <div class="mc-stat">
+                <span class="mc-stat-num">{{ "{:,}".format(stats.total_decks) }}</span>
+                <span>Decks</span>
+            </div>
+        </div>
+        <div class="mc-field">
+            <button type="button" class="mc-btn mc-btn-secondary" id="fetchSetsBtn">Sync sets from Scryfall</button>
+            <button type="button" class="mc-btn mc-btn-secondary" id="updatePricesBtn">Update collection prices</button>
+        </div>
+        <p class="mc-muted small mb-0">
+            Syncing sets updates the set list from Scryfall. Updating prices refreshes
+            the current price and legality of every card in your collection.
+        </p>
+    </section>
+
+    <section class="mc-settings-card mc-settings-danger">
+        <h2 class="mc-h2">Danger zone</h2>
+        <div class="mc-field">
+            <button type="button" class="mc-btn mc-btn-danger" id="clearCollectionBtn">Clear collection</button>
+            <button type="button" class="mc-btn mc-btn-danger" id="deleteAllDecksBtn">Delete all decks</button>
+        </div>
+        <p class="mc-muted small mb-0">These actions delete data permanently and cannot be undone.</p>
+    </section>
+</div>
+
+<script defer src="{{ url_for('static', filename='js/pages/settings.js') }}"></script>
+{% endblock %}

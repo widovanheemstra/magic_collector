@@ -52,6 +52,18 @@ _Avoid_: status
 
 ### Your collection
 
+**User**:
+A person with an account: a username and (except for the built-in local user) a password. Each user has their own collection, binders, decks and settings; the catalog is shared.
+_Avoid_: account holder, member, player
+
+**Owner**:
+The user a collection row, binder, deck or setting belongs to (`owner_id`). Only the owner can see or change it; for anyone else it does not exist (404).
+_Avoid_: creator, author
+
+**Local user**:
+The built-in user of local single-user mode (`LOCAL_USERNAME`, default "local"), and the owner of data from before accounts. It has no password until one is set.
+_Avoid_: default user, guest
+
 **Collection**:
 The cards you own, recorded as foil and non-foil quantities in a single pool.
 _Avoid_: inventory, holdings
@@ -102,6 +114,10 @@ _Avoid_: total, portfolio
 The currency — USD or EUR — you chose to show values in.
 _Avoid_: locale
 
+**Fresh prices**:
+A card's prices when they were refreshed less than 24 hours ago (`prices_updated_at`). Scryfall updates prices once a day, so fresh prices are never refreshed again; older or never-refreshed prices are stale. A user cannot force an earlier refresh.
+_Avoid_: cached prices, up-to-date prices
+
 **Price history**:
 The record of a card's prices across refreshes.
 _Avoid_: price log
@@ -117,9 +133,5 @@ The upstream catalog and API the app mirrors for card data, images, prices, and 
 _Avoid_: API
 
 **Bulk data**:
-Scryfall's full card dataset, pulled by the ELK loader rather than the web app.
+Scryfall's full card dataset, pulled by the bulk loader script rather than the web app.
 _Avoid_: dump, snapshot
-
-**Search index**:
-An optional Elasticsearch index mirroring the card catalog for advanced search.
-_Avoid_: ELK

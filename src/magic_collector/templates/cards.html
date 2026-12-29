@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+
+{% block title %}{{ set_info.name }} Cards - Magic Collector{% endblock %}
+
+{% set is_owned = request.args.get('owned') %}
+
+{% block content %}
+<div class="mc-page-head">
+    <div class="d-flex align-items-center gap-3">
+        {% if set_info.icon_svg_uri %}
+        <img src="{{ set_info.icon_svg_uri }}" alt="" class="mc-set-icon" width="34" height="34">
+        {% endif %}
+        <div>
+            <nav class="mc-breadcrumb">
+                <a href="{{ url_for('catalog.view_sets') }}">Sets</a>
+                <span>/</span>
+                <span>{{ set_info.name }}</span>
+            </nav>
+            <h1 class="mc-h1 mb-1">{{ set_info.name }}</h1>
+            <p class="mc-sub mb-0">
+                {{ set_info.set_type }}{% if set_info.released_at %} · {{ set_info.released_at[:10] }}{% endif %}
+                · {{ "{:,}".format(cards|length) }} cards in set · {{ "{:,}".format(total_owned) }} owned
+            </p>
+        </div>
+    </div>
+    <div class="mc-page-actions">
+        <button class="mc-btn mc-btn-secondary" type="button" data-action="fetch-cards" data-set-code="{{ set_info.code }}">
+            <i data-lucide="refresh-cw" width="15" height="15"></i> Refresh cards
+        </button>
+        <button class="mc-btn mc-btn-primary" type="button" data-action="add-set" data-set-code="{{ set_info.code }}">
+            <i data-lucide="plus" width="15" height="15"></i> Add set to collection
+        </button>
+    </div>
+</div>
+
+{% if cards %}
+{% set selection_scope = 'set-' ~ set_info.code %}
+{% set selection_set_code = set_info.code %}
+{% set selection_container = '#cardsGrid' %}
+<div class="mc-toolbar">
+    <div class="mc-toolbar-left">
+        <div class="mc-search">
+            <i data-lucide="search" width="15" height="15"></i>
+            <input type="search" id="cardSearch" placeholder="Filter cards…" data-input-action="filter-cards" autocomplete="off">
+        </div>
+        {% include "_selection_mode.html" %}
+    </div>
+    <div class="mc-toolbar-right">
+        <div class="mc-seg" role="group" aria-label="Sort">
+            <a class="mc-seg-opt {% if sort_mode == 'collector' %}is-active{% endif %}" href="?sort=collector{% if is_owned %}&owned=1{% endif %}">Collector #</a>
+            <a class="mc-seg-opt {% if sort_mode == 'name' %}is-active{% endif %}" href="?sort=name{% if is_owned %}&owned=1{% endif %}">Name</a>
+            <a class="mc-seg-opt {% if sort_mode == 'price' %}is-active{% endif %}" href="?sort=price{% if is_owned %}&owned=1{% endif %}">Price</a>
+        </div>
+        <div class="mc-seg" role="group" aria-label="Owned filter">
+            <a class="mc-seg-opt {% if not is_owned %}is-active{% endif %}" href="?sort={{ sort_mode }}">All</a>
+            <a class="mc-seg-opt {% if is_owned %}is-active{% endif %}" href="?sort={{ sort_mode }}&owned=1">Owned</a>
+        </div>
+    </div>
+</div>
+
+<div class="mc-grid mc-grid-cards" id="cardsGrid" data-cols="7">
+    {% for card in cards %}
+    {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from='set', set_code=set_info.code) %}
+    {% set show_add = True %}
+    {% include "_card_tile.html" %}
+    {% endfor %}
+</div>
+{% else %}
+<div class="mc-empty">
+    <p class="mb-2">No cards loaded for this set yet.</p>
+    <button class="mc-btn mc-btn-primary" type="button" data-action="fetch-cards" data-set-code="{{ set_info.code }}">
+        <i data-lucide="download" width="15" height="15"></i> Fetch cards
+    </button>
+</div>
+{% endif %}
+
+<script defer src="{{ url_for('static', filename='js/pages/cards.js') }}"></script>
+{% endblock %}

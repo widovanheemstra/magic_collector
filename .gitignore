@@ -2,6 +2,7 @@ __pycache__/
 *.py[codz]
 *$py.class
 magic_collector.db
+magic_collector.db.bak
 .idea/
 .DS_Store
 .env
@@ -12,10 +13,19 @@ venv/
 __pycache__/
 .vscode/
 .opencode/
-static/group_images/*
-!static/group_images/.gitkeep
-static/deck_images/*
-!static/deck_images/.gitkeep
-static/cards/*
-!static/cards/.gitkeep
+src/magic_collector/static/group_images/*
+!src/magic_collector/static/group_images/.gitkeep
+src/magic_collector/static/deck_images/*
+!src/magic_collector/static/deck_images/.gitkeep
+src/magic_collector/static/cards/*
+!src/magic_collector/static/cards/.gitkeep
 References/
+# Bundled card images are not allowed (Wizards content); tiles use Scryfall art
+src/magic_collector/static/group_gallery/
+
+# coverage
+.coverage
+htmlcov/
+
+# Per-install files: generated secret key, uploads
+instance/

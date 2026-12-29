@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} - Magic Collector{% endblock %}
+
+{% block content %}
+<div class="mc-page-head">
+    <div>
+        <h1 class="mc-h1 mb-1">{{ title }}</h1>
+        <p class="mc-sub mb-0">Error {{ status }}</p>
+    </div>
+</div>
+<p>{{ message }}</p>
+<p><a class="mc-btn mc-btn-secondary" href="{{ url_for('catalog.index') }}">Back to the home page</a></p>
+{% endblock %}

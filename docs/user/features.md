@@ -1,0 +1,59 @@
+# Features
+
+What the app can do, page by page.
+
+Card, set and search pages are public. Everything else needs a login, unless the app runs in local single-user mode (see [accounts.md](accounts.md)).
+
+## Sets and cards
+
+- **Sets** lists every set with its release date, card count and how many of its cards you own. **Sync with Scryfall** (also in Settings) loads the list from Scryfall.
+- A set page shows its cards; **Fetch cards** loads them from Scryfall. Sort by collector number, colour or rarity, or show only owned cards. **Add set to collection** adds one copy of every card you do not own yet.
+- A card page shows the image, text, prices in both finishes, legalities, other printings and the decks that use it.
+- Prices are in USD or EUR (the switch in the sidebar or in Settings).
+
+## Collection and binders
+
+- **My Collection** holds every copy you own, split into foil and non-foil. The collection page shows your binders and the sets you cover, or every owned card (**Cards** view), with the total value.
+- A **binder** is a hand-picked view over My Collection: adding a card to a binder does not add a copy. Removing the last copy of a card removes it from every binder too.
+- **Add cards** (sidebar button) pastes a list of cards, previews the matches and adds them to a binder.
+- **Update prices** refreshes the prices of the cards you own; cards refreshed in the last 24 hours are skipped.
+- **Selection mode** on a set, search or binder page: pick cards, then add them to My Collection, a binder or a deck, remove them, or **Export** them as an Arena list.
+
+### Tile images
+
+A binder or deck tile can show:
+
+- **a card's art**: pick a card in the image picker. The tile shows its Scryfall art crop with the artist's name;
+- **an upload**: a JPEG, PNG, WebP or GIF of at most 5 MB (SVG is not accepted);
+- **a URL**: only a Scryfall card image (`https://cards.scryfall.io/...`). Images from other sites are refused, because the app's security policy only loads images from this site and from Scryfall.
+
+## Decks
+
+- **Decks** lists your decks with their value, colours and how many cards you own.
+- The deck builder edits a deck in place: search and add cards, change quantities, move cards between main deck and sideboard. Group the list by type, colour, mana value or name.
+- The side panel shows the mana curve, the deck value, and warnings for the chosen format (deck size, banned cards, Commander colour identity). Warnings never block saving.
+- **Add to collection** makes My Collection hold the deck's cards (in a "Deck: <name>" binder) without counting cards you already own twice.
+- **Make a deck** on a binder page creates a deck from that binder's cards.
+- Paste a decklist (`4 Lightning Bolt`) to create a deck; unknown names are looked up on Scryfall, and names it does not know are reported.
+
+## Search
+
+**Advanced search** looks through the local card database: free text over name, type and rules text, and filters for name, type, colours (with a Commander identity mode), rarity, set, mana value, price, abilities and "owned only" (needs a login). Results are paged. Quick find (⌘K / Ctrl+K in the sidebar) jumps to a card by name.
+
+## Settings
+
+Choose the theme (light, dark, or follow the system) and the display currency, and see database statistics. Your settings are your own; they do not change other users' settings.
+
+## On a phone
+
+The pages work down to 360 px wide. On a phone the sidebar becomes a tab bar at the bottom, the footer sits directly above the tab bar, the card details (set, release date, rarity and so on) become a list, wide tables scroll sideways, and buttons are at least 44 px high on touch screens. The card preview that appears on hover on a computer is not shown on a touch screen: tap a card to open its page.
+
+### Install the app
+
+You can install Magic Collector so that it opens like an app, without the browser bars. Browsers allow this only on HTTPS or on `localhost`.
+
+- **Android (Chrome):** open the site, open the ⋮ menu and choose **Install app** (or **Add to Home screen**).
+- **iPhone and iPad (Safari):** open the site, tap the Share button and choose **Add to Home Screen**.
+- **Computer (Chrome or Edge):** click the install icon at the right of the address bar.
+
+The installed app keeps only its own files (styles, scripts, icons) for offline use. It never stores your collection, decks or other pages. Without a network you see a "You are offline" page; your cards come back when the connection does.

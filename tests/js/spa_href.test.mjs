@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-const helperPath = fileURLToPath(new URL('../../static/js/spa-href.js', import.meta.url));
+const helperPath = fileURLToPath(new URL('../../src/magic_collector/static/js/spa-href.js', import.meta.url));
 const sandbox = { URL };
 vm.runInNewContext(readFileSync(helperPath, 'utf8'), sandbox);
 const spaResolveHref = sandbox.spaResolveHref;

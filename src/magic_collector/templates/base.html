@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ theme if theme in ('light', 'dark') else 'light' }}" data-theme-pref="{{ theme }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#f2f2f3" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#15181b" media="(prefers-color-scheme: dark)">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Collector">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{% block title %}Magic Collector{% endblock %}</title>
+    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico', v=3) }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='favicon-32x32.png', v=3) }}">
+    <link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='favicon-16x16.png', v=3) }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='apple-touch-icon.png', v=3) }}">
+    <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
+    <link href="{{ url_for('static', filename='vendor/bootstrap-5.1.3/bootstrap.min.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='vendor/fonts/barlow.css') }}" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+    <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/dom-utils.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/theme-init.js') }}"></script>
+    {# Shared scripts run in order after parsing; page scripts (also defer) run after them. #}
+    <script defer src="{{ url_for('static', filename='vendor/bootstrap-5.1.3/bootstrap.bundle.min.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='vendor/lucide-0.577.0/lucide.min.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/spa-href.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/search-filters.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/advanced-search.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/core.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/spa.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/add-cards.js') }}"></script>
+</head>
+<body data-currency-symbol="{{ currency_symbol }}">
+    <div class="mc-shell">
+        {% include "_sidebar.html" %}
+        <main class="mc-main" id="spaContent">
+            {% for message in get_flashed_messages(category_filter=['error']) %}
+            <div class="alert alert-danger" role="alert">{{ message }}</div>
+            {% endfor %}
+            {% for message in get_flashed_messages(category_filter=['success']) %}
+            <div class="alert alert-success" role="status">{{ message }}</div>
+            {% endfor %}
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+    <footer class="mc-legal">
+        <p>Magic Collector is unofficial Fan Content permitted under the
+            <a href="https://company.wizards.com/en/legal/fancontentpolicy" target="_blank" rel="noopener noreferrer">Fan Content Policy</a>.
+            Not approved/endorsed by Wizards. Portions of the materials used are property of
+            Wizards of the Coast. ©Wizards of the Coast LLC.</p>
+        <p>Card data and images provided by
+            <a href="https://scryfall.com" target="_blank" rel="noopener noreferrer">Scryfall</a>.
+            Prices are estimates; no guarantee.</p>
+    </footer>
+    {% include "_tabbar.html" %}
+    {% include "_add_cards_modal.html" %}
+
+</body>
+</html>

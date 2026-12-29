@@ -3,19 +3,81 @@ name = "magic-collector"
 version = "0.1.0"
 description = "A Flask web app for collecting, managing, and building decks with Magic: The Gathering cards"
 readme = "README.md"
-requires-python = ">=3.11.9"
+requires-python = ">=3.13"
 dependencies = [
-    "flask==2.3.3",
-    "requests==2.31.0",
-    "python-dotenv==1.0.0",
-    "elasticsearch==8.11.0",
+    "flask>=3.1.0, <3.2",
+    "requests>=2.32.5",
+    "pydantic>=2.14.4",
+    "pydantic-settings==2.15.0",
+    "sqlalchemy==2.1.10",
+    "alembic==1.20.1",
+    "flask-wtf>=1.3.0",
+    "flask-login>=0.6.3",
+    "argon2-cffi>=25.1.0",
+    "flask-limiter>=4.1.1",
+    "pillow>=13.0.0",
+    "waitress>=3.0.2",
 ]
+
+[project.scripts]
+magic-collector = "magic_collector.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+# src: the package; ".": the app.py compatibility shim.
+pythonpath = ["src", "."]
 
 [dependency-groups]
 dev = [
+    "mypy>=2.5.0",
+    "pip-audit>=2.10.1",
+    "pre-commit>=4.7.0",
     "pytest==9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
+    "types-requests>=2.33.0.20261030",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["References", "example", ".scratch"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "D"]
+# E501: ruff format wraps code; the rest are long strings and inline HTML/SQL.
+ignore = ["E501"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# TODO ticket 30: pydocstyle (Google style) applies to domain/ only (ticket 13); the other packages are exempt until the documentation pass. Globs are listed per file because `*` also matches subdirectories.
+"src/magic_collector/{__init__,cli,config,db,logging_config,migrate,schema}.py" = ["D"]
+"src/magic_collector/{integrations,services,repositories,migrations}/**" = ["D"]
+"scripts/**" = ["D"]
+# TODO ticket 30: tests use asserts, subprocess and throwaway SQL on purpose; review at the documentation pass.
+"tests/**" = ["D", "S101", "S105", "S106", "S603", "S607", "S608", "S104", "F841"]
+"src/magic_collector/migrations/versions/*.py" = ["S608"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["src/magic_collector"]
+ignore_missing_imports = true
+# Lenient baseline for the whole package (`uv run mypy`). The pure layers get the
+# full --strict set in a second run (ticket 32); --strict cannot be set per module:
+#   uv run mypy --strict --follow-imports=silent src/magic_collector/domain \
+#     src/magic_collector/schemas src/magic_collector/services src/magic_collector/storage
+# CI and pre-commit run both. A new module under those folders is strict at once.
+
+[tool.coverage.run]
+source = ["magic_collector"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 79

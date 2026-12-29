@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13", "3.15"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - name: mypy --strict on the pure layers
+        run: >-
+          uv run mypy --strict --follow-imports=silent
+          src/magic_collector/domain src/magic_collector/schemas
+          src/magic_collector/services src/magic_collector/storage
+      - run: uv run pytest --cov
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): Pillow ImageMath divide crash, no
+      # fixed release yet (13.0.0 is the latest). The app never uses ImageMath
+      # and never decodes TIFF; see docs/dev/dependencies.md. Remove the ignore
+      # as soon as a fixed Pillow is out.
+      - run: uv run pip-audit --skip-editable --ignore-vuln GHSA-rr9w-vmjp-9cg9 --ignore-vuln CVE-2026-137940
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          # These three sites answer 403 to automated clients; the links are valid.
+          # --exclude-loopback: the README links the local app (127.0.0.1:5001),
+          # which does not run in CI.
+          args: >-
+            --no-progress
+            --exclude-loopback
+            --exclude-path .scratch
+            --exclude-path References
+            --exclude '^https://settlementinsight\.com/'
+            --exclude '^https://trademarks\.justia\.com/'
+            --exclude '^https://uspto\.report/'
+            '**/*.md'
+          fail: true
