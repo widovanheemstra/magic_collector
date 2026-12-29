@@ -1,7 +1,7 @@
 """Ticket 02: prices are refreshed at most once per 24 hours per card."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -9,7 +9,7 @@ from magic_collector.integrations import scryfall as scryfall_client
 
 
 def _ago(hours):
-    return (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
 
 
 class _Response:
@@ -200,6 +200,7 @@ def test_single_card_refresh_of_stale_card_has_no_skip_note(client, db, sample_d
 
 def test_bulk_loader_stamps_new_cards_and_keeps_fresh_prices(client, db, seed, monkeypatch):
     import load_bulk_cards
+
     from magic_collector import legacy as app_module
 
     monkeypatch.setattr(load_bulk_cards, "DATABASE", app_module.DATABASE)

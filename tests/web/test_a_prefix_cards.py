@@ -11,7 +11,6 @@ Seams confirmed with the maintainer (see ticket 03):
 """
 
 import json
-import os
 import re
 from types import SimpleNamespace
 

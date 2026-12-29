@@ -31,7 +31,9 @@ def _config(database_url: str) -> Config:
 
 
 def head_revision() -> str:
-    return ScriptDirectory(str(MIGRATIONS_DIR)).get_current_head()
+    head = ScriptDirectory(str(MIGRATIONS_DIR)).get_current_head()
+    assert head is not None  # noqa: S101 - the baseline revision always exists
+    return head
 
 
 def is_current(database_url: str) -> bool:

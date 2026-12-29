@@ -5,9 +5,9 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from conftest import _APP, DATABASE
 from sqlalchemy import text
 
-from conftest import _APP, DATABASE
 from magic_collector import db
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,18 +29,15 @@ def test_connections_enforce_foreign_keys_and_use_wal():
 
 
 def test_unit_of_work_commits_on_success():
-    with _APP.app_context():
-        with db.unit_of_work() as session:
-            session.execute(text("INSERT INTO settings (key, value) VALUES ('uow', 'yes')"))
+    with _APP.app_context(), db.unit_of_work() as session:
+        session.execute(text("INSERT INTO settings (key, value) VALUES ('uow', 'yes')"))
     assert _setting("uow") == "yes"
 
 
 def test_unit_of_work_rolls_back_on_error():
-    with _APP.app_context():
-        with pytest.raises(RuntimeError):
-            with db.unit_of_work() as session:
-                session.execute(text("INSERT INTO settings (key, value) VALUES ('uow', 'no')"))
-                raise RuntimeError("boom")
+    with _APP.app_context(), pytest.raises(RuntimeError), db.unit_of_work() as session:
+        session.execute(text("INSERT INTO settings (key, value) VALUES ('uow', 'no')"))
+        raise RuntimeError("boom")
     assert _setting("uow") is None
 
 

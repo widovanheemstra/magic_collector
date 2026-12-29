@@ -65,7 +65,7 @@ def test_create_app_uses_the_given_settings(tmp_path, monkeypatch):
     app = create_app(settings)
     assert app.config["SETTINGS"] is settings
     assert app.secret_key == "abc"
-    assert legacy.DATABASE == f"{tmp_path}/x.db"
+    assert f"{tmp_path}/x.db" == legacy.DATABASE
 
 
 def test_cli_without_a_command_prints_help(capsys):

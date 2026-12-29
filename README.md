@@ -64,7 +64,7 @@ Settings come from environment variables or a `.env` file (copy `.env.example`).
 
 3. **Initial Setup**: Click "Fetch All Sets" to load all available Magic sets from the Scryfall API
 
-4. **Browse Data**: 
+4. **Browse Data**:
    - View all sets on the "All Sets" page
    - Click on any set to view its cards
    - Use "Fetch Cards" to load card data for specific sets

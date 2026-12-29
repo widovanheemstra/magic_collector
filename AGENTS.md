@@ -19,6 +19,18 @@ uv run pytest                       # whole suite
 uv run pytest tests/web/test_sets.py    # single file
 ```
 
+Lint, format, type-check, measure coverage and run the hooks (dev dependencies, ruff rules `E,F,I,B,UP,S,SIM`, mypy lenient baseline, coverage floor `fail_under` in `pyproject.toml`):
+```bash
+uv run ruff check .                 # lint (add --fix for safe fixes)
+uv run ruff format .                # format
+uv run mypy                         # type-check src/magic_collector
+uv run pytest --cov                 # whole suite with coverage; fails below the floor
+uv run pip-audit                    # known-vulnerability audit of the dependencies
+uv run pre-commit run --all-files   # ruff, ruff-format, uv lock --check, whitespace, large files, gitleaks
+uv run pre-commit install           # run the hooks on every commit
+```
+Per-file ruff ignores in `pyproject.toml` carry a TODO ticket reference; remove them as the ticket lands. Python is `>=3.13`; `.python-version` pins 3.15.
+
 Create or upgrade the database schema (the app never migrates on startup; `run` refuses to start on a database that is behind):
 ```bash
 uv run magic-collector db upgrade

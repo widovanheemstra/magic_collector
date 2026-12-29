@@ -8,7 +8,6 @@ resulting database rows, rendered page content, and JSON payloads.
 import re
 from contextlib import closing
 
-from magic_collector import legacy as app_module
 from conftest import connect
 
 

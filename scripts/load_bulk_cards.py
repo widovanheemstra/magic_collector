@@ -4,16 +4,16 @@ Magic Collector - Load Bulk Cards Script
 This script loads all cards using Scryfall's bulk data API for faster loading.
 """
 
-import requests
-from magic_collector.integrations import scryfall as scryfall_client
-import json
-import os
 import gzip
+import json
 from datetime import datetime
+
+import requests
+
 from magic_collector import db
 from magic_collector.config import Settings
+from magic_collector.integrations import scryfall as scryfall_client
 from magic_collector.services.catalog_sync import upsert_card
-
 
 # Load environment variables from .env file
 
@@ -185,7 +185,7 @@ def download_and_process_bulk_data():
         duration = end_time - start_time
 
         print("\n" + "=" * 60)
-        print(f"🎉 Script completed!")
+        print("🎉 Script completed!")
         print(f"⏱️  Total execution time: {duration}")
         print(f"📊 Cards processed: {success_count}")
         print(f"❌ Cards with errors: {error_count}")
@@ -212,11 +212,11 @@ def verify_loaded_cards():
 
         # Cards by set
         cursor.execute("""
-            SELECT s.name, s.code, COUNT(c.id) as card_count 
-            FROM sets s 
-            LEFT JOIN cards c ON s.code = c.set_code 
-            GROUP BY s.code, s.name 
-            ORDER BY card_count DESC 
+            SELECT s.name, s.code, COUNT(c.id) as card_count
+            FROM sets s
+            LEFT JOIN cards c ON s.code = c.set_code
+            GROUP BY s.code, s.name
+            ORDER BY card_count DESC
             LIMIT 10
         """)
         top_sets = cursor.fetchall()

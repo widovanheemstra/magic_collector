@@ -4,8 +4,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
-
 DISCLAIMER = (
     "Magic Collector is unofficial Fan Content permitted under the Fan Content Policy. "
     "Not approved/endorsed by Wizards. Portions of the materials used are property of "

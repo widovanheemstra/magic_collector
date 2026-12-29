@@ -149,6 +149,7 @@ def raw_connection(engine: Engine | None = None) -> RawConnection:
     """Open a DB-API connection from ``engine`` (default: the app's engine)."""
     pooled = (engine or get_engine()).raw_connection()
     conn = pooled.dbapi_connection
+    assert conn is not None  # noqa: S101 - a freshly checked-out connection is never None
     conn.row_factory = None
     return RawConnection(conn, pooled.close)
 

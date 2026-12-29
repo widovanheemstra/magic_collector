@@ -6,6 +6,8 @@ use raw SQL until the surface tickets (17-21) move them onto these tables.
 """
 
 from sqlalchemy import (
+    REAL,
+    TIMESTAMP,
     Boolean,
     Column,
     ForeignKey,
@@ -13,10 +15,8 @@ from sqlalchemy import (
     Integer,
     MetaData,
     PrimaryKeyConstraint,
-    REAL,
     Table,
     Text,
-    TIMESTAMP,
     UniqueConstraint,
     text,
 )

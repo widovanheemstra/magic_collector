@@ -5,7 +5,6 @@ Every setting is documented in ``docs/user/configuration.md`` and listed in
 """
 
 import ipaddress
-from pathlib import Path
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict

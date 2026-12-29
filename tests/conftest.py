@@ -27,9 +27,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from magic_collector import Settings, create_app
+from magic_collector import Settings, create_app, migrate
 from magic_collector import legacy as app_module
-from magic_collector import migrate
 
 _TMP_DIR = tempfile.mkdtemp(prefix="magic_collector_tests_")
 atexit.register(shutil.rmtree, _TMP_DIR, ignore_errors=True)

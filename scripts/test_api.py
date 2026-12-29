@@ -76,7 +76,7 @@ def test_database_connection():
         cursor = conn.cursor()
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
         tables = cursor.fetchall()
-        print(f"✅ Database connected successfully")
+        print("✅ Database connected successfully")
         print(f"✅ Found tables: {[table[0] for table in tables]}")
         conn.close()
         return True
@@ -95,7 +95,7 @@ if __name__ == "__main__":
     sets_ok = test_sets_api()
     cards_ok = test_cards_api()
 
-    print(f"\n📊 Test Results:")
+    print("\n📊 Test Results:")
     print(f"  Database: {'✅' if db_ok else '❌'}")
     print(f"  Sets API: {'✅' if sets_ok else '❌'}")
     print(f"  Cards API: {'✅' if cards_ok else '❌'}")

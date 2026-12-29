@@ -3,13 +3,13 @@
 Timestamps are UTC ISO-8601 strings stored in ``cards.prices_updated_at``.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 PRICE_REFRESH_INTERVAL = timedelta(hours=24)
 
 
 def utc_now_iso():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _parse(timestamp):
@@ -19,13 +19,13 @@ def _parse(timestamp):
         parsed = datetime.fromisoformat(timestamp)
     except (TypeError, ValueError):
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def is_price_fresh(timestamp):
     """True when prices were refreshed less than 24 h ago."""
     parsed = _parse(timestamp)
-    return parsed is not None and datetime.now(timezone.utc) - parsed < PRICE_REFRESH_INTERVAL
+    return parsed is not None and datetime.now(UTC) - parsed < PRICE_REFRESH_INTERVAL
 
 
 def next_refresh_at(timestamps):

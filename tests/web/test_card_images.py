@@ -4,7 +4,6 @@ import re
 
 import pytest
 
-
 CARD_ID = "0a1b2c3d-1111-4222-8333-444455556666"
 ART = f"https://cards.scryfall.io/art_crop/front/0/a/{CARD_ID}.jpg?1700000000"
 NORMAL = f"https://cards.scryfall.io/normal/front/0/a/{CARD_ID}.jpg?1700000000"

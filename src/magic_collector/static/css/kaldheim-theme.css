@@ -15,10 +15,10 @@
     --kaldheim-info: #3498DB;        /* Info blue */
     --kaldheim-shadow: rgba(74, 144, 226, 0.3); /* Blue shadow */
     --kaldheim-hover: rgba(107, 181, 227, 0.1); /* Hover overlay */
-    
+
     /* Gradient for special effects */
     --kaldheim-gradient: linear-gradient(135deg, #6BB5E3 0%, #4A90E2 100%);
-    
+
     /* Frost effects */
     --kaldheim-frost: rgba(255, 255, 255, 0.3);
     --kaldheim-frost-glow: rgba(184, 230, 255, 0.6);

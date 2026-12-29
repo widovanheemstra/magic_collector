@@ -1,23 +1,22 @@
 import hashlib
 import json
-import sqlite3
-import re
-import requests
-from magic_collector.integrations import scryfall as scryfall_client
-from magic_collector.integrations.scryfall import ScryfallError, ScryfallRateLimited
+import logging
 import os
+import re
+import sqlite3
+from urllib.parse import urlencode
+
+import requests
 from flask import (
+    Response,
     current_app,
-    render_template,
-    request,
     jsonify,
     redirect,
-    url_for,
-    Response,
+    render_template,
+    request,
     stream_with_context,
+    url_for,
 )
-from urllib.parse import urlencode
-import logging
 
 from magic_collector.db import get_raw_connection
 from magic_collector.domain.card_images import (
@@ -25,19 +24,16 @@ from magic_collector.domain.card_images import (
     card_image_uris,
     is_full_card_image,
 )
-from magic_collector.domain.card_names import normalize_card_name, normalize_card_faces
+from magic_collector.domain.card_names import normalize_card_faces, normalize_card_name
 from magic_collector.domain.pricing import (
-    utc_now_iso,
+    format_next_refresh,
     is_price_fresh,
     next_refresh_at,
-    format_next_refresh,
+    utc_now_iso,
 )
 from magic_collector.domain.search_text import normalize_search_text
-from magic_collector.repositories.history import (
-    save_legalities_history,
-    save_card_keywords,
-    save_prices_history,
-)
+from magic_collector.integrations import scryfall as scryfall_client
+from magic_collector.integrations.scryfall import ScryfallError, ScryfallRateLimited
 from magic_collector.services.catalog_sync import upsert_card
 
 logger = logging.getLogger(__name__)
