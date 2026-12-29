@@ -20,5 +20,4 @@
 
 ## Comments
 
-
-- Ticket 02 added `price_freshness.py` at the repo root (pure 24 h rule helpers; the package does not exist until ticket 11). Move it to `domain/pricing.py`, keeping `prices_to_store` (which takes a cursor) in the repository/service layer.
+- Already in `domain/` (ticket 11 pass): `card_names`, `search_text`, and the 24 h price rule in `pricing`. `legacy.py` still holds the rest.

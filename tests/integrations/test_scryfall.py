@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import requests
 
-import scryfall_client as sc
+from magic_collector.integrations import scryfall as sc
 
 
 class FakeClock:
@@ -164,13 +164,13 @@ def test_download_sends_headers(monkeypatch):
 
 
 def test_only_the_helper_mentions_the_scryfall_api_host():
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parent.parent.parent
     tracked = subprocess.run(
         ['git', 'ls-files', '*.py'], cwd=root, capture_output=True, text=True, check=True,
     ).stdout.split()
     offenders = [
         name for name in tracked
-        if name not in ('scryfall_client.py', 'test_api.py')
+        if name not in ('src/magic_collector/integrations/scryfall.py', 'scripts/test_api.py')
         and not name.startswith('tests/')
         and 'api.scryfall.com' in (root / name).read_text(encoding='utf-8')
     ]

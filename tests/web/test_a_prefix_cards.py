@@ -16,8 +16,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import app as app_module
-import card_names
+from magic_collector import legacy as app_module
+from magic_collector.domain import card_names
 
 
 def test_normalize_card_name_strips_a_prefix_from_single_and_face_names():
@@ -123,7 +123,7 @@ def test_single_card_refresh_normalizes_a_prefix_name(client, seed, monkeypatch)
 def test_bulk_loader_script_store_cards_normalizes_a_prefix_names_and_faces(client, seed, monkeypatch):
     seed.set('khm', 'Kaldheim')
     import load_bulk_cards
-    monkeypatch.setattr(load_bulk_cards, 'DATABASE', os.environ['DATABASE'])
+    monkeypatch.setattr(load_bulk_cards, 'DATABASE', app_module.DATABASE)
 
     success, errors = load_bulk_cards.store_cards([_dfc_payload()])
     assert (success, errors) == (1, 0)

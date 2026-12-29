@@ -12,10 +12,10 @@ venv/
 __pycache__/
 .vscode/
 .opencode/
-static/group_images/*
-!static/group_images/.gitkeep
-static/deck_images/*
-!static/deck_images/.gitkeep
-static/cards/*
-!static/cards/.gitkeep
+src/magic_collector/static/group_images/*
+!src/magic_collector/static/group_images/.gitkeep
+src/magic_collector/static/deck_images/*
+!src/magic_collector/static/deck_images/.gitkeep
+src/magic_collector/static/cards/*
+!src/magic_collector/static/cards/.gitkeep
 References/

@@ -1,4 +1,4 @@
-"""The one place a Scryfall card is written to the ``cards`` table.
+"""Catalog sync: the one place a Scryfall card is written to the ``cards`` table.
 
 Used by the web app (set sync, single-card refresh, deck imports) and by the
 bulk loader, so every ingest path shares the same column mapping, name
@@ -6,44 +6,28 @@ normalization, history writes and 24 h price rule.
 """
 import json
 
-from card_names import normalize_card_faces, normalize_card_name
-from price_freshness import prices_to_store
+from magic_collector.domain.card_names import normalize_card_faces, normalize_card_name
+from magic_collector.domain.pricing import is_price_fresh, utc_now_iso
+from magic_collector.repositories.history import (
+    save_card_keywords,
+    save_legalities_history,
+    save_prices_history,
+)
 
 
-def save_legalities_history(cursor, card_id, legalities_data):
-    """Save legalities history for a card"""
-    if legalities_data and isinstance(legalities_data, dict):
-        for format_name, status in legalities_data.items():
-            cursor.execute('''
-                INSERT INTO card_legalities_history (card_id, format_name, legality_status)
-                VALUES (?, ?, ?)
-            ''', (card_id, format_name, status))
+def prices_to_store(cursor, card_id, new_prices_json):
+    """Apply the 24 h rule to one card being written to ``cards``.
 
-def save_card_keywords(cursor, card_id, keywords):
-    """Replace a card's keyword abilities in card_keywords."""
-    if not card_id:
-        return
-    cursor.execute('DELETE FROM card_keywords WHERE card_id = ?', (card_id,))
-    for keyword in keywords or []:
-        name = str(keyword).strip()
-        if name:
-            cursor.execute(
-                'INSERT OR IGNORE INTO card_keywords (card_id, keyword) VALUES (?, ?)',
-                (card_id, name),
-            )
-
-
-def save_prices_history(cursor, card_id, prices_data):
-    """Save prices history for a card"""
-    if prices_data and isinstance(prices_data, dict):
-        for price_type, price_value in prices_data.items():
-            if price_value is not None:
-                # Determine currency based on price type
-                currency = 'USD' if 'usd' in price_type.lower() else 'EUR' if 'eur' in price_type.lower() else 'TIX' if 'tix' in price_type.lower() else 'Unknown'
-                cursor.execute('''
-                    INSERT INTO card_prices_history (card_id, price_type, price_value, currency)
-                    VALUES (?, ?, ?, ?)
-                ''', (card_id, price_type, str(price_value), currency))
+    Returns ``(prices_json, prices_updated_at, kept)``. A card refreshed less
+    than 24 h ago keeps its stored prices and timestamp (``kept`` is True);
+    otherwise the new prices are used and stamped now.
+    """
+    row = cursor.execute(
+        'SELECT prices, prices_updated_at FROM cards WHERE id = ?', (card_id,)
+    ).fetchone()
+    if row and is_price_fresh(row[1]):
+        return row[0], row[1], True
+    return new_prices_json, utc_now_iso(), False
 
 
 _COLUMNS = (

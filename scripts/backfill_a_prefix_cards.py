@@ -6,9 +6,11 @@ Re-fetches every card whose stored name (or card face name) still carries the
 path, and normalizes legacy deck card names. Safe to run more than once.
 """
 
-from app import backfill_a_prefix_cards
+from magic_collector import create_app
+from magic_collector.legacy import backfill_a_prefix_cards
 
 if __name__ == '__main__':
+    create_app()  # configures the database from Settings
     result = backfill_a_prefix_cards()
     print(f"Backfilled {result['updated']} card(s): "
           f"{result['refetched']} refreshed from Scryfall, "

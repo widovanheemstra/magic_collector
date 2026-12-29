@@ -22,7 +22,7 @@ def test_add_to_collection_increments_quantity_in_my_collection(client, db, samp
 
 def test_price_refresh_stops_with_a_clear_message_when_scryfall_rate_limits(
         client, seed, sample_data, monkeypatch):
-    import scryfall_client
+    from magic_collector.integrations import scryfall as scryfall_client
 
     class Limited:
         status_code = 429

@@ -23,3 +23,6 @@
 
 ## Comments
 
+
+- Done in the structure pass: `src/magic_collector/` package, `create_app(settings)`, pydantic-settings `Settings` (debug refused on non-loopback host), logging, `magic-collector run` CLI, templates/static moved into the package, `app.py` shim, `tests/conftest.py` via the factory, docs and `.env.example` with a consistency test. Also moved ahead of tickets 13/14: `domain/` (card_names, search_text, pricing), `integrations/scryfall.py`, `services/catalog_sync.py`, `repositories/history.py`, `scripts/`, `tests/web|integrations`.
+- Left for later: blockers 07 and 08 (lint, type check, CI) are not done. The routes still live in `legacy.py` behind a `RouteRegistry` that `create_app` replays onto the app; tickets 12 and 17-21 replace it with blueprints and SQLAlchemy. `uv run magic-collector --help` needs one `uv sync` after pulling to install the script.

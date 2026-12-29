@@ -1,7 +1,7 @@
 import re
 
-import app as app_module
-from search_text import normalize_search_text
+from magic_collector import legacy as app_module
+from magic_collector.domain.search_text import normalize_search_text
 
 
 def _seed_storm_captain(seed):

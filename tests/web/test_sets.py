@@ -48,7 +48,7 @@ def test_owned_filter_shows_only_owned_cards(client, seed, sample_data):
 
 
 def _rate_limit_scryfall(monkeypatch):
-    import scryfall_client
+    from magic_collector.integrations import scryfall as scryfall_client
 
     class Limited:
         status_code = 429

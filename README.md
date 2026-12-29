@@ -43,72 +43,17 @@ A comprehensive Python web application for collecting and managing Magic: The Ga
    ```bash
    uv sync
    ```
-3. (Optional) Create a `.env` file to customize configuration (see Configuration section below)
+3. (Optional) Create a `.env` file to customize configuration (see [docs/user/configuration.md](docs/user/configuration.md))
 
 ## Configuration
 
-The application supports configuration through environment variables. You can create a `.env` file in the project root to customize settings:
-
-### Environment Variables
-
-Create a `.env` file with the following optional variables:
-
-```env
-# Database configuration
-DATABASE=magic_collector.db
-
-# Server configuration
-HOST=127.0.0.1
-PORT=5001
-DEBUG=False
-
-# Elasticsearch configuration (for ELK integration)
-ELASTICSEARCH_HOST=localhost
-ELASTICSEARCH_PORT=9200
-ELASTICSEARCH_USER=your_user
-ELASTICSEARCH_PASSWORD=your_password
-ELASTICSEARCH_INDEX=mtg_cards
-ELASTICSEARCH_USE_SSL=false
-ELASTICSEARCH_VERIFY_CERTS=true
-BULK_DELAY_SECONDS=0.1
-```
-
-### Configuration Options
-
-- **DATABASE**: SQLite database file path (default: `magic_collector.db`)
-- **HOST**: Server host address (default: `127.0.0.1`)
-- **PORT**: Server port number (default: `5001`)
-- **DEBUG**: Enable debug mode (default: `False`)
-- **ELASTICSEARCH_HOST**: Elasticsearch server host (default: `localhost`)
-- **ELASTICSEARCH_PORT**: Elasticsearch server port (default: `9200`)
-- **ELASTICSEARCH_USER**: Elasticsearch username (optional)
-- **ELASTICSEARCH_PASSWORD**: Elasticsearch password (optional)
-- **ELASTICSEARCH_INDEX**: Elasticsearch index name for MTG cards (default: `mtg_cards`)
-- **ELASTICSEARCH_USE_SSL**: Use HTTPS for Elasticsearch connection (default: `false`)
-- **ELASTICSEARCH_VERIFY_CERTS**: Verify SSL certificates (default: `true`)
-- **BULK_DELAY_SECONDS**: Delay between bulk indexing operations in seconds (default: `0.1`)
-
-### Example .env File
-
-```env
-# Custom database location
-DATABASE=/path/to/your/magic_collector.db
-
-# Run on all interfaces
-HOST=0.0.0.0
-PORT=8080
-
-# Enable debug mode
-DEBUG=True
-```
-
-If no `.env` file is present, the application will use the default values.
+Settings come from environment variables or a `.env` file (copy `.env.example`). Every setting, its default and its meaning is listed in [docs/user/configuration.md](docs/user/configuration.md). Without a `.env` file the defaults are used. Debug mode is refused unless `HOST` is a loopback address.
 
 ## Usage
 
 1. Run the application:
    ```bash
-   uv run app.py
+   uv run magic-collector run
    ```
 
 2. Open your web browser and navigate to `http://localhost:5001`
@@ -218,10 +163,10 @@ The application includes scripts to index all MTG cards into Elasticsearch for a
 
 #### 1. Create Elasticsearch Index
 
-The `create_elk_index.py` script creates an Elasticsearch index with proper mappings for all card fields:
+The `scripts/create_elk_index.py` script creates an Elasticsearch index with proper mappings for all card fields:
 
 ```bash
-uv run create_elk_index.py
+uv run scripts/create_elk_index.py
 ```
 
 **What it does:**
@@ -244,7 +189,7 @@ uv run create_elk_index.py
 
 2. **Create the Index**:
    ```bash
-   uv run create_elk_index.py
+   uv run scripts/create_elk_index.py
    ```
 
 3. **Load Card Data**: the Elasticsearch bulk loader has been removed; Elasticsearch is being phased out and search uses SQLite.
@@ -264,18 +209,18 @@ The Elasticsearch index includes:
 
 - **Batch Size**: Default is 100 cards per batch. Adjust based on your Elasticsearch cluster size
 - **Bulk Delay**: Default is 0.1 seconds. Increase if Elasticsearch is being overwhelmed
-- **Index Settings**: The index is created with 1 shard and 0 replicas by default (adjustable in `create_elk_index.py`)
+- **Index Settings**: The index is created with 1 shard and 0 replicas by default (adjustable in `scripts/create_elk_index.py`)
 
 ### Troubleshooting
 
 - **Connection Issues**: Check Elasticsearch is running and accessible at the configured host/port
 - **SSL Errors**: Set `ELASTICSEARCH_VERIFY_CERTS=false` for self-signed certificates
 - **Timeout Errors**: Increase `BULK_DELAY_SECONDS` or reduce batch size
-- **Index Not Found**: Run `create_elk_index.py` first
+- **Index Not Found**: Run `scripts/create_elk_index.py` first
 
 ## Maintenance Scripts
 
-**Back up the database before the first single-pool migration.** An existing `magic_collector.db` from before the single-pool change is rewritten in place the first time `init_db()` runs (on `uv run app.py`). Copy it first:
+**Back up the database before the first single-pool migration.** An existing `magic_collector.db` from before the single-pool change is rewritten in place the first time `init_db()` runs (on `uv run magic-collector run`). Copy it first:
 
 ```bash
 cp magic_collector.db magic_collector.db.bak
@@ -286,7 +231,7 @@ The migration folds every binder and set-group quantity row into My Collection, 
 Backfill stored "A-" card names (Arena rebalanced cards such as `A-Sorin, Imperious Bloodlord`) from Scryfall by id through the normalized ingest path; when Scryfall no longer serves a card (404), the stored row is normalized in place with its data and images kept. Also normalizes legacy deck card names. Safe to run more than once:
 
 ```bash
-uv run backfill_a_prefix_cards.py
+uv run scripts/backfill_a_prefix_cards.py
 ```
 
 ## Data Sources
@@ -295,7 +240,7 @@ uv run backfill_a_prefix_cards.py
 - [Scryfall API - Cards](https://scryfall.com/docs/api/cards/collector)
 - [Scryfall Bulk Data API](https://scryfall.com/docs/api/bulk-data)
 
-All Scryfall requests go through `scryfall_client.py`. It sends `User-Agent: MagicCollector/<version>` and `Accept: application/json`, keeps to Scryfall's [rate limits](https://scryfall.com/docs/api/rate-limits) (at most 2 requests per second on search, named, random and collection), and backs off for at least 30 seconds on HTTP 429. If Scryfall keeps answering 429, the app shows a message and stops the batch. The old `SCRYFALL_USER_AGENT` setting is gone.
+All Scryfall requests go through `src/magic_collector/integrations/scryfall.py`. It sends `User-Agent: MagicCollector/<version>` and `Accept: application/json`, keeps to Scryfall's [rate limits](https://scryfall.com/docs/api/rate-limits) (at most 2 requests per second on search, named, random and collection), and backs off for at least 30 seconds on HTTP 429. If Scryfall keeps answering 429, the app shows a message and stops the batch. The old `SCRYFALL_USER_AGENT` setting is gone.
 
 ## Technologies Used
 

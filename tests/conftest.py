@@ -1,10 +1,9 @@
 """Test harness: drive the app end to end through the Flask test client.
 
-The pattern (see Agents.md > Testing):
+The pattern (see AGENTS.md > Testing):
 
-* ``DATABASE`` points app.py at a throwaway SQLite file *before* ``app`` is
-  imported — app.py reads the variable once at import time, and
-  ``load_dotenv()`` never overrides variables that are already set.
+* The app comes from ``create_app(Settings(...))`` pointing at a throwaway
+  SQLite file. Nothing reads the environment at import time.
 * Elasticsearch is unreachable by configuration (nothing listens on port 1),
   so ``/search`` always exercises the SQLite path no matter what runs locally.
 * Every test starts from an empty database: the autouse ``fresh_db`` fixture
@@ -28,23 +27,27 @@ from types import SimpleNamespace
 
 import pytest
 
-# --- Environment isolation: must happen before `app` is imported. ---------
+from magic_collector import Settings, create_app
+from magic_collector import legacy as app_module
 
 _TMP_DIR = tempfile.mkdtemp(prefix='magic_collector_tests_')
 atexit.register(shutil.rmtree, _TMP_DIR, ignore_errors=True)
 
-os.environ['DATABASE'] = os.path.join(_TMP_DIR, 'test.db')
-# Nothing listens on port 1: keeps tests off any local Elasticsearch cluster.
-os.environ['ELASTICSEARCH_HOST'] = '127.0.0.1'
-os.environ['ELASTICSEARCH_PORT'] = '1'
-os.environ['ELASTICSEARCH_USE_SSL'] = 'false'
+DATABASE = os.path.join(_TMP_DIR, 'test.db')
+_REAL_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'magic_collector.db')
 
-import app as app_module  # noqa: E402  (import must follow the env setup)
+# _env_file=None: a developer's local .env must not leak into the tests.
+_SETTINGS = Settings(
+    _env_file=None,
+    database_url=f'sqlite:///{DATABASE}',
+    secret_key='test-secret',
+    elasticsearch_host='127.0.0.1',
+    elasticsearch_port=1,  # nothing listens here
+)
+_APP = create_app(_SETTINGS)
+_APP.config['TESTING'] = True
 
-DATABASE = os.environ['DATABASE']
-_REAL_DB = os.path.join(os.path.dirname(os.path.abspath(app_module.__file__)), 'magic_collector.db')
-
-assert app_module.DATABASE == DATABASE, 'DATABASE env var was not picked up at import time'
+assert app_module.DATABASE == DATABASE, 'create_app did not configure the test database'
 assert os.path.abspath(app_module.DATABASE) != os.path.abspath(_REAL_DB), \
     'tests must never point at the real database'
 
@@ -82,8 +85,7 @@ def fresh_db():
 @pytest.fixture
 def client(monkeypatch):
     """Flask test client driving the app end to end."""
-    monkeypatch.setitem(app_module.app.config, 'TESTING', True)
-    return app_module.app.test_client()
+    return _APP.test_client()
 
 
 @pytest.fixture
@@ -282,8 +284,8 @@ def sample_data(seed):
 def no_scryfall_waiting(monkeypatch):
     """Keep the Scryfall limiter and 429 back-off from really sleeping in tests.
 
-    tests/test_scryfall_client.py exercises the pacing with a fake clock.
+    tests/integrations/test_scryfall.py exercises the pacing with a fake clock.
     """
-    import scryfall_client
+    from magic_collector.integrations import scryfall as scryfall_client
     monkeypatch.setattr(scryfall_client, '_limiter', scryfall_client.RateLimiter(sleep=lambda s: None))
     monkeypatch.setattr(scryfall_client, '_sleep', lambda s: None)

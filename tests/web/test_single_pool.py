@@ -8,7 +8,7 @@ import re
 import sqlite3
 from contextlib import closing
 
-import app as app_module
+from magic_collector import legacy as app_module
 from conftest import connect
 
 

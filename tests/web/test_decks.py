@@ -327,7 +327,7 @@ def test_deck_builder_registers_leave_guard_with_save_cancel_neglect(client, sam
 
 
 def _rate_limit_scryfall(monkeypatch):
-    import scryfall_client
+    from magic_collector.integrations import scryfall as scryfall_client
 
     class Limited:
         status_code = 429

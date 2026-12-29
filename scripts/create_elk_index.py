@@ -7,31 +7,31 @@ with fields from cards table and card_prices_history table.
 
 import os
 from elasticsearch import Elasticsearch
-from dotenv import load_dotenv
+from magic_collector.config import Settings
 
 # Load environment variables from .env file
-load_dotenv()
+_SETTINGS = Settings()
 
 # Elasticsearch configuration
-ELASTICSEARCH_HOST = os.getenv('ELASTICSEARCH_HOST', 'localhost')
-ELASTICSEARCH_PORT = int(os.getenv('ELASTICSEARCH_PORT', 9200))
-ELASTICSEARCH_USER = os.getenv('ELASTICSEARCH_USER', None)
-ELASTICSEARCH_PASSWORD = os.getenv('ELASTICSEARCH_PASSWORD', None)
-ELASTICSEARCH_INDEX = os.getenv('ELASTICSEARCH_INDEX', 'mtg_cards')
+ELASTICSEARCH_HOST = _SETTINGS.elasticsearch_host
+ELASTICSEARCH_PORT = _SETTINGS.elasticsearch_port
+ELASTICSEARCH_USER = _SETTINGS.elasticsearch_user
+ELASTICSEARCH_PASSWORD = _SETTINGS.elasticsearch_password
+ELASTICSEARCH_INDEX = _SETTINGS.elasticsearch_index
 
 print(f"ELASTICSEARCH_HOST: {ELASTICSEARCH_HOST}")
 print(f"ELASTICSEARCH_PORT: {ELASTICSEARCH_PORT}")
 print(f"ELASTICSEARCH_USER: {ELASTICSEARCH_USER}")
 print(f"ELASTICSEARCH_PASSWORD: {ELASTICSEARCH_PASSWORD}")
 print(f"ELASTICSEARCH_INDEX: {ELASTICSEARCH_INDEX}")
-print(f"ELASTICSEARCH_USE_SSL: {os.getenv('ELASTICSEARCH_USE_SSL', 'false')}")
-print(f"ELASTICSEARCH_VERIFY_CERTS: {os.getenv('ELASTICSEARCH_VERIFY_CERTS', 'false')}")
+print(f"ELASTICSEARCH_USE_SSL: {_SETTINGS.elasticsearch_use_ssl}")
+print(f"ELASTICSEARCH_VERIFY_CERTS: {_SETTINGS.elasticsearch_verify_certs}")
 
 def create_elasticsearch_client():
     """Create and return an Elasticsearch client"""
     # Check if SSL is required (https)
-    use_ssl = os.getenv('ELASTICSEARCH_USE_SSL', 'false').lower() == 'true'
-    verify_certs = os.getenv('ELASTICSEARCH_VERIFY_CERTS', 'true').lower() == 'true'
+    use_ssl = _SETTINGS.elasticsearch_use_ssl
+    verify_certs = _SETTINGS.elasticsearch_verify_certs
     protocol = 'https' if use_ssl else 'http'
     
     # Build the connection URL

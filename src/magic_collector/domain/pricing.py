@@ -1,4 +1,4 @@
-"""The 24-hour price refresh rule (Scryfall updates prices once a day).
+"""Pure price rules. The 24-hour price refresh rule (Scryfall updates prices once a day).
 
 Timestamps are UTC ISO-8601 strings stored in ``cards.prices_updated_at``.
 """
@@ -36,17 +36,3 @@ def next_refresh_at(timestamps):
 def format_next_refresh(moment):
     return moment.strftime('%Y-%m-%d %H:%M UTC')
 
-
-def prices_to_store(cursor, card_id, new_prices_json):
-    """Apply the 24 h rule to one card being written to ``cards``.
-
-    Returns ``(prices_json, prices_updated_at, kept)``. A card refreshed less
-    than 24 h ago keeps its stored prices and timestamp (``kept`` is True);
-    otherwise the new prices are used and stamped now.
-    """
-    row = cursor.execute(
-        'SELECT prices, prices_updated_at FROM cards WHERE id = ?', (card_id,)
-    ).fetchone()
-    if row and is_price_fresh(row[1]):
-        return row[0], row[1], True
-    return new_prices_json, utc_now_iso(), False

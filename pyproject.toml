@@ -7,13 +7,22 @@ requires-python = ">=3.11.9"
 dependencies = [
     "flask==2.3.3",
     "requests==2.31.0",
-    "python-dotenv==1.0.0",
     "elasticsearch==8.11.0",
+    "pydantic-settings==2.15.0",
 ]
+
+[project.scripts]
+magic-collector = "magic_collector.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+# src: the package; scripts: loaders until ticket 14 turns them into CLI commands;
+# ".": the app.py compatibility shim.
+pythonpath = ["src", "scripts", "."]
 
 [dependency-groups]
 dev = [

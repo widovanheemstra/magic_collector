@@ -6,20 +6,19 @@ This script loads all cards using Scryfall's bulk data API for faster loading.
 
 import sqlite3
 import requests
-import scryfall_client
+from magic_collector.integrations import scryfall as scryfall_client
 import json
 import os
 import gzip
 from datetime import datetime
-from card_store import upsert_card
-from dotenv import load_dotenv
+from magic_collector.config import Settings
+from magic_collector.services.catalog_sync import upsert_card
 
 
 # Load environment variables from .env file
-load_dotenv()
 
 # Database configuration
-DATABASE = os.getenv('DATABASE', 'magic_collector.db')
+DATABASE = Settings().database_path
 
 def get_scryfall_sets():
     """Fetch all sets from Scryfall API"""

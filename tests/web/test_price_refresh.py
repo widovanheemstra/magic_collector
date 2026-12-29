@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import scryfall_client
+from magic_collector.integrations import scryfall as scryfall_client
 
 
 def _ago(hours):
@@ -130,7 +130,7 @@ def test_single_card_refresh_updates_stale_prices(client, db, sample_data, trans
 
 
 def test_set_sync_does_not_overwrite_fresh_prices(client, db, sample_data, monkeypatch):
-    import app as app_module
+    from magic_collector import legacy as app_module
     ember = sample_data.card_ids['ember']
     _stamp(db, ember, _ago(2))
     monkeypatch.setattr(app_module, 'get_cards_by_set', lambda code: [{
@@ -186,9 +186,9 @@ def test_single_card_refresh_of_stale_card_has_no_skip_note(
 
 def test_bulk_loader_stamps_new_cards_and_keeps_fresh_prices(
         client, db, seed, monkeypatch):
-    import os
     import load_bulk_cards
-    monkeypatch.setattr(load_bulk_cards, 'DATABASE', os.environ['DATABASE'])
+    from magic_collector import legacy as app_module
+    monkeypatch.setattr(load_bulk_cards, 'DATABASE', app_module.DATABASE)
     payload = {'id': 'bulk-1', 'name': 'Bulk Card', 'set': 'tst', 'set_name': 'Test Set',
                'prices': {'usd': '1.00'}}
 
@@ -205,7 +205,7 @@ def test_bulk_loader_stamps_new_cards_and_keeps_fresh_prices(
 
 
 def test_init_db_adds_prices_updated_at_to_an_existing_database(db):
-    import app as app_module
+    from magic_collector import legacy as app_module
     db.execute('ALTER TABLE cards DROP COLUMN prices_updated_at')
     db.commit()
 

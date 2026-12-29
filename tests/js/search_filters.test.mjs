@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-const helperPath = fileURLToPath(new URL('../../static/js/search-filters.js', import.meta.url));
+const helperPath = fileURLToPath(new URL('../../src/magic_collector/static/js/search-filters.js', import.meta.url));
 const sandbox = {};
 vm.runInNewContext(readFileSync(helperPath, 'utf8'), sandbox);
 const mcSetOptionMatches = sandbox.mcSetOptionMatches;
