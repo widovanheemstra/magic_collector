@@ -297,13 +297,6 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   background: var(--sf);
   display: block;
 }
-.mc-img-crop {
-  width: 100%;
-  object-fit: cover;
-  border-radius: 0;
-  background: var(--sf);
-  display: block;
-}
 .mc-img-thumb { border-radius: var(--card-radius); background: var(--sf); display: block; }
 
 .mc-grid { display: grid; gap: 18px 16px; }
