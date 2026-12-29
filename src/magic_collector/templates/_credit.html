@@ -1,0 +1,6 @@
+{# Credit for a tile image that came from a card (Scryfall terms C9). #}
+{% macro image_credit(tile, tag='span', extra='') -%}
+{%- if tile.image_url and tile.image_card_id -%}
+<{{ tag }} class="mc-credit{{ extra }}">{% if tile.image_artist %}Illustrated by {{ tile.image_artist }} · {% endif %}© Wizards of the Coast</{{ tag }}>
+{%- endif -%}
+{%- endmacro %}

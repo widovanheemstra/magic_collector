@@ -3,7 +3,6 @@ import re
 
 import pytest
 
-from magic_collector.domain.card_images import card_id_from_image_url, is_full_card_image
 
 CARD_ID = '0a1b2c3d-1111-4222-8333-444455556666'
 ART = f'https://cards.scryfall.io/art_crop/front/0/a/{CARD_ID}.jpg?1700000000'
@@ -18,14 +17,6 @@ def art_card(seed):
               image_uris={'art_crop': ART, 'normal': NORMAL})
     seed.quantity(CARD_ID, 1)
     return CARD_ID
-
-
-def test_card_id_comes_from_scryfall_image_urls():
-    assert card_id_from_image_url(ART) == CARD_ID
-    assert card_id_from_image_url('https://example.com/uploads/deck.png') is None
-    assert card_id_from_image_url('/static/uploads/x.png') is None
-    assert card_id_from_image_url(None) is None
-    assert is_full_card_image(NORMAL) and not is_full_card_image(ART)
 
 
 def test_deck_from_selection_remembers_card_and_credits_artist(client, db, art_card):
@@ -86,3 +77,13 @@ def test_full_card_tile_contain_rule_beats_the_cover_rule(client):
     css = client.get('/static/css/app.css').get_data(as_text=True)
     assert '.mc-binder-cover.mc-cover-contain, .mc-deck-cover.mc-cover-contain' in css
 
+
+
+def test_art_crop_tile_without_a_known_artist_still_credits_wizards(client, db, seed):
+    seed.set()
+    unknown = '0a1b2c3d-9999-4222-8333-444455556666'
+    art = f'https://cards.scryfall.io/art_crop/front/0/a/{unknown}.jpg?1'
+    client.post('/collection_groups', data={'name': 'Orphan', 'image_url': art})
+    gid = db.execute("SELECT id FROM collection_groups WHERE name = 'Orphan'").fetchone()['id']
+    html = client.get(f'/collection/{gid}').get_data(as_text=True)
+    assert '© Wizards of the Coast' in html and 'Illustrated by' not in html

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_credit.html" import image_credit %}
 
 {% block title %}{{ deck.name }} - Magic Collector{% endblock %}
 
@@ -26,7 +27,7 @@
                 {%- if deck.value %} · {{ currency_symbol }}{{ "%.2f"|format(deck.value) }}{% endif -%}
             </span>
         </div>
-        {% if deck.image_url and deck.image_artist %}<p class="mc-credit mb-0">Illustrated by {{ deck.image_artist }} · © Wizards of the Coast</p>{% endif %}
+        {{ image_credit(deck, 'p', ' mb-0') }}
     </div>
     </div>
     <div class="mc-db-head-actions">

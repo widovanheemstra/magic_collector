@@ -95,6 +95,8 @@ def test_upgrade_adopts_a_pre_alembic_database_without_touching_data(tmp_path):
 
     after = _dump(path)
     # Revision 0002 appends collection_groups.image_card_id (NULL here); nothing else changes.
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute('SELECT image_card_id FROM collection_groups').fetchall() == [(None,)]
     after['collection_groups'] = [row[:-1] for row in after['collection_groups']]
     assert after == before
     assert migrate.is_current(_url(tmp_path))

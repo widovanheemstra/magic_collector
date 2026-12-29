@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_credit.html" import image_credit %}
 
 {% block title %}Collection - Magic Collector{% endblock %}
 
@@ -49,7 +50,7 @@
             <span class="mc-binder-cover mc-binder-cover-empty"></span>
             {% endif %}
             <span class="mc-binder-name">{{ g.name }}</span>
-            {% if g.image_artist %}<span class="mc-credit">Illustrated by {{ g.image_artist }} · © Wizards of the Coast</span>{% endif %}
+            {{ image_credit(g) }}
             <span class="mc-binder-meta">{{ g.unique_count }} unique · {{ g.total_qty }} cards
                 {% if g.value %}<span class="mc-binder-value">{{ currency_symbol }}{{ "%.2f"|format(g.value) }}</span>{% endif %}
             </span>
