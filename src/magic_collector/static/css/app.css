@@ -462,6 +462,18 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 
 .mc-main { flex: 1; min-width: 0; padding: 28px 36px; }
 
+/* Legal footer: in normal flow at the end of the page, never covers content. */
+.mc-legal {
+  margin-top: 40px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ln);
+  color: var(--mu);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.mc-legal p { margin: 0 0 4px; }
+.mc-legal a { color: inherit; text-decoration: underline; }
+
 /* ── Mobile tab bar ───────────────────────────────────────────────────── */
 
 .mc-tabbar { display: none; }

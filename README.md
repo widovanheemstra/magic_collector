@@ -290,6 +290,12 @@ All Scryfall requests go through `src/magic_collector/integrations/scryfall.py`.
 - Deck editing and management
 - Card name validation
 
+## Legal
+
+Magic Collector is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+
+Card data and images provided by [Scryfall](https://scryfall.com). Prices are estimates; no guarantee.
+
 ## Notes
 
 - The application fetches data from the Scryfall API on demand

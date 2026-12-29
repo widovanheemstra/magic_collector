@@ -110,6 +110,15 @@
         {% include "_sidebar.html" %}
         <main class="mc-main" id="spaContent">
             {% block content %}{% endblock %}
+            <footer class="mc-legal">
+                <p>Magic Collector is unofficial Fan Content permitted under the
+                    <a href="https://company.wizards.com/en/legal/fancontentpolicy" target="_blank" rel="noopener noreferrer">Fan Content Policy</a>.
+                    Not approved/endorsed by Wizards. Portions of the materials used are property of
+                    Wizards of the Coast. ©Wizards of the Coast LLC.</p>
+                <p>Card data and images provided by
+                    <a href="https://scryfall.com" target="_blank" rel="noopener noreferrer">Scryfall</a>.
+                    Prices are estimates; no guarantee.</p>
+            </footer>
         </main>
     </div>
     {% include "_tabbar.html" %}
