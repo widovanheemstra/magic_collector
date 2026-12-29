@@ -24,4 +24,3 @@
 May be split per page into several PRs; keep the ticket open until all pages are done.
 
 ## Comments
-

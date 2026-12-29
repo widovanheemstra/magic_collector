@@ -26,4 +26,3 @@
 Removing the images from the git history (ticket 31).
 
 ## Comments
-

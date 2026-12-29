@@ -2,6 +2,7 @@ __pycache__/
 *.py[codz]
 *$py.class
 magic_collector.db
+magic_collector.db.bak
 .idea/
 .DS_Store
 .env

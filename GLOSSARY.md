@@ -123,4 +123,3 @@ _Avoid_: API
 **Bulk data**:
 Scryfall's full card dataset, pulled by the bulk loader script rather than the web app.
 _Avoid_: dump, snapshot
-

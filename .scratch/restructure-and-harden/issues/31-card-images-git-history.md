@@ -15,4 +15,3 @@
 - [ ] If (b): owner changes the repository visibility on GitHub
 
 ## Comments
-

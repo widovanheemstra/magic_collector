@@ -25,4 +25,3 @@
 - [ ] Complies with C1–C14 (spec §Compliance); no new violation introduced
 
 ## Comments
-
