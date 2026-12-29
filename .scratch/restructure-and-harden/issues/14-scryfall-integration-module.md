@@ -23,3 +23,5 @@
 
 ## Comments
 
+
+- Ticket 02 added `card_store.py` at the repo root: `upsert_card` plus the `save_legalities_history` / `save_card_keywords` / `save_prices_history` helpers, shared by `app.py` and `load_bulk_cards.py`. This is the seed of `services/catalog_sync.py` (upsert) and `repositories/history.py` (history writes); move it there and delete the root file.

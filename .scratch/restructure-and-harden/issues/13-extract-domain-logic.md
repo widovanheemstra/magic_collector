@@ -20,3 +20,5 @@
 
 ## Comments
 
+
+- Ticket 02 added `price_freshness.py` at the repo root (pure 24 h rule helpers; the package does not exist until ticket 11). Move it to `domain/pricing.py`, keeping `prices_to_store` (which takes a cursor) in the repository/service layer.

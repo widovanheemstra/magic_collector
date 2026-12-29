@@ -88,7 +88,7 @@ def upsert_card(cursor, card_data, set_code=None):
         cursor, card_id, json.dumps(card_data.get('prices', {})))
 
     cursor.execute(_UPSERT_SQL, (
-        card_id, card_name, mana_cost, card_data.get('cmc', 0), type_line,
+        card_id, card_name, mana_cost, card_data.get('cmc'), type_line,
         oracle_text, card_data.get('power'), card_data.get('toughness'),
         json.dumps(card_data.get('colors', [])),
         json.dumps(card_data.get('color_identity', [])),
@@ -99,7 +99,7 @@ def upsert_card(cursor, card_data, set_code=None):
         json.dumps(card_data.get('finishes', [])),
         card_data.get('oversized', False), card_data.get('promo', False),
         card_data.get('reprint', False), card_data.get('variation', False),
-        card_data.get('set_id'), set_code or card_data.get('set', ''),
+        card_data.get('set_id'), set_code or card_data.get('set'),
         card_data.get('set_name'), card_data.get('collector_number'),
         card_data.get('rarity'), card_data.get('artist'),
         card_data.get('border_color'), card_data.get('frame'),
