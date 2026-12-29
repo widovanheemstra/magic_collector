@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from magic_collector import db
 from magic_collector.schemas.requests import CardPickerQuery, SearchQuery
 from magic_collector.services import search
-from magic_collector.web.blueprints.settings import current_currency
+from magic_collector.web.context import current_currency
 from magic_collector.web.validation import json_errors
 
 bp = Blueprint("search", __name__)

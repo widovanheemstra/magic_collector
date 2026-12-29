@@ -44,11 +44,16 @@ def format_next_refresh(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%d %H:%M UTC")
 
 
+def price_key(currency: str) -> str:
+    """The Scryfall ``prices`` key of a display currency: ``"eur"`` for EUR, else ``"usd"``."""
+    return "eur" if currency == "EUR" else "usd"
+
+
 def price_from_json(prices_json: Any, is_foil: bool = False, currency: str = "USD") -> float | None:
     """Extract the appropriate price from a prices JSON blob, as text or already decoded (foil/non-foil, USD/EUR)."""
     if not prices_json:
         return None
-    currency_key = "eur" if currency == "EUR" else "usd"
+    currency_key = price_key(currency)
     prices = parse_json_or_none(prices_json)
     if not isinstance(prices, dict):
         return None

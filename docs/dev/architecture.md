@@ -43,7 +43,7 @@ Layers point one way: web -> services -> repositories -> database, and everythin
 | `decklist.py` | `parse_decklist_text`, `parse_bulk_add_line` |
 | `deck_rules.py` | format expectations, `deck_warnings`, deck rows and value, grouping, mana curve |
 
-A function that once took a `cursor` is split: the query stays out of `domain/` (in `services/pricing.py` for the twin price lookup; in `services/decks.py` for the deck warnings and colour letters) and hands plain values to the pure function. A test (`tests/domain/test_purity.py`) fails if `domain/` imports Flask, SQLAlchemy, sqlite3 or requests. `domain/` is type-checked with mypy strict flags and its public functions need docstrings (ruff `D` (Google style)).
+A function that once took a `cursor` is split: the query stays out of `domain/` (in `services/pricing.py` for the twin price lookup; in `services/deck_pages.py` for the deck warnings and colour letters) and hands plain values to the pure function. A test (`tests/domain/test_purity.py`) fails if `domain/` imports Flask, SQLAlchemy, sqlite3 or requests. `domain/` is type-checked with mypy strict flags and its public functions need docstrings (ruff `D` (Google style)).
 
 See [scryfall.md](scryfall.md) for the Scryfall client, payload models, limits and the bulk loader.
 

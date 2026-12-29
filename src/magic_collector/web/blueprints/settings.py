@@ -2,24 +2,21 @@
 
 import logging
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, redirect, render_template, request, url_for
 from flask.typing import ResponseReturnValue
 from pydantic import ValidationError
 from werkzeug.wrappers import Response
 
 from magic_collector import db
-from magic_collector.schemas.requests import CurrencyChoice, ThemeChoice, field_errors
+from magic_collector.schemas.requests import CurrencyChoice, ThemeChoice
 from magic_collector.schemas.responses import DatabaseStatsResponse, MessageResponse
 from magic_collector.services import database_stats, preferences
+from magic_collector.web.context import current_currency
+from magic_collector.web.validation import flash_invalid
 
 logger = logging.getLogger(__name__)
 
 bp = Blueprint("settings", __name__)
-
-
-def current_currency() -> str:
-    """Display currency for the current request (used by other surfaces until they move)."""
-    return preferences.get_currency(db.get_session(), cookie=request.cookies.get("currency"))
 
 
 @bp.app_context_processor
@@ -38,18 +35,13 @@ def _back() -> Response:
     return redirect(request.referrer or url_for("catalog.index"))
 
 
-def _flash_invalid(exc: ValidationError) -> None:
-    for error in field_errors(exc):
-        flash(f"Invalid {error.field}: {error.message}", "error")
-
-
 @bp.route("/set_currency/<currency>")
 def set_currency(currency: str) -> ResponseReturnValue:
     """Persist the display currency and return to the referring page."""
     try:
         choice = CurrencyChoice.model_validate({"currency": currency})
     except ValidationError as exc:
-        _flash_invalid(exc)
+        flash_invalid(exc)
         return _back()
     preferences.save_currency(db.get_session(), choice.currency)
     resp = _back()
@@ -64,7 +56,7 @@ def set_theme(theme: str) -> ResponseReturnValue:
     try:
         choice = ThemeChoice.model_validate({"theme": theme})
     except ValidationError as exc:
-        _flash_invalid(exc)
+        flash_invalid(exc)
         return _back()
     preferences.save_theme(db.get_session(), choice.theme)
     return _back()

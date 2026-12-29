@@ -95,8 +95,31 @@ def test_refresh_card_escapes_the_card_id(client, scryfall):
         ("/api/selection/collection/add", {"card_ids": ["x" * 65]}, "card_ids"),
         ("/api/selection/collection/add", {"card_ids": ["bad id!"]}, "card_ids"),
         ("/api/selection/collection/add", {"card_ids": [f"c{i}" for i in range(1001)]}, "card_ids"),
+        ("/api/selection/collection/add", {"card_ids": "abc"}, "card_ids"),
         ("/add_deck", {"name": "  "}, "name"),
     ],
 )
 def test_selection_and_deck_input_is_validated(client, url, body, field):
     assert field in _errors(client.post(url, json=body))
+
+
+@pytest.mark.parametrize(
+    ("args", "field"),
+    [
+        ({"cmc": "abc"}, "cmc"),
+        ({"price_min": "-1"}, "price_min"),
+        ({"price_max": "lots"}, "price_max"),
+        ({"rarity": "legendary"}, "rarity"),
+        ({"colors": "X"}, "colors"),
+        ({"color_mode": "rainbow"}, "color_mode"),
+        ({"page": "0"}, "page"),
+    ],
+)
+def test_deck_advanced_search_rejects_bad_filters_with_field_errors(client, args, field):
+    resp = client.get("/api/deck_advanced_search", query_string=args)
+    assert any(f.startswith(field) for f in _errors(resp))
+
+
+def test_search_page_stays_lenient_about_bad_filters(client, sample_data):
+    resp = client.get("/search", query_string={"cmc": "abc", "rarity": "legendary", "page": "0"})
+    assert resp.status_code == 200

@@ -4,12 +4,12 @@ import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
 from magic_collector.domain.card_images import card_image_uris
 from magic_collector.domain.card_names import normalize_card_name
+from magic_collector.domain.pricing import price_key
 from magic_collector.repositories import search as repo
 from magic_collector.schemas.requests import SEARCH_PAGE_SIZE, CardPickerQuery, SearchQuery
 from magic_collector.schemas.responses import (
@@ -46,39 +46,6 @@ def _engine_label(session: Session) -> str:
     return _ENGINE_LABELS.get(name, name)
 
 
-def _filters_qs(query: SearchQuery) -> Callable[..., str]:
-    """A function building the query string that keeps every filter (for paging links)."""
-
-    def build(**overrides: str | None) -> str:
-        base: dict[str, str] = {}
-        if query.card_name:
-            base["name"] = query.card_name
-        if query.card_text:
-            base["text"] = query.card_text
-        if query.card_type:
-            base["type"] = query.card_type
-        if query.abilities:
-            base["abilities"] = query.abilities
-        base.update(
-            {
-                "q": query.q,
-                "set": ",".join(query.sets),
-                "rarity": ",".join(query.rarities),
-                "colors": ",".join(query.colors),
-                "cmc": query.cmc_raw,
-                "price_min": query.price_min_raw,
-                "price_max": query.price_max_raw,
-                "owned": "1" if query.owned else "",
-            }
-        )
-        if query.color_mode != "exact":
-            base["color_mode"] = query.color_mode
-        base.update({k: v for k, v in overrides.items() if v is not None})
-        return urlencode({k: v for k, v in base.items() if v})
-
-    return build
-
-
 def run_search(
     session: Session,
     query: SearchQuery,
@@ -88,15 +55,15 @@ def run_search(
     owner: int | None = None,
 ) -> SearchResults:
     """Run a search; the requested page is clamped to the last page."""
-    price_key = "eur" if currency == "EUR" else "usd"
+    key = price_key(currency)
     page = repo.search_cards(
-        session, query, price_key=price_key, page=query.page, per_page=per_page, owner=owner
+        session, query, price_key=key, page=query.page, per_page=per_page, owner=owner
     )
     total_pages = max(1, (page.total + per_page - 1) // per_page)
     current = min(query.page, total_pages)
     if current != query.page:  # the page asked for is past the end: show the last one
         page = repo.search_cards(
-            session, query, price_key=price_key, page=current, per_page=per_page, owner=owner
+            session, query, price_key=key, page=current, per_page=per_page, owner=owner
         )
     return SearchResults(
         query=query,
@@ -106,7 +73,7 @@ def run_search(
         per_page=per_page,
         total_pages=total_pages,
         engine=_engine_label(session),
-        filters_qs=_filters_qs(query),
+        filters_qs=query.query_string,
     )
 
 

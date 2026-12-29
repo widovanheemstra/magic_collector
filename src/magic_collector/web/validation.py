@@ -1,16 +1,38 @@
-"""Turn a failed input parse into the answer the caller expects."""
+"""Parse request input into schemas and turn failures into the answer the caller expects."""
 
-from flask import flash, jsonify
+from typing import Any
+
+from flask import flash, jsonify, request
 from flask.typing import ResponseReturnValue
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from magic_collector.schemas.requests import field_errors
-from magic_collector.schemas.responses import ErrorsResponse
+from magic_collector.schemas.responses import ErrorsResponse, MessageResponse
+from magic_collector.services.errors import ServiceError
+
+
+def json_body() -> dict[str, Any]:
+    """The request's JSON object, or ``{}`` when the body is missing or not an object.
+
+    An empty body then fails on the missing fields instead of crashing.
+    """
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
+
+
+def parse_json[Model: BaseModel](model: type[Model]) -> Model:
+    """Validate the JSON body into ``model``; raises ``ValidationError``."""
+    return model.model_validate(json_body())
 
 
 def json_errors(exc: ValidationError) -> ResponseReturnValue:
     """HTTP 400 with ``{"errors": [{field, message}, ...]}`` for a JSON route."""
     return jsonify(ErrorsResponse.from_validation(exc).model_dump()), 400
+
+
+def service_failure(error: ServiceError) -> ResponseReturnValue:
+    """``{"success": false, "message": ...}`` with the status the service chose."""
+    return jsonify(MessageResponse(success=False, message=error.message).model_dump()), error.status
 
 
 def flash_invalid(exc: ValidationError) -> None:

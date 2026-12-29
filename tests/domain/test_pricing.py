@@ -7,6 +7,7 @@ from magic_collector.domain.pricing import (
     next_refresh_at,
     price_from_json,
     price_from_twins,
+    price_key,
     resolve_card_price,
 )
 
@@ -69,3 +70,9 @@ def test_line_total_values_both_finishes_and_ignores_missing_prices():
     assert line_total(2.0, 3, 5.0, 1) == 11.0
     assert line_total(None, 3, 5.0, 2) == 10.0
     assert line_total(None, 3, None, 2) == 0
+
+
+def test_price_key_maps_eur_and_defaults_to_usd():
+    assert price_key("EUR") == "eur"
+    assert price_key("USD") == "usd"
+    assert price_key("GBP") == "usd"

@@ -7,6 +7,7 @@ message (HTML) or ``{"errors": [...]}`` (JSON) with :func:`field_errors`.
 import re
 from collections.abc import Iterable
 from typing import Literal, Protocol
+from urllib.parse import urlencode
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -227,6 +228,27 @@ def _number(raw: str) -> float | None:
         return None
 
 
+def _blank_is_none(value: object) -> object:
+    return None if isinstance(value, str) and not value.strip() else value
+
+
+class _StrictSearchArgs(BaseModel):
+    """The checks :meth:`SearchQuery.from_args` applies with ``strict=True`` (JSON routes)."""
+
+    cmc: float | None = Field(default=None, ge=0)
+    price_min: float | None = Field(default=None, ge=0)
+    price_max: float | None = Field(default=None, ge=0)
+    rarity: list[Literal["common", "uncommon", "rare", "mythic"]] = Field(default_factory=list)
+    colors: list[Literal["W", "U", "B", "R", "G", "C"]] = Field(default_factory=list)
+    color_mode: Literal["exact", "commander", "any"] | None = None
+    page: int | None = Field(default=None, ge=1)
+
+    @field_validator("cmc", "price_min", "price_max", "color_mode", "page", mode="before")
+    @classmethod
+    def _blank(cls, value: object) -> object:
+        return _blank_is_none(value)
+
+
 class SearchQuery(BaseModel):
     """Every filter of ``/search`` and the deck builder's advanced search.
 
@@ -266,9 +288,60 @@ class SearchQuery(BaseModel):
         """Upper price bound, or None."""
         return _number(self.price_max_raw)
 
+    def query_string(self, **overrides: str | None) -> str:
+        """The query string that keeps every filter, with ``overrides`` applied (paging links)."""
+        base: dict[str, str] = {}
+        if self.card_name:
+            base["name"] = self.card_name
+        if self.card_text:
+            base["text"] = self.card_text
+        if self.card_type:
+            base["type"] = self.card_type
+        if self.abilities:
+            base["abilities"] = self.abilities
+        base.update(
+            {
+                "q": self.q,
+                "set": ",".join(self.sets),
+                "rarity": ",".join(self.rarities),
+                "colors": ",".join(self.colors),
+                "cmc": self.cmc_raw,
+                "price_min": self.price_min_raw,
+                "price_max": self.price_max_raw,
+                "owned": "1" if self.owned else "",
+            }
+        )
+        if self.color_mode != "exact":
+            base["color_mode"] = self.color_mode
+        base.update({k: v for k, v in overrides.items() if v is not None})
+        return urlencode({k: v for k, v in base.items() if v})
+
     @classmethod
-    def from_args(cls, args: QueryArgs) -> "SearchQuery":
-        """Parse a query string: set, rarity and colour lists accept repeats and commas."""
+    def from_args(cls, args: QueryArgs, *, strict: bool = False) -> "SearchQuery":
+        """Parse a query string: set, rarity and colour lists accept repeats and commas.
+
+        Lenient by default (the ``/search`` page ignores a bad value). With
+        ``strict=True`` a bad number, page, rarity, colour or colour mode raises
+        ``ValidationError`` with one field error each, for the JSON routes.
+        """
+        if strict:
+            raw_colors_strict = args.getlist("colors") or (
+                [args.get("colors") or ""] if args.get("colors") else []
+            )
+            _StrictSearchArgs.model_validate(
+                {
+                    "cmc": args.get("cmc"),
+                    "price_min": args.get("price_min"),
+                    "price_max": args.get("price_max"),
+                    "rarity": [t.lower() for t in _tokens(args.getlist("rarity"))],
+                    "colors": [
+                        "C" if t.upper() == "COLORLESS" else t.upper()
+                        for t in _tokens(raw_colors_strict)
+                    ],
+                    "color_mode": (args.get("color_mode") or "").strip().lower(),
+                    "page": args.get("page"),
+                }
+            )
         mode = (args.get("color_mode") or "exact").strip().lower()
         raw_colors = args.getlist("colors")
         if not raw_colors and args.get("colors"):
@@ -349,8 +422,10 @@ class SelectionRequest(BaseModel):
     @field_validator("card_ids", mode="before")
     @classmethod
     def _clean_ids(cls, value: object) -> object:
-        if not isinstance(value, list):
+        if value is None:
             return []
+        if not isinstance(value, list):
+            return value  # not a list: pydantic reports a field error
         seen: dict[str, None] = {}
         for item in value:
             if item:

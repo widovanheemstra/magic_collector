@@ -1,12 +1,10 @@
 """Collection surface: the pool, binders as views, quantities, price refresh and bulk add."""
 
 from collections.abc import Callable
-from typing import Any
 
 from flask import (
     Blueprint,
     Response,
-    jsonify,
     redirect,
     render_template,
     request,
@@ -29,20 +27,16 @@ from magic_collector.schemas.requests import (
 from magic_collector.schemas.responses import AddedResponse, MessageResponse, QuantityResponse
 from magic_collector.services import bulk_add, collection, price_refresh
 from magic_collector.services.collection import SORT_MODES, VIEW_STYLES, BinderError
-from magic_collector.web.blueprints.settings import current_currency
+from magic_collector.web.context import current_currency
 from magic_collector.web.uploads import save_group_image
-from magic_collector.web.validation import flash_invalid, json_errors
+from magic_collector.web.validation import (
+    flash_invalid,
+    json_body,
+    json_errors,
+    service_failure,
+)
 
 bp = Blueprint("collection", __name__)
-
-
-def _json_body() -> dict[str, Any]:
-    body = request.get_json(silent=True)
-    return body if isinstance(body, dict) else {}
-
-
-def _failure(error: BinderError) -> ResponseReturnValue:
-    return jsonify(MessageResponse(success=False, message=error.message).model_dump()), error.status
 
 
 # --- Quantities -------------------------------------------------------------------
@@ -52,7 +46,7 @@ def _failure(error: BinderError) -> ResponseReturnValue:
 def add_to_collection() -> ResponseReturnValue:
     """Add copies of a printing to the pool (and to a binder when one is given)."""
     try:
-        body = AddToCollectionRequest.model_validate(_json_body())
+        body = AddToCollectionRequest.model_validate(json_body())
     except ValidationError as exc:
         return json_errors(exc)
     with db.unit_of_work() as session:
@@ -72,7 +66,7 @@ def add_to_collection() -> ResponseReturnValue:
 def update_collection_quantity() -> ResponseReturnValue:
     """Set the exact pool quantity of a card in one finish (0 removes it)."""
     try:
-        body = UpdateQuantityRequest.model_validate(_json_body())
+        body = UpdateQuantityRequest.model_validate(json_body())
     except ValidationError as exc:
         return json_errors(exc)
     with db.unit_of_work() as session:
@@ -194,7 +188,7 @@ def _binder_card(
     """Run a binder membership change for the card id in the JSON body or form."""
     try:
         body = BinderCardRequest.model_validate(
-            _json_body() or {"card_id": request.form.get("card_id")}
+            json_body() or {"card_id": request.form.get("card_id")}
         )
     except ValidationError as exc:
         return json_errors(exc)
@@ -202,7 +196,7 @@ def _binder_card(
         with db.unit_of_work() as session:
             action(session, group_id, body.card_id)
     except BinderError as error:
-        return _failure(error)
+        return service_failure(error)
     return MessageResponse(success=True, message=success_message).model_dump()
 
 
@@ -245,7 +239,7 @@ def delete_collection_group(group_id: int) -> ResponseReturnValue:
         with db.unit_of_work() as session:
             collection.delete_binder(session, group_id)
     except BinderError as error:
-        return _failure(error)
+        return service_failure(error)
     return MessageResponse(success=True, message="Group deleted").model_dump()
 
 
@@ -256,7 +250,7 @@ def delete_collection_group(group_id: int) -> ResponseReturnValue:
 def resolve_cards() -> ResponseReturnValue:
     """Parse and resolve bulk-add lines into a preview list."""
     try:
-        body = ResolveCardsRequest.model_validate(_json_body())
+        body = ResolveCardsRequest.model_validate(json_body())
     except ValidationError as exc:
         return json_errors(exc)
     result = bulk_add.resolve_lines(db.get_session(), body.lines, body.force_foil)
@@ -267,14 +261,14 @@ def resolve_cards() -> ResponseReturnValue:
 def bulk_add_cards() -> ResponseReturnValue:
     """Add resolved cards to a binder (additive; merges into existing pool rows)."""
     try:
-        body = BulkAddRequest.model_validate(_json_body())
+        body = BulkAddRequest.model_validate(json_body())
     except ValidationError as exc:
         return json_errors(exc)
     try:
         with db.unit_of_work() as session:
             added = bulk_add.bulk_add(session, body.group_id, list(body.cards))
     except BinderError as error:
-        return _failure(error)
+        return service_failure(error)
     return AddedResponse(
         added=added, message=f"Added {added} card{'s' if added != 1 else ''}"
     ).model_dump()

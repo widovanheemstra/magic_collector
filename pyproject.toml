@@ -11,6 +11,12 @@ dependencies = [
     "pydantic-settings==2.15.0",
     "sqlalchemy==2.1.10",
     "alembic==1.20.1",
+    "flask-wtf>=1.3.0",
+    "flask-login>=0.6.3",
+    "argon2-cffi>=25.1.0",
+    "flask-limiter>=4.1.1",
+    "pillow>=13.0.0",
+    "waitress>=3.0.2",
 ]
 
 [project.scripts]
@@ -92,6 +98,7 @@ module = [
     "magic_collector.services.search",
     "magic_collector.services.selection",
     "magic_collector.services.decks",
+    "magic_collector.services.deck_pages",
     "magic_collector.services.errors",
 ]
 disallow_untyped_defs = true

@@ -17,7 +17,7 @@ from magic_collector.schemas.responses import (
     NamesResponse,
 )
 from magic_collector.services import catalog, catalog_sync
-from magic_collector.web.blueprints.settings import current_currency
+from magic_collector.web.context import current_currency
 from magic_collector.web.validation import json_errors
 
 logger = logging.getLogger(__name__)
