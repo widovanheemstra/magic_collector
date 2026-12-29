@@ -2,6 +2,7 @@
 
 Timestamps are UTC ISO-8601 strings stored in ``cards.prices_updated_at``.
 """
+
 from datetime import datetime, timedelta, timezone
 
 PRICE_REFRESH_INTERVAL = timedelta(hours=24)
@@ -34,5 +35,4 @@ def next_refresh_at(timestamps):
 
 
 def format_next_refresh(moment):
-    return moment.strftime('%Y-%m-%d %H:%M UTC')
-
+    return moment.strftime("%Y-%m-%d %H:%M UTC")

@@ -46,41 +46,47 @@ def transport(monkeypatch):
     responses = []
 
     def fake_request(method, url, **kwargs):
-        calls.append({'method': method, 'url': url, **kwargs})
+        calls.append({"method": method, "url": url, **kwargs})
         item = responses.pop(0) if responses else FakeResponse()
         if isinstance(item, Exception):
             raise item
         return item
 
-    monkeypatch.setattr(sc.requests, 'request', fake_request)
+    monkeypatch.setattr(sc.requests, "request", fake_request)
     fake_request.calls = calls
     fake_request.responses = responses
     return fake_request
 
 
-def _call(clock, limiter, path='/sets', method='GET', **kw):
+def _call(clock, limiter, path="/sets", method="GET", **kw):
     return sc.request(method, path, limiter=limiter, sleep=clock.sleep, **kw)
 
 
 def test_every_request_sends_user_agent_accept_and_timeout(clock, limiter, transport):
-    _call(clock, limiter, '/sets')
+    _call(clock, limiter, "/sets")
     sent = transport.calls[0]
-    assert sent['url'] == 'https://api.scryfall.com/sets'
-    assert sent['headers']['Accept'] == 'application/json'
-    assert sent['headers']['User-Agent'].startswith('MagicCollector/')
-    assert sent['headers']['User-Agent'] != 'MagicCollector/'
-    assert sent['timeout'] == 30
+    assert sent["url"] == "https://api.scryfall.com/sets"
+    assert sent["headers"]["Accept"] == "application/json"
+    assert sent["headers"]["User-Agent"].startswith("MagicCollector/")
+    assert sent["headers"]["User-Agent"] != "MagicCollector/"
+    assert sent["timeout"] == 30
 
 
 def test_full_next_page_url_is_used_as_is(clock, limiter, transport):
-    url = 'https://api.scryfall.com/cards/search?q=set%3Alea&page=2'
+    url = "https://api.scryfall.com/cards/search?q=set%3Alea&page=2"
     _call(clock, limiter, url)
-    assert transport.calls[0]['url'] == url
+    assert transport.calls[0]["url"] == url
 
 
-@pytest.mark.parametrize('path', [
-    '/cards/search?q=set:lea', '/cards/named?exact=x', '/cards/random', '/cards/collection',
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/cards/search?q=set:lea",
+        "/cards/named?exact=x",
+        "/cards/random",
+        "/cards/collection",
+    ],
+)
 def test_slow_endpoints_wait_500ms(clock, limiter, transport, path):
     _call(clock, limiter, path)
     _call(clock, limiter, path)
@@ -88,13 +94,13 @@ def test_slow_endpoints_wait_500ms(clock, limiter, transport, path):
 
 
 def test_manifest_waits_6_seconds(clock, limiter, transport):
-    _call(clock, limiter, '/cards/manifest')
-    _call(clock, limiter, '/cards/manifest')
+    _call(clock, limiter, "/cards/manifest")
+    _call(clock, limiter, "/cards/manifest")
     assert clock.sleeps == [pytest.approx(6.0)]
 
 
 def test_other_endpoints_wait_100ms(clock, limiter, transport):
-    for path in ('/sets', '/bulk-data', '/cards/abc-123'):
+    for path in ("/sets", "/bulk-data", "/cards/abc-123"):
         clock.sleeps.clear()
         limiter.reset()
         _call(clock, limiter, path)
@@ -103,50 +109,50 @@ def test_other_endpoints_wait_100ms(clock, limiter, transport):
 
 
 def test_groups_are_tracked_separately(clock, limiter, transport):
-    _call(clock, limiter, '/cards/search?q=a')
-    _call(clock, limiter, '/sets')
+    _call(clock, limiter, "/cards/search?q=a")
+    _call(clock, limiter, "/sets")
     assert clock.sleeps == []
 
 
 def test_elapsed_time_counts_towards_the_interval(clock, limiter, transport):
-    _call(clock, limiter, '/cards/search?q=a')
+    _call(clock, limiter, "/cards/search?q=a")
     clock.now += 0.3
-    _call(clock, limiter, '/cards/search?q=a')
+    _call(clock, limiter, "/cards/search?q=a")
     assert clock.sleeps == [pytest.approx(0.2)]
 
 
 def test_429_waits_30_seconds_then_retries(clock, limiter, transport):
     transport.responses[:] = [FakeResponse(429), FakeResponse(200)]
-    response = _call(clock, limiter, '/sets')
+    response = _call(clock, limiter, "/sets")
     assert response.status_code == 200
     assert len(transport.calls) == 2
     assert 30 in clock.sleeps
 
 
 def test_429_honours_longer_retry_after(clock, limiter, transport):
-    transport.responses[:] = [FakeResponse(429, {'Retry-After': '75'}), FakeResponse(200)]
-    _call(clock, limiter, '/sets')
+    transport.responses[:] = [FakeResponse(429, {"Retry-After": "75"}), FakeResponse(200)]
+    _call(clock, limiter, "/sets")
     assert 75 in clock.sleeps
 
 
 def test_repeated_429_raises_after_two_retries(clock, limiter, transport):
     transport.responses[:] = [FakeResponse(429)] * 5
     with pytest.raises(sc.ScryfallRateLimited):
-        _call(clock, limiter, '/sets')
+        _call(clock, limiter, "/sets")
     assert len(transport.calls) == 3
     assert clock.sleeps.count(30) == 2
 
 
 def test_network_error_becomes_scryfall_error(clock, limiter, transport):
-    transport.responses[:] = [requests.Timeout('slow')]
+    transport.responses[:] = [requests.Timeout("slow")]
     with pytest.raises(sc.ScryfallNetworkError) as exc:
-        _call(clock, limiter, '/sets')
+        _call(clock, limiter, "/sets")
     assert isinstance(exc.value, sc.ScryfallError)
 
 
 def test_http_errors_are_left_to_the_caller(clock, limiter, transport):
     transport.responses[:] = [FakeResponse(404)]
-    assert _call(clock, limiter, '/cards/x').status_code == 404
+    assert _call(clock, limiter, "/cards/x").status_code == 404
 
 
 def test_download_sends_headers(monkeypatch):
@@ -156,22 +162,27 @@ def test_download_sends_headers(monkeypatch):
         seen.update(kwargs, url=url)
         return FakeResponse()
 
-    monkeypatch.setattr(sc.requests, 'get', fake_get)
-    sc.download('https://data.scryfall.io/bulk-data/x.json')
-    assert seen['headers']['Accept'] == 'application/json'
-    assert seen['headers']['User-Agent'].startswith('MagicCollector/')
-    assert seen['stream'] is True
+    monkeypatch.setattr(sc.requests, "get", fake_get)
+    sc.download("https://data.scryfall.io/bulk-data/x.json")
+    assert seen["headers"]["Accept"] == "application/json"
+    assert seen["headers"]["User-Agent"].startswith("MagicCollector/")
+    assert seen["stream"] is True
 
 
 def test_only_the_helper_mentions_the_scryfall_api_host():
     root = Path(__file__).resolve().parent.parent.parent
     tracked = subprocess.run(
-        ['git', 'ls-files', '*.py'], cwd=root, capture_output=True, text=True, check=True,
+        ["git", "ls-files", "*.py"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.split()
     offenders = [
-        name for name in tracked
-        if name not in ('src/magic_collector/integrations/scryfall.py', 'scripts/test_api.py')
-        and not name.startswith('tests/')
-        and 'api.scryfall.com' in (root / name).read_text(encoding='utf-8')
+        name
+        for name in tracked
+        if name not in ("src/magic_collector/integrations/scryfall.py", "scripts/test_api.py")
+        and not name.startswith("tests/")
+        and "api.scryfall.com" in (root / name).read_text(encoding="utf-8")
     ]
     assert offenders == []

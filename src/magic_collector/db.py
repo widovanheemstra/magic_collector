@@ -12,6 +12,7 @@
 
 This is the only module that opens SQLite connections.
 """
+
 import logging
 from contextlib import contextmanager
 
@@ -36,12 +37,12 @@ def make_engine(database_url: str) -> Engine:
     """
     engine = create_engine(database_url, poolclass=NullPool, future=True)
 
-    @event.listens_for(engine, 'connect')
+    @event.listens_for(engine, "connect")
     def _set_pragmas(dbapi_connection, _record):
         cursor = dbapi_connection.cursor()
         try:
-            cursor.execute('PRAGMA foreign_keys=ON')
-            cursor.execute('PRAGMA journal_mode=WAL')
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA journal_mode=WAL")
         finally:
             cursor.close()
 
@@ -59,14 +60,14 @@ def init_app(app, settings) -> Engine:
     """Create the app's engine and register the request-scoped session cleanup."""
     global _engine
     _engine = engine_for(settings.database_url)
-    app.extensions['db_engine'] = _engine
+    app.extensions["db_engine"] = _engine
     app.teardown_appcontext(_close_session)
     return _engine
 
 
 def get_engine() -> Engine:
     if _engine is None:
-        raise RuntimeError('database not configured: call create_app() first')
+        raise RuntimeError("database not configured: call create_app() first")
     return _engine
 
 
@@ -77,14 +78,14 @@ def _new_session() -> Session:
 def get_session() -> Session:
     """The session for the current app context (closed automatically at its end)."""
     if not has_app_context():
-        raise RuntimeError('get_session() needs an app context; use unit_of_work() elsewhere')
-    if 'db_session' not in g:
+        raise RuntimeError("get_session() needs an app context; use unit_of_work() elsewhere")
+    if "db_session" not in g:
         g.db_session = _new_session()
     return g.db_session
 
 
 def _close_session(_exc=None):
-    session = g.pop('db_session', None)
+    session = g.pop("db_session", None)
     if session is not None:
         session.close()
 
@@ -117,11 +118,12 @@ class RawConnection:
     before). ``close()`` releases the connection only when this wrapper opened
     it; a connection borrowed from the request session stays open.
     """
-    __slots__ = ('_conn', '_release')
+
+    __slots__ = ("_conn", "_release")
 
     def __init__(self, conn, release):
-        object.__setattr__(self, '_conn', conn)
-        object.__setattr__(self, '_release', release)
+        object.__setattr__(self, "_conn", conn)
+        object.__setattr__(self, "_release", release)
 
     def __getattr__(self, name):
         return getattr(self._conn, name)
@@ -139,7 +141,7 @@ class RawConnection:
     def close(self):
         if self._release is not None:
             release = self._release
-            object.__setattr__(self, '_release', None)
+            object.__setattr__(self, "_release", None)
             release()
 
 
@@ -152,7 +154,7 @@ def raw_connection(engine: Engine | None = None) -> RawConnection:
 
 
 def get_raw_connection() -> RawConnection:
-    if has_app_context() and 'db_session' in g and g.db_session.in_transaction():
+    if has_app_context() and "db_session" in g and g.db_session.in_transaction():
         conn = g.db_session.connection().connection.dbapi_connection
         return RawConnection(conn, None)
     return raw_connection()
@@ -160,7 +162,7 @@ def get_raw_connection() -> RawConnection:
 
 def schema_revision(engine: Engine) -> str | None:
     """Alembic revision stored in the database, or None if it has none."""
-    if 'alembic_version' not in inspect(engine).get_table_names():
+    if "alembic_version" not in inspect(engine).get_table_names():
         return None
     with engine.connect() as conn:
-        return conn.exec_driver_sql('SELECT version_num FROM alembic_version').scalar()
+        return conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()

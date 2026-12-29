@@ -8,9 +8,10 @@ Existing databases are adopted with ``magic-collector db upgrade``, which stamps
 this revision instead of running it. On an empty database it creates the tables
 and the default "My Collection" binder.
 """
+
 from alembic import op
 
-revision = '0001_baseline'
+revision = "0001_baseline"
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -172,4 +173,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError('the baseline cannot be downgraded')
+    raise NotImplementedError("the baseline cannot be downgraded")

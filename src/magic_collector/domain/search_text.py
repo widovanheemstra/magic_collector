@@ -4,9 +4,10 @@ Used by the Flask app's SQLite search so the
 stored normalized text and the search query canonicalize mana symbols the same
 way.
 """
+
 import re
 
-MANA_SYMBOL_RE = re.compile(r'\{([^{}]+)\}')
+MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
 
 
 def normalize_search_text(text):
@@ -17,12 +18,12 @@ def normalize_search_text(text):
     (``{W/U}`` == ``{U/W}``), and line breaks/extra whitespace collapse.
     """
     if not text:
-        return ''
+        return ""
     value = str(text).lower()
 
     def canonical_symbol(match):
-        parts = [part.strip() for part in match.group(1).split('/') if part.strip()]
-        return '{' + '/'.join(sorted(parts)) + '}'
+        parts = [part.strip() for part in match.group(1).split("/") if part.strip()]
+        return "{" + "/".join(sorted(parts)) + "}"
 
     value = MANA_SYMBOL_RE.sub(canonical_symbol, value)
-    return re.sub(r'\s+', ' ', value).strip()
+    return re.sub(r"\s+", " ", value).strip()

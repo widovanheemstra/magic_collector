@@ -1,4 +1,5 @@
 """Run Alembic from code: ``magic-collector db upgrade`` and the startup check."""
+
 import logging
 from pathlib import Path
 
@@ -12,10 +13,10 @@ from magic_collector.schema import metadata
 
 logger = logging.getLogger(__name__)
 
-BASELINE = '0001_baseline'
+BASELINE = "0001_baseline"
 # Columns later revisions add; an old database need not have them to be adopted.
-POST_BASELINE_COLUMNS = {('collection_groups', 'image_card_id')}
-MIGRATIONS_DIR = Path(__file__).parent / 'migrations'
+POST_BASELINE_COLUMNS = {("collection_groups", "image_card_id")}
+MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 
 class MigrationError(Exception):
@@ -24,8 +25,8 @@ class MigrationError(Exception):
 
 def _config(database_url: str) -> Config:
     config = Config()
-    config.set_main_option('script_location', str(MIGRATIONS_DIR))
-    config.set_main_option('sqlalchemy.url', database_url.replace('%', '%%'))
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
     return config
 
 
@@ -45,19 +46,24 @@ def _check_adoptable(engine) -> None:
     problems = []
     for table in metadata.sorted_tables:
         if table.name not in existing:
-            problems.append(f'missing table {table.name}')
+            problems.append(f"missing table {table.name}")
             continue
-        have = {c['name'] for c in inspector.get_columns(table.name)}
-        problems += [f'missing column {table.name}.{c.name}' for c in table.columns
-                     if c.name not in have and (table.name, c.name) not in POST_BASELINE_COLUMNS]
-    if 'user_collection' in existing and 'group_id' in {
-            c['name'] for c in inspector.get_columns('user_collection')}:
-        problems.append('user_collection still has the old grouped layout')
+        have = {c["name"] for c in inspector.get_columns(table.name)}
+        problems += [
+            f"missing column {table.name}.{c.name}"
+            for c in table.columns
+            if c.name not in have and (table.name, c.name) not in POST_BASELINE_COLUMNS
+        ]
+    if "user_collection" in existing and "group_id" in {
+        c["name"] for c in inspector.get_columns("user_collection")
+    }:
+        problems.append("user_collection still has the old grouped layout")
     if problems:
         raise MigrationError(
-            'This database predates the baseline schema (' + '; '.join(problems) + '). '
-            'Start the previous release once (it migrates on startup), then run '
-            '`magic-collector db upgrade` again.')
+            "This database predates the baseline schema (" + "; ".join(problems) + "). "
+            "Start the previous release once (it migrates on startup), then run "
+            "`magic-collector db upgrade` again."
+        )
 
 
 def upgrade_database(database_url: str) -> str:
@@ -74,10 +80,10 @@ def upgrade_database(database_url: str) -> str:
     tables = set(inspect(engine).get_table_names())
     config = _config(database_url)
     adopted = False
-    if 'alembic_version' not in tables and tables:
+    if "alembic_version" not in tables and tables:
         _check_adoptable(engine)
         command.stamp(config, BASELINE)
         adopted = True
-        logger.info('existing database adopted: stamped %s without changing data', BASELINE)
-    command.upgrade(config, 'head')
-    return 'adopted' if adopted else 'upgraded'
+        logger.info("existing database adopted: stamped %s without changing data", BASELINE)
+    command.upgrade(config, "head")
+    return "adopted" if adopted else "upgraded"

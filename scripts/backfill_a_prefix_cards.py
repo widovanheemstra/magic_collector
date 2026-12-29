@@ -9,13 +9,15 @@ path, and normalizes legacy deck card names. Safe to run more than once.
 from magic_collector import create_app
 from magic_collector.legacy import backfill_a_prefix_cards
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     create_app()  # configures the database from Settings
     result = backfill_a_prefix_cards()
-    print(f"Backfilled {result['updated']} card(s): "
-          f"{result['refetched']} refreshed from Scryfall, "
-          f"{result['repaired']} repaired in place from stored data; "
-          f"{len(result['failed'])} failed; "
-          f"{result['deck_cards_updated']} legacy deck card name(s) normalized.")
-    if result['failed']:
-        print("Failed ids:", ', '.join(result['failed']))
+    print(
+        f"Backfilled {result['updated']} card(s): "
+        f"{result['refetched']} refreshed from Scryfall, "
+        f"{result['repaired']} repaired in place from stored data; "
+        f"{len(result['failed'])} failed; "
+        f"{result['deck_cards_updated']} legacy deck card name(s) normalized."
+    )
+    if result["failed"]:
+        print("Failed ids:", ", ".join(result["failed"]))

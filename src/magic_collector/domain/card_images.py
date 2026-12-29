@@ -5,11 +5,12 @@ Scryfall image URLs carry the card's id in the path
 binder tile that shows such an image remembers the card, so views can credit
 the artist next to the art crop (Scryfall terms C8/C9).
 """
+
 import re
 
 _SCRYFALL_IMAGE = re.compile(
-    r'^https?://(?:cards|img)\.scryfall\.(?:io|com)/[^?#]*?/'
-    r'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.[a-z]+(?:[?#].*)?$',
+    r"^https?://(?:cards|img)\.scryfall\.(?:io|com)/[^?#]*?/"
+    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.[a-z]+(?:[?#].*)?$",
     re.IGNORECASE,
 )
 
@@ -27,7 +28,7 @@ def is_full_card_image(url):
 
     Such an image shows the whole card, so a tile must scale it, never crop it.
     """
-    return card_id_from_image_url(url) is not None and '/art_crop/' not in url
+    return card_id_from_image_url(url) is not None and "/art_crop/" not in url
 
 
 def card_image_uris(image_uris, card_faces):
@@ -38,5 +39,5 @@ def card_image_uris(image_uris, card_faces):
     if image_uris:
         return image_uris
     if card_faces:
-        return card_faces[0].get('image_uris') or {}
+        return card_faces[0].get("image_uris") or {}
     return {}
