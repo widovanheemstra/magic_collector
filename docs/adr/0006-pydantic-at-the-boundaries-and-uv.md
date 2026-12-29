@@ -22,4 +22,4 @@ Bad input used to reach deep code and end as a 500 or an exception message in th
 ## Consequences
 
 - `domain` stays free of Pydantic and Flask; schemas live in `schemas/` and are separate from ORM models ([ADR 0003](0003-sqlalchemy-and-alembic.md)).
-- CI and pre-commit use `uv sync --locked` and `uv lock --check`.
+- Pre-commit runs `uv lock --check`; CI (ticket 08) will install with `uv sync --locked`.
