@@ -385,6 +385,11 @@ def _sync_missing(session: Session, names: Sequence[str]) -> list[str]:
     """Fetch the names missing locally from Scryfall; returns those still not found.
 
     Raises ``ScryfallRateLimited`` when Scryfall keeps answering 429.
+
+    Call this before the first write of the request: the network wait (up to
+    30 s on a 429) must not happen while the write lock is held, and each
+    stored card commits the request session. ``tests/web/test_deck_scryfall_locking.py``
+    fails when a write comes first.
     """
     missing = _missing_names(session, names)
     return catalog_sync.sync_missing_cards(missing) if missing else []
