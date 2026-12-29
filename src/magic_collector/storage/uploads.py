@@ -52,10 +52,12 @@ class PreparedImage:
 
 def _open(stream: IO[bytes]) -> Image.Image:
     try:
-        probe = Image.open(stream)
+        # Only the accepted formats' decoders may run: any other file (TIFF,
+        # BMP, ...) is refused before Pillow parses it.
+        probe = Image.open(stream, formats=list(FORMATS))
         probe.verify()  # structure check; the image cannot be used after this
         stream.seek(0)
-        return Image.open(stream)
+        return Image.open(stream, formats=list(FORMATS))
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError) as exc:
         raise UploadRejected("The file is not a JPEG, PNG, WebP or GIF image.") from exc
 

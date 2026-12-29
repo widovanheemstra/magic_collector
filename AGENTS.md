@@ -27,7 +27,7 @@ uv run ruff format .                # format
 uv run mypy                         # type-check src/magic_collector (lenient baseline)
 uv run mypy --strict --follow-imports=silent src/magic_collector/domain src/magic_collector/schemas src/magic_collector/services src/magic_collector/storage  # strict pure layers
 uv run pytest --cov                 # whole suite with coverage; fails below the floor
-uv run pip-audit                    # known-vulnerability audit of the dependencies
+uv run pip-audit --skip-editable     # known-vulnerability audit; accepted findings and their --ignore-vuln flags: docs/dev/dependencies.md
 uv run pre-commit run --all-files   # ruff, ruff-format, uv lock --check, whitespace, large files, gitleaks
 uv run pre-commit install           # run the hooks on every commit
 ```

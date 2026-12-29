@@ -24,4 +24,12 @@ Dependabot opens weekly pull requests for uv and for the GitHub Actions (pinned 
 
 ## Audit
 
-`uv run pip-audit` checks the locked versions against known vulnerabilities; CI runs it on every push. Fix a finding by upgrading the package. If no fixed version exists, record why it is accepted in the pull request.
+`uv run pip-audit` checks the locked versions against known vulnerabilities; CI runs it on every push. Fix a finding by upgrading the package. If no fixed version exists, record why it is accepted in the pull request, ignore it in CI with `--ignore-vuln` and list it below.
+
+Accepted findings (remove each as soon as a fixed release is out):
+
+| Finding | Package | Why it is accepted | Since |
+|---|---|---|---|
+| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) | pillow 13.0.0 (latest; no fix yet) | Crash in `ImageMath` integer divide/modulo on a crafted TIFF. The app never uses `ImageMath`, and `storage/uploads.py` opens uploads with only the JPEG, PNG, WebP and GIF decoders, so a TIFF is never parsed. | 2026-12-29 |
+
+Locally, run the audit with the same ignores as CI: `uv run pip-audit --skip-editable --ignore-vuln GHSA-rr9w-vmjp-9cg9 --ignore-vuln CVE-2026-137940`.

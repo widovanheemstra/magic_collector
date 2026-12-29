@@ -71,6 +71,7 @@ def test_a_valid_png_is_stored_outside_static_and_served_safely(client, db):
         ("evil.png", SVG),  # SVG content behind an image extension
         ("notes.png", b"just some text"),
         ("tile.bmp", image_bytes("BMP")),  # a real image, but not an accepted format
+        ("tile.png", image_bytes("TIFF")),  # TIFF is never decoded (Pillow CVE-2026-137940)
     ],
 )
 def test_files_that_are_not_accepted_images_are_refused(client, db, filename, data):
