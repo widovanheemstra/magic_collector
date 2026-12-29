@@ -1844,3 +1844,41 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-auth-card { max-width: 28rem; }
 .mc-sidebar-user { display: flex; flex-direction: column; gap: 2px; }
 .mc-linkbtn { background: none; border: 0; padding: 0; width: 100%; text-align: left; font: inherit; cursor: pointer; }
+
+/* ── Phones (ticket 27) ──────────────────────────────────────────────────
+   Usable down to 360 px. These come last so they win over the data-cols
+   grid rules above. Wide tables scroll sideways instead of overflowing. */
+@media (max-width: 1023.98px) {
+  .mc-grid-cards, .mc-grid-cards[data-cols], .mc-grid[data-cols] { --cols: 4; }
+}
+@media (max-width: 767.98px) {
+  .mc-grid-cards, .mc-grid-cards[data-cols], .mc-grid[data-cols] { --cols: 3; }
+  .mc-grid-binders { --cols: 2; }
+  .mc-table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+}
+@media (max-width: 479.98px) {
+  .mc-main { padding-left: 12px; padding-right: 12px; }
+  .mc-grid-cards, .mc-grid-cards[data-cols], .mc-grid[data-cols] { --cols: 2; gap: 10px; }
+  .mc-grid-binders { gap: 12px 10px; }
+  .mc-page-actions > .mc-btn { flex: 1 1 auto; }
+  .mc-selection-bar, .mc-selection-actions { flex-wrap: wrap; }
+  .mc-auth-card { max-width: none; }
+  .modal-dialog { margin: 8px; }
+}
+/* Touch screens: every control is at least 44 x 44 px. */
+@media (pointer: coarse) {
+  .mc-btn, .mc-seg-opt, .mc-step-btn, .mc-db-groupby-btn, .mc-sidebar-settings,
+  .form-control, .form-select, .mc-input { min-height: 44px; }
+  .mc-icobtn, .mc-step-btn { min-width: 44px; }
+  .mc-hover-pop { display: none !important; }  /* tap opens the card page instead */
+}
+/* Installed app: keep clear of the phone's home indicator. */
+@supports (padding: env(safe-area-inset-bottom)) {
+  @media (max-width: 1023.98px) {
+    .mc-tabbar { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+    .mc-legal { bottom: calc(66px + env(safe-area-inset-bottom)); }
+  }
+}
+/* Offline page (cached by the service worker). */
+.mc-offline { max-width: 32rem; margin: 12vh auto 0; text-align: center; }
+.mc-legal-static { position: static; left: 0; }

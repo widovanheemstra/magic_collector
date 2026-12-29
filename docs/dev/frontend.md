@@ -61,3 +61,12 @@ Prefer `textContent` and `createElement`. Where a script builds HTML strings for
 ### Tests
 
 Pure helpers are exposed on `window` in the browser and on `globalThis` in Node. Their tests are `tests/js/*.test.mjs` (Node's built-in runner, no npm dependencies), run by `tests/test_spa_js.py` from `uv run pytest`. Behaviour that needs a DOM (the SPA swap, the hover popup, the page scripts) is checked in a browser. Tests that check what a page script contains use `with_scripts(client, url)` from `conftest.py`, which returns the page HTML followed by the source of every local script it loads.
+
+## Installable app (ticket 27)
+
+- `static/site.webmanifest` describes the app (icons 192/512 and a maskable 512, `display: standalone`). `base.html` links it and sets the light and dark `theme-color`.
+- The service worker is `static/js/sw.js`, served by `site.service_worker` at `/sw.js` (root scope, `Cache-Control: no-cache`, the app version in its cache name). `core.js` registers it.
+- It caches only `/static/` files and `/offline` (`templates/offline.html`, which does not extend `base.html` so it holds no personal data). Pages are fetched and never stored; API answers, uploads and every non-GET request go to the network. Do not widen this: cached HTML would keep one user's data on the device after logout.
+- Phone rules are at the end of `app.css` (after the `data-cols` grid rules, so they win). Touch screens get 44 px controls and no hover popup.
+- `tests/web/test_pwa.py` checks the manifest, the worker's rules and the offline page. Installing and offline behaviour are checked by hand in a browser.
+

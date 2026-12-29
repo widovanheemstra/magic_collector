@@ -1,5 +1,6 @@
 """Site-wide pieces: the favicon and navigation data for every page (errors: web/errors.py)."""
 
+from pathlib import Path
 from typing import Any
 
 from flask import Blueprint, current_app, make_response, render_template, request
@@ -32,6 +33,31 @@ NAV_ACTIVE_BY_ENDPOINT = {
 def favicon() -> ResponseReturnValue:
     """Serve the favicon for browsers that request it at the site root."""
     return current_app.send_static_file("favicon.ico")
+
+
+@bp.route("/sw.js")
+def service_worker() -> ResponseReturnValue:
+    """The service worker, served from the site root so its scope is the whole app.
+
+    The app version goes into its cache name, so a release replaces the cached shell.
+    """
+    from importlib import metadata
+
+    try:
+        version = metadata.version("magic-collector")
+    except metadata.PackageNotFoundError:
+        version = "dev"
+    source = (Path(current_app.static_folder or "") / "js" / "sw.js").read_text(encoding="utf-8")
+    response = make_response(source.replace("__VERSION__", version))
+    response.mimetype = "text/javascript"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@bp.route("/offline")
+def offline() -> ResponseReturnValue:
+    """The page the service worker shows without a network. It holds no personal data."""
+    return render_template("offline.html")
 
 
 @bp.app_context_processor

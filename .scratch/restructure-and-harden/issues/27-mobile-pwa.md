@@ -4,7 +4,7 @@
 
 **Blocked by:** 25
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Requirements:** D12
 
@@ -21,3 +21,5 @@
 - [ ] Complies with C1–C14 (spec §Compliance); no new violation introduced
 
 ## Comments
+
+Agent part done; needs a check by hand in a browser (the sandbox blocks local port binding and headless Chromium, so nothing was run in a browser). Built: complete site.webmanifest (id/start_url/scope '/', standalone, theme/background #f2f2f3, icons 192, 512 and a new maskable 512 under /static/; the old manifest pointed at /android-chrome-*.png, which did not exist); light and dark theme-color, viewport-fit=cover and Apple meta tags in base.html; service worker static/js/sw.js served at /sw.js (no-cache, version in the cache name), caching only /static/ and /offline, pages network-only with the offline page as fallback, no API/uploads/non-GET; offline.html standalone (no personal data, disclaimer kept); phone CSS after the data-cols rules (4/3/2 card columns at 1023/767/479 px, tables scroll sideways, 44 px controls and no hover popup on coarse pointers, safe-area padding); features.md and frontend.md sections; tests/web/test_pwa.py. To check by hand and record here: (1) every page at 360 px in devtools (sets, cards, card detail, collection, binder, deck builder, search, selection mode, settings, login); (2) install in Chrome/Android and iOS Safari on localhost; (3) offline: stop the server, reload, see the offline page; (4) the footer disclaimer stays visible above the tab bar. Hover preview tap alternative: tapping a card opens its card page.

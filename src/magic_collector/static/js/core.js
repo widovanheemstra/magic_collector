@@ -287,3 +287,13 @@ document.addEventListener('DOMContentLoaded', initQuickFind);
         }
     });
 })();
+
+/* Installable app (ticket 27): register the service worker. It caches only
+ * static files and the offline page (see /sw.js). Browsers allow it on HTTPS
+ * and on localhost only. */
+(function () {
+    if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+    window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+    });
+})();

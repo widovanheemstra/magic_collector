@@ -31,6 +31,8 @@ PUBLIC_ENDPOINTS = frozenset(
     {
         "static",
         "site.favicon",
+        "site.service_worker",
+        "site.offline",
         "catalog.view_sets",
         "catalog.view_cards_by_set",
         "catalog.view_card_detail",
