@@ -3,7 +3,7 @@
 Status: accepted (2026-12-28)
 Tickets: [`issues/`](issues/) (01–31)
 Background and findings: [`proposal.md`](proposal.md) (history of the discussion; this spec wins where they differ)
-Compliance source: [`scryfall-and-wizards-terms.md`](../../docs/compliance/scryfall-and-wizards-terms.md) (moves to `docs/compliance/` in ticket 10)
+Compliance source: [`scryfall-and-wizards-terms.md`](../../docs/compliance/scryfall-and-wizards-terms.md)
 
 ## Goal
 
