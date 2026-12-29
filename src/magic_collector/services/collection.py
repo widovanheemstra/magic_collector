@@ -151,11 +151,6 @@ def clear(session: Session, *, owner: int | None = None) -> int:
     return repo.clear_pool(session, owner=owner)
 
 
-def owned_card_ids(session: Session, card_ids: list[str], *, owner: int | None = None) -> set[str]:
-    """The ids among ``card_ids`` that are owned in either finish."""
-    return repo.owned_card_ids(session, card_ids, owner=owner)
-
-
 # --- Binders: membership ----------------------------------------------------------
 
 

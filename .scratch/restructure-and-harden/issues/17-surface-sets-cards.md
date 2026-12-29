@@ -24,3 +24,5 @@
 - [x] Complies with C1–C14 (spec §Compliance); no new violation introduced
 
 ## Comments
+
+Deviation: JSON columns use `schema.JsonText` (a `TypeDecorator` over `TEXT`) instead of `sqlalchemy.JSON`. It reads and writes the same JSON text, so no table rebuild or migration is needed. See `docs/dev/architecture.md`.

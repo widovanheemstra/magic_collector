@@ -106,7 +106,7 @@ class AddToCollectionRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     card_id: str = Field(min_length=1)
-    quantity: int = Field(default=1, gt=0)
+    quantity: int = Field(default=1, gt=0, le=100_000)
     is_foil: bool = False
     group_id: int | None = None
 
@@ -117,7 +117,7 @@ class UpdateQuantityRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     card_id: str = Field(min_length=1)
-    quantity: int = 0
+    quantity: int = Field(default=0, le=100_000)
     is_foil: bool = False
     group_id: int | None = None
 
@@ -136,7 +136,7 @@ class BinderForm(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: str = Field(min_length=1, max_length=200)
-    image_url: str | None = None
+    image_url: str | None = Field(default=None, max_length=2048)
 
     @field_validator("name", mode="before")
     @classmethod
@@ -156,7 +156,7 @@ class ResolveCardsRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    lines: list[str] = Field(default_factory=list)
+    lines: list[str] = Field(default_factory=list, max_length=2000)
     force_foil: bool = False
 
     @field_validator("lines", mode="before")
@@ -171,7 +171,7 @@ class BulkAddItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     card_id: str | None = None
-    quantity: int = 1
+    quantity: int = Field(default=1, le=100_000)
     is_foil: bool = False
 
 
@@ -181,7 +181,7 @@ class BulkAddRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     group_id: int
-    cards: list[BulkAddItem] = Field(default_factory=list)
+    cards: list[BulkAddItem] = Field(default_factory=list, max_length=2000)
 
     @field_validator("cards", mode="before")
     @classmethod

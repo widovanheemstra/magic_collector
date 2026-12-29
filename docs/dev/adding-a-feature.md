@@ -27,7 +27,7 @@ web/blueprints  ->  services  ->  repositories  ->  models
 ## Requests and responses
 
 1. Parse every input into a model from `schemas/requests.py`, with `Model.model_validate({...})`. Never read raw values past the blueprint.
-2. On `ValidationError`, use `field_errors(exc)`. HTML routes `flash(..., "error")` and redirect (the base template shows the message); JSON routes answer HTTP 400 with `ErrorsResponse(errors=field_errors(exc)).model_dump()`.
+2. On `ValidationError`, use `field_errors(exc)`. HTML routes `flash(..., "error")` and redirect (the base template shows the message); JSON routes call `web.validation.json_errors(exc)`, which answers HTTP 400 with `ErrorsResponse.from_validation(exc)`: the `errors` list plus `success: false` and a `message`, so page scripts that read those keys keep working.
 3. Build JSON from `schemas/responses.py` (`DatabaseStatsResponse(...).model_dump()`), not from a hand-written dict.
 4. Keep URLs unchanged. Register the blueprint in `create_app` and use `url_for('<blueprint>.<endpoint>')` in templates.
 
