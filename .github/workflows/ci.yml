@@ -27,7 +27,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest --cov
-      - run: uv run pip-audit
+      - run: uv run pip-audit --skip-editable
 
   gitleaks:
     runs-on: ubuntu-latest
@@ -45,5 +45,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --no-progress --exclude-path .scratch --exclude-path References '**/*.md'
+          # These three sites answer 403 to automated clients; the links are valid.
+          args: >-
+            --no-progress
+            --exclude-path .scratch
+            --exclude-path References
+            --exclude '^https://settlementinsight\.com/'
+            --exclude '^https://trademarks\.justia\.com/'
+            --exclude '^https://uspto\.report/'
+            '**/*.md'
           fail: true
