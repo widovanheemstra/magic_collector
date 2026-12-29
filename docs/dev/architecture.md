@@ -34,10 +34,10 @@ Layers point one way: web -> services -> repositories -> database, and everythin
 | Module | Holds |
 |---|---|
 | `card_names.py`, `card_images.py`, `search_text.py` | name normalization, image URL rules, symbol-aware search text |
-| `jsonfields.py` | `parse_optional` for JSON columns |
-| `mana.py` | colour order, `parse_mana_cost`, mana-symbol splitting |
+| `jsonfields.py` | `parse_json_or_none` for JSON columns |
+| `mana.py` | colour order and names, mana-symbol splitting |
 | `pricing.py` | `price_from_json`, `resolve_card_price`, `price_from_twins`, the 24 h refresh rule |
-| `sorting.py` | `sort_collection`, `sort_binder_cards`, collector-number keys |
+| `sorting.py` | `sort_binder_cards`, collector-number key |
 | `decklist.py` | `parse_decklist_text`, `parse_bulk_add_line` |
 | `deck_rules.py` | format expectations, `deck_warnings`, deck grouping, mana curve |
 

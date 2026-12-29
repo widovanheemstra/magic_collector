@@ -37,7 +37,7 @@ from magic_collector.domain.deck_rules import (
     order_formats,
 )
 from magic_collector.domain.decklist import parse_bulk_add_line, parse_decklist_text
-from magic_collector.domain.jsonfields import parse_optional
+from magic_collector.domain.jsonfields import parse_json_or_none
 from magic_collector.domain.mana import (
     COLOR_ORDER,
     VALID_COLOR_CODES,
@@ -51,7 +51,6 @@ from magic_collector.domain.pricing import (
     price_from_json,
     price_from_twins,
     resolve_card_price,
-    twin_lookup_name,
     utc_now_iso,
 )
 from magic_collector.domain.search_text import normalize_search_text
@@ -402,8 +401,8 @@ def mana_symbols_filter(mana_cost):
 def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency="USD", *, cursor):
     """Turn a cards-table tuple (c.*) into a dict for the collection views,
     with resolved images, faces and prices for both finishes (with twin fallback)."""
-    image_uris = parse_optional(row[37])
-    card_faces = parse_optional(row[38])
+    image_uris = parse_json_or_none(row[37])
+    card_faces = parse_json_or_none(row[38])
     price = price_with_fallback(cursor, row[1], row[34], False, currency)
     price_foil = price_with_fallback(cursor, row[1], row[34], True, currency)
     line_regular = (price * qty_regular) if price else 0
@@ -789,7 +788,7 @@ def price_with_fallback(cursor, card_name, prices_json, is_foil=False, currency=
     """Resolve a card's price; when its own prices are null, use the
     normalized twin's (another card with the same normalized name that has a price)."""
     price = resolve_card_price(prices_json, None, is_foil, currency)
-    normalized_name = twin_lookup_name(card_name)
+    normalized_name = normalize_card_name(card_name) if card_name else None
     if price is not None or not normalized_name:
         return price
     cursor.execute(
@@ -1126,7 +1125,7 @@ def view_card_detail(card_id):
                     "name": row[1],
                     "set_code": row[2],
                     "collector_number": row[3],
-                    "image_uris": parse_optional(row[4]),
+                    "image_uris": parse_json_or_none(row[4]),
                     "rarity": row[5],
                     "set_name": row[7],
                     "released_at": row[8],
@@ -1141,7 +1140,7 @@ def view_card_detail(card_id):
     legal_formats = []
     non_legal_formats = []
     if card:
-        legalities = parse_optional(card[10]) or {}
+        legalities = parse_json_or_none(card[10]) or {}
         format_order = [
             "standard",
             "pioneer",
@@ -1248,7 +1247,7 @@ def view_card_detail(card_id):
     scryfall_uri = None
     if card:
         try:
-            scryfall_uri = (parse_optional(card[35]) or {}).get("scryfall")
+            scryfall_uri = (parse_json_or_none(card[35]) or {}).get("scryfall")
         except Exception:
             scryfall_uri = None
         if not scryfall_uri:
@@ -1812,7 +1811,7 @@ def make_deck_from_group(group_id):
 
     image_url = None
     for _, _, image_uris in rows:
-        parsed = parse_optional(image_uris)
+        parsed = parse_json_or_none(image_uris)
         if parsed and (parsed.get("art_crop") or parsed.get("normal") or parsed.get("large")):
             image_url = parsed.get("art_crop") or parsed.get("normal") or parsed.get("large")
             break
@@ -2222,7 +2221,9 @@ def card_search_api():
         own = (row["nf"] or 0) + (row["f"] or 0)
         if scope == "owned_only" and own == 0:
             continue
-        img = card_image_uris(parse_optional(row["image_uris"]), parse_optional(row["card_faces"]))
+        img = card_image_uris(
+            parse_json_or_none(row["image_uris"]), parse_json_or_none(row["card_faces"])
+        )
         results.append(
             {
                 "name": row["name"],
@@ -2657,7 +2658,7 @@ def selection_add_to_deck():
             ).fetchone()
             img = None
             if pick:
-                parsed = parse_optional(pick[0]) or {}
+                parsed = parse_json_or_none(pick[0]) or {}
                 img = parsed.get("art_crop") or parsed.get("normal")
             if img:
                 set_tile_image(cursor, "decks", deck_id, img)
@@ -2967,7 +2968,7 @@ def decks():
                     color_by_name.setdefault(name, ci)
             for deck_id, rows in list(main_by_deck.items()) + list(sideboard_by_deck.items()):
                 for card_name, _quantity in rows:
-                    for letter in parse_optional(color_by_name.get(card_name)) or []:
+                    for letter in parse_json_or_none(color_by_name.get(card_name)) or []:
                         if letter in COLOR_ORDER:
                             colors_by_deck.setdefault(deck_id, set()).add(letter)
 
@@ -3463,7 +3464,7 @@ def deck_cards_route(deck_id):
             pick = cursor.fetchone()
             img = None
             if pick:
-                parsed = parse_optional(pick[0]) or {}
+                parsed = parse_json_or_none(pick[0]) or {}
                 img = parsed.get("art_crop") or parsed.get("normal")
             set_tile_image(cursor, "decks", deck_id, img)
             cursor.execute(
@@ -3711,7 +3712,7 @@ def save_deck_draft():
         )
         pick = cursor.fetchone()
         if pick:
-            parsed = parse_optional(pick[0]) or {}
+            parsed = parse_json_or_none(pick[0]) or {}
             img = parsed.get("art_crop") or parsed.get("normal")
             if img:
                 set_tile_image(cursor, "decks", deck_id, img)
@@ -3844,7 +3845,7 @@ def get_deck_card_rows(cursor, deck_id, currency="USD"):
     for name, type_line, mana_cost, cmc, prices, image_uris, colors in cursor.fetchall():
         if name in best:
             continue
-        img = parse_optional(image_uris) or {}
+        img = parse_json_or_none(image_uris) or {}
         best[name] = {
             "name": name,
             "type_line": type_line,
@@ -3852,7 +3853,7 @@ def get_deck_card_rows(cursor, deck_id, currency="USD"):
             "cmc": cmc or 0,
             "price": price_with_fallback(cursor, name, prices, False, currency),
             "image": img.get("normal") or img.get("small") or img.get("art_crop"),
-            "colors": parse_optional(colors) or [],
+            "colors": parse_json_or_none(colors) or [],
         }
 
     cursor.execute(

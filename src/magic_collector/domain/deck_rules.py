@@ -1,10 +1,10 @@
 """Deck rules: format expectations, playability warnings, grouping and the mana curve."""
 
-from collections.abc import Iterable, Sequence
-from typing import Any
+from collections.abc import Callable, Iterable, Sequence
+from typing import Any, Literal, NamedTuple
 
-from magic_collector.domain.jsonfields import parse_optional
-from magic_collector.domain.mana import COLOR_NAMES, COLOR_ORDER, COLOR_SYMBOLS
+from magic_collector.domain.jsonfields import parse_json_or_none
+from magic_collector.domain.mana import COLOR_NAME_BY_LETTER, COLOR_ORDER
 
 DECK_FORMAT_ORDER = [
     "standard",
@@ -33,32 +33,39 @@ DECK_FORMAT_ORDER = [
     "paupercommander",
 ]
 
-_FORMATS_MIN_60 = {
-    "standard",
-    "pioneer",
-    "modern",
-    "legacy",
-    "vintage",
-    "pauper",
-    "historic",
-    "timeless",
-    "alchemy",
-    "explorer",
-    "gladiator",
-    "premodern",
-    "penny",
-    "duel",
-    "oldschool",
-    "future",
-}
-_FORMATS_MIN_40 = {"draft", "sealed"}
-_FORMATS_EXACT = {
-    "commander": 100,
-    "predh": 100,
-    "paupercommander": 100,
-    "brawl": 60,
-    "standardbrawl": 60,
-    "oathbreaker": 60,
+
+class FormatExpectation(NamedTuple):
+    """How many main-deck cards a format expects: exactly `count`, or at least `count`."""
+
+    kind: Literal["exact", "min"]
+    cards: int
+
+
+_FORMAT_EXPECTATIONS: dict[str, FormatExpectation] = {
+    **dict.fromkeys(
+        (
+            "standard",
+            "pioneer",
+            "modern",
+            "legacy",
+            "vintage",
+            "pauper",
+            "historic",
+            "timeless",
+            "alchemy",
+            "explorer",
+            "gladiator",
+            "premodern",
+            "penny",
+            "duel",
+            "oldschool",
+            "future",
+        ),
+        FormatExpectation("min", 60),
+    ),
+    **dict.fromkeys(("draft", "sealed"), FormatExpectation("min", 40)),
+    **dict.fromkeys(("commander", "predh", "paupercommander"), FormatExpectation("exact", 100)),
+    **dict.fromkeys(("brawl", "standardbrawl", "oathbreaker"), FormatExpectation("exact", 60)),
 }
 
 DECK_TYPE_PLURAL = {
@@ -117,15 +124,9 @@ def format_display_name(fmt: str) -> str:
     return fmt.replace("_", " ").title()
 
 
-def format_expectation(fmt: str) -> tuple[str, int] | None:
-    """The main-deck size a format expects: ('exact' | 'min', count), or None if unknown."""
-    if fmt in _FORMATS_EXACT:
-        return "exact", _FORMATS_EXACT[fmt]
-    if fmt in _FORMATS_MIN_60:
-        return "min", 60
-    if fmt in _FORMATS_MIN_40:
-        return "min", 40
-    return None
+def format_expectation(fmt: str) -> FormatExpectation | None:
+    """The main-deck size a format expects, or None if the format is unknown."""
+    return _FORMAT_EXPECTATIONS.get(fmt)
 
 
 def is_legendary_creature(type_line: str | None) -> bool:
@@ -146,11 +147,11 @@ def build_card_info(rows: Iterable[tuple[str, str | None, str | None, str | None
             name,
             {
                 "legalities": {},
-                "color_identity": parse_optional(color_identity) or [],
+                "color_identity": parse_json_or_none(color_identity) or [],
                 "type_line": type_line or "",
             },
         )
-        parsed_legalities = parse_optional(legalities) or {}
+        parsed_legalities = parse_json_or_none(legalities) or {}
         if isinstance(parsed_legalities, dict):
             info["legalities"].update(parsed_legalities)
     return card_info
@@ -188,7 +189,7 @@ def deck_warnings(
     main_total = sum(r["quantity"] for r in main_cards)
     expectation = format_expectation(fmt)
     if expectation:
-        kind, count = expectation
+        kind, count = expectation.kind, expectation.cards
         if kind == "exact" and main_total != count:
             warnings.append(
                 f"{label} decks need exactly {count} cards (this deck has {main_total})."
@@ -233,18 +234,22 @@ def _deck_row_sort_key(r: Row) -> tuple[str, Any]:
     return (r["name"].lower(), r.get("cmc") or 0)
 
 
-def _finish_groups(buckets: dict[str, list[Row]], titles: Sequence[str]) -> list[dict[str, Any]]:
+def _finish_groups(
+    buckets: dict[str, list[Row]],
+    titles: Sequence[str],
+    key: Callable[[Row], Any] = _deck_row_sort_key,
+) -> list[dict[str, Any]]:
     """Turn {title: rows} into the ordered [{'title', 'rows'}] list the template
     expects, following `titles` and appending any leftover buckets in order."""
     ordered = []
     seen = set()
     for title in titles:
         if title in buckets:
-            ordered.append({"title": title, "rows": sorted(buckets[title], key=_deck_row_sort_key)})
+            ordered.append({"title": title, "rows": sorted(buckets[title], key=key)})
             seen.add(title)
     for title, rs in buckets.items():
         if title not in seen:
-            ordered.append({"title": title, "rows": sorted(rs, key=_deck_row_sort_key)})
+            ordered.append({"title": title, "rows": sorted(rs, key=key)})
     return ordered
 
 
@@ -255,18 +260,7 @@ def group_deck_rows_by_type(rows: Iterable[Row]) -> list[dict[str, Any]]:
         first = (r["type_line"] or "Unknown").split(" ")[0]
         title = DECK_TYPE_PLURAL.get(first, first + "s")
         buckets.setdefault(title, []).append(r)
-    ordered = []
-    seen = set()
-    for title in DECK_TYPE_ORDER:
-        if title in buckets:
-            ordered.append(
-                {"title": title, "rows": sorted(buckets[title], key=lambda r: r["name"].lower())}
-            )
-            seen.add(title)
-    for title, rs in buckets.items():
-        if title not in seen:
-            ordered.append({"title": title, "rows": sorted(rs, key=lambda r: r["name"].lower())})
-    return ordered
+    return _finish_groups(buckets, DECK_TYPE_ORDER, key=lambda r: r["name"].lower())
 
 
 def _group_deck_rows_by_color(rows: Iterable[Row]) -> list[dict[str, Any]]:
@@ -282,11 +276,11 @@ def _group_deck_rows_by_color(rows: Iterable[Row]) -> list[dict[str, Any]]:
         elif len(letters) > 1:
             title = MULTICOLOUR_TITLE
         elif len(letters) == 1:
-            title = COLOR_NAMES[COLOR_SYMBOLS[letters[0]]]
+            title = COLOR_NAME_BY_LETTER[letters[0]]
         else:
             title = COLOURLESS_TITLE
         buckets.setdefault(title, []).append(r)
-    titles = [COLOR_NAMES[COLOR_SYMBOLS[c]] for c in COLOR_ORDER]
+    titles = [COLOR_NAME_BY_LETTER[c] for c in COLOR_ORDER]
     titles += [MULTICOLOUR_TITLE, COLOURLESS_TITLE, UNKNOWN_TITLE]
     return _finish_groups(buckets, titles)
 
@@ -332,7 +326,7 @@ def color_letters_from_identities(identities: Iterable[str | None]) -> str:
     """Distinct WUBRG letters across colour-identity JSON blobs, in WUBRG order."""
     letters = set()
     for ci in identities:
-        for c in parse_optional(ci) or []:
+        for c in parse_json_or_none(ci) or []:
             if c in COLOR_ORDER:
                 letters.add(c)
     return "".join(sorted(letters, key=COLOR_ORDER.index))

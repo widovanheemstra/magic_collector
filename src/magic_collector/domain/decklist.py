@@ -1,16 +1,34 @@
 """Parsing of pasted deck lists and Bulk Add lines."""
 
 import re
-from typing import Any
+from typing import TypedDict
 
 from magic_collector.domain.card_names import normalize_card_name
+
+
+class DeckLine(TypedDict):
+    """One parsed deck-list line."""
+
+    name: str | None
+    quantity: int
+
+
+class BulkAddLine(TypedDict):
+    """One parsed Bulk Add line."""
+
+    quantity: int
+    name_part: str
+    set_code: str | None
+    collector_number: str | None
+    is_foil: bool
+
 
 BULK_ADD_QTY_RE = re.compile(r"^(\d+)\s+(.*)$")
 
 
-def parse_decklist_text(text: str) -> list[dict[str, Any]]:
+def parse_decklist_text(text: str) -> list[DeckLine]:
     """Parse decklist text ('4 Lightning Bolt' per line) into name/quantity dicts."""
-    cards: list[dict[str, Any]] = []
+    cards: list[DeckLine] = []
     if not text.strip():
         return cards
 
@@ -37,7 +55,7 @@ def parse_decklist_text(text: str) -> list[dict[str, Any]]:
     return cards
 
 
-def parse_bulk_add_line(line: str | None) -> dict[str, Any] | None:
+def parse_bulk_add_line(line: str | None) -> BulkAddLine | None:
     """Parse one Bulk Add line: '[qty] Name [(SET)] [number] [*F*]'.
 
     Returns None for blank/comment lines, else a dict with quantity, name_part,

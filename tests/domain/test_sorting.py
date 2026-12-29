@@ -2,52 +2,8 @@ import json
 
 from magic_collector.domain.sorting import (
     collector_key,
-    collector_number_key,
     sort_binder_cards,
-    sort_collection,
 )
-
-
-def _entry(card_id, collector, rarity="common", mana_cost="{R}", colors=None):
-    row = [None] * 37
-    row[0] = card_id
-    row[2] = mana_cost
-    row[8] = json.dumps(colors) if colors else None
-    row[23] = collector
-    row[24] = rarity
-    return tuple(row) + (1, 0)
-
-
-def _ids(entries):
-    return [e[0] for e in entries]
-
-
-def test_collector_number_key_handles_prefixes_and_numbers():
-    assert collector_number_key("A-115") == ("A", 115)
-    assert collector_number_key("CH1") == ("CH", 1)
-    assert collector_number_key("304") == ("", 304)
-    assert collector_number_key("") == ("", 0)
-    assert collector_number_key("12a") == ("12a", 0)
-    assert collector_number_key("A-x") == ("A", 0)
-
-
-def test_sort_collection_by_collector_number_is_numeric():
-    cards = [_entry("c", "10"), _entry("a", "2"), _entry("b", "9")]
-    assert _ids(sort_collection(cards)) == ["a", "b", "c"]
-
-
-def test_sort_collection_by_rarity():
-    cards = [_entry("m", "1", "mythic"), _entry("c", "2", "common"), _entry("r", "3", "rare")]
-    assert _ids(sort_collection(cards, "rarity")) == ["c", "r", "m"]
-
-
-def test_sort_collection_by_colour_groups_single_multi_then_colourless():
-    cards = [
-        _entry("less", "1", mana_cost="{3}"),
-        _entry("multi", "2", mana_cost="{R}{G}"),
-        _entry("red", "3", mana_cost="{R}"),
-    ]
-    assert _ids(sort_collection(cards, "color")) == ["red", "multi", "less"]
 
 
 def _binder_card(name, number, rarity="common", colors=None, total=0):

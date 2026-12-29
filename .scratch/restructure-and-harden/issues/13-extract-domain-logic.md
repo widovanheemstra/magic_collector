@@ -21,4 +21,4 @@
 ## Comments
 
 - Already in `domain/` (ticket 11 pass): `card_names`, `search_text`, and the 24 h price rule in `pricing`. `legacy.py` still holds the rest.
-- Done: `jsonfields.py` added for `parse_optional`. `sort_collection` has no caller in `legacy.py` (dead code), kept in `domain/sorting.py`. Cursor splits: `price_with_fallback` -> `price_from_twins`, `compute_deck_warnings` -> `build_card_info` + `deck_warnings`, `deck_color_letters` -> `color_letters_from_identities`, `get_stored_deck_formats` -> `order_formats`.
+- Done: `jsonfields.py` added for `parse_optional`. `sort_collection` and `parse_mana_cost` had no caller in `legacy.py` (dead code), so they were deleted instead of moved (a deviation from the module list above); `parse_optional` is now `parse_json_or_none`. Cursor splits: `price_with_fallback` -> `price_from_twins`, `compute_deck_warnings` -> `build_card_info` + `deck_warnings`, `deck_color_letters` -> `color_letters_from_identities`, `get_stored_deck_formats` -> `order_formats`.

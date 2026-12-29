@@ -7,7 +7,6 @@ from magic_collector.domain.pricing import (
     price_from_json,
     price_from_twins,
     resolve_card_price,
-    twin_lookup_name,
 )
 
 PRICES = json.dumps({"usd": "1.50", "usd_foil": "4.00", "eur": "1.20", "eur_foil": None})
@@ -48,12 +47,6 @@ def test_price_from_twins_skips_the_cards_own_row():
     assert price_from_twins(own, [own, twin]) == 2.0
     assert price_from_twins(own, [own]) is None
     assert price_from_twins(own, []) is None
-
-
-def test_twin_lookup_name_strips_the_arena_prefix():
-    assert twin_lookup_name("A-Sorin, Imperious Bloodlord") == "Sorin, Imperious Bloodlord"
-    assert twin_lookup_name("") is None
-    assert twin_lookup_name(None) is None
 
 
 def test_price_freshness_window():

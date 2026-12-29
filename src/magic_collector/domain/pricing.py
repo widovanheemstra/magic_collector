@@ -3,11 +3,10 @@
 Timestamps are UTC ISO-8601 strings stored in ``cards.prices_updated_at``.
 """
 
-import json
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 
-from magic_collector.domain.card_names import normalize_card_name
+from magic_collector.domain.jsonfields import parse_json_or_none
 
 PRICE_REFRESH_INTERVAL = timedelta(hours=24)
 
@@ -51,15 +50,17 @@ def price_from_json(
     if not prices_json:
         return None
     currency_key = "eur" if currency == "EUR" else "usd"
+    prices = parse_json_or_none(prices_json)
+    if not isinstance(prices, dict):
+        return None
+    if is_foil:
+        # For foil cards, try the foil price first, then fall back to non-foil
+        price = prices.get(f"{currency_key}_foil") or prices.get(currency_key)
+    else:
+        price = prices.get(currency_key)
     try:
-        prices = json.loads(prices_json)
-        if is_foil:
-            # For foil cards, try the foil price first, then fall back to non-foil
-            price = prices.get(f"{currency_key}_foil") or prices.get(currency_key)
-        else:
-            price = prices.get(currency_key)
         return float(price) if price else None
-    except (json.JSONDecodeError, ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError):
         return None
 
 
@@ -80,11 +81,6 @@ def resolve_card_price(
     return price
 
 
-def twin_lookup_name(card_name: str | None) -> str | None:
-    """The normalized name under which a card's paper twin is stored, or None."""
-    return normalize_card_name(card_name) if card_name else None
-
-
 def price_from_twins(
     prices_json: str | None,
     twin_prices: Sequence[str],
@@ -94,7 +90,8 @@ def price_from_twins(
     """The first price found among the twins' prices, skipping the card's own row.
 
     ``twin_prices`` holds the prices blobs of other cards with the same
-    normalized name, best match first.
+    normalized name, best match first. A blob equal to the card's own is taken
+    to be the card's own row and skipped.
     """
     for twin in twin_prices:
         if twin == prices_json:
