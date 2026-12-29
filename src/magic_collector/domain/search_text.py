@@ -1,6 +1,6 @@
 """Shared text normalization for symbol-aware card-text search.
 
-Used by the Flask app (SQLite search) and the Elasticsearch bulk loader so the
+Used by the Flask app (SQLite search) and the bulk loader so the
 stored normalized text and the search query canonicalize mana symbols the same
 way.
 """

@@ -1,5 +1,4 @@
 import hashlib
-import time
 import json
 import sqlite3
 import re
@@ -410,12 +409,6 @@ def _like_pattern(text):
     """Wrap text in %...% for LIKE, escaping backslash, % and _ wildcards."""
     escaped = str(text).replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
     return f'%{escaped}%'
-
-
-def _wildcard_pattern(text):
-    """Wrap text in *...* for an Elasticsearch wildcard query."""
-    escaped = str(text).replace('\\', '\\\\').replace('*', '\\*').replace('?', '\\?')
-    return f'*{escaped}*'
 
 
 def _color_filter_parts(colors, color_mode):
@@ -1751,49 +1744,6 @@ def make_deck_from_group(group_id):
     conn.close()
     return redirect(url_for('deck_view', deck_id=deck_id))
 
-_ES_STATE = {'client': None, 'index': None, 'checked': 0.0}
-
-def es_search_backend():
-    """Return (client, index) when Elasticsearch is reachable, else (None, None).
-
-    Availability is cached for 60 seconds so /search doesn't ping ES on every request;
-    a local Elasticsearch cluster is optional (see create_elk_index.py).
-    """
-    if time.time() - _ES_STATE['checked'] < 60:
-        return _ES_STATE['client'], _ES_STATE['index']
-    client = None
-    index = None
-    try:
-        import elasticsearch
-        host = SETTINGS.elasticsearch_host
-        port = SETTINGS.elasticsearch_port
-        index = SETTINGS.elasticsearch_index
-        user = SETTINGS.elasticsearch_user
-        password = SETTINGS.elasticsearch_password
-        use_ssl = SETTINGS.elasticsearch_use_ssl
-        verify_certs = SETTINGS.elasticsearch_verify_certs
-        protocol = 'https' if use_ssl else 'http'
-        cfg = {'hosts': [f'{protocol}://{host}:{port}'], 'request_timeout': 3,
-               'max_retries': 1, 'retry_on_timeout': False}
-        if user and password:
-            cfg['basic_auth'] = (user, password)
-        if use_ssl and not verify_certs:
-            cfg['verify_certs'] = False
-            cfg['ssl_show_warn'] = False
-        candidate = elasticsearch.Elasticsearch(**cfg)
-        if candidate.ping():
-            client = candidate
-        else:
-            index = None
-    except Exception as exc:
-        logger.info('Elasticsearch unavailable: %s', exc)
-        index = None
-    _ES_STATE['client'] = client
-    _ES_STATE['index'] = index if client else None
-    _ES_STATE['checked'] = time.time()
-    return _ES_STATE['client'], _ES_STATE['index']
-
-
 def run_card_search(args, per_page=60):
     """Run the advanced card search for a request-args-like mapping.
 
@@ -1888,217 +1838,83 @@ def run_card_search(args, per_page=60):
 
     included_colors, excluded_colors, require_colorless = _color_filter_parts(colors, color_mode)
 
-    use_es_client, es_index = es_search_backend()
-    if use_es_client and not owned:
-        try:
-            must = []
-            must_not = []
-            if query:
-                must.append({'multi_match': {'query': query, 'fields': ['name^3', 'type_line', 'oracle_text']}})
-            if sets:
-                if len(sets) == 1:
-                    must.append({'term': {'set_code': sets[0]}})
-                else:
-                    must.append({'terms': {'set_code': sets}})
-            if rarities:
-                if len(rarities) == 1:
-                    must.append({'term': {'rarity': rarities[0]}})
-                else:
-                    must.append({'terms': {'rarity': rarities}})
-            if cmc is not None:
-                must.append({'term': {'cmc': cmc}})
-            if card_name:
-                must.append({'wildcard': {'name.keyword': {
-                    'value': _wildcard_pattern(card_name), 'case_insensitive': True,
-                }}})
-            if card_text:
-                must.append({'wildcard': {'oracle_text_search': {
-                    'value': _wildcard_pattern(normalize_search_text(card_text)),
-                }}})
-            if card_type:
-                must.append({'wildcard': {'type_line.keyword': {
-                    'value': _wildcard_pattern(card_type), 'case_insensitive': True,
-                }}})
-            if abilities:
-                ability_pattern = _wildcard_pattern(normalize_search_text(abilities))
-                keyword_match = {'wildcard': {'keywords': {
-                    'value': ability_pattern, 'case_insensitive': True,
-                }}}
-                # Legacy documents without keywords still fall back to oracle text.
-                oracle_fallback = {'bool': {
-                    'must': [{'wildcard': {'oracle_text_search': {'value': ability_pattern}}}],
-                    'must_not': [{'exists': {'field': 'keywords'}}],
-                }}
-                must.append({'bool': {
-                    'should': [keyword_match, oracle_fallback],
-                    'minimum_should_match': 1,
-                }})
-            for color in included_colors:
-                must.append({'term': {'color_identity': color}})
-            for color in excluded_colors:
-                must_not.append({'term': {'color_identity': color}})
-            if require_colorless:
-                must_not.append({'exists': {'field': 'color_identity'}})
-            if price_min is not None or price_max is not None:
-                rng = {}
-                if price_min is not None:
-                    rng['gte'] = price_min
-                if price_max is not None:
-                    rng['lte'] = price_max
-                must.append({'range': {f'prices.{price_key}': rng}})
+    conn = get_raw_connection()
+    conn.create_function('mc_norm_text', 1, normalize_search_text)
+    cursor = conn.cursor()
 
-            if must or must_not:
-                bool_query = {'must': must}
-                if must_not:
-                    bool_query['must_not'] = must_not
-                es_query = {'bool': bool_query}
-            else:
-                es_query = {'match_all': {}}
+    conds = []
+    params = []
+    if query:
+        like = f'%{query}%'
+        conds.append('(c.name LIKE ? OR c.type_line LIKE ? OR c.oracle_text LIKE ?)')
+        params += [like, like, like]
+    if sets:
+        placeholders = ','.join('?' for _ in sets)
+        conds.append(f'c.set_code IN ({placeholders})')
+        params += sets
+    if rarities:
+        placeholders = ','.join('?' for _ in rarities)
+        conds.append(f'c.rarity IN ({placeholders})')
+        params += rarities
+    if cmc is not None:
+        conds.append('c.cmc = ?')
+        params.append(cmc)
+    if card_name:
+        conds.append("c.name LIKE ? ESCAPE '\\'")
+        params.append(_like_pattern(card_name))
+    if card_text:
+        conds.append("mc_norm_text(c.oracle_text) LIKE ? ESCAPE '\\'")
+        params.append(_like_pattern(normalize_search_text(card_text)))
+    if card_type:
+        conds.append("c.type_line LIKE ? ESCAPE '\\'")
+        params.append(_like_pattern(card_type))
+    if abilities:
+        pattern = _like_pattern(normalize_search_text(abilities))
+        conds.append(
+            "(EXISTS (SELECT 1 FROM card_keywords k "
+            "WHERE k.card_id = c.id AND k.keyword LIKE ? ESCAPE '\\') "
+            "OR (NOT EXISTS (SELECT 1 FROM card_keywords k WHERE k.card_id = c.id) "
+            "AND mc_norm_text(c.oracle_text) LIKE ? ESCAPE '\\'))"
+        )
+        params += [pattern, pattern]
+    for color in included_colors:
+        conds.append('c.color_identity LIKE ?')
+        params.append(f'%"{color}"%')
+    for color in excluded_colors:
+        conds.append("COALESCE(c.color_identity, '[]') NOT LIKE ?")
+        params.append(f'%"{color}"%')
+    if require_colorless:
+        conds.append('COALESCE(json_array_length(c.color_identity), 0) = 0')
+    if owned:
+        conds.append('EXISTS (SELECT 1 FROM user_collection x WHERE x.card_id = c.id)')
+    if price_min is not None:
+        # Prices are stored as JSON strings; CAST so the numeric bound
+        # compares numerically (text sorts above every number in SQLite).
+        conds.append(f"CAST(json_extract(c.prices, '$.{price_key}') AS REAL) >= ?")
+        params.append(price_min)
+    if price_max is not None:
+        conds.append(f"CAST(json_extract(c.prices, '$.{price_key}') AS REAL) <= ?")
+        params.append(price_max)
 
-            body = {'query': es_query,
-                    'from': (page - 1) * per_page, 'size': per_page}
-            if not query:
-                body['sort'] = [{'name.keyword': {'order': 'asc'}}]
+    where = ('WHERE ' + ' AND '.join(conds)) if conds else ''
+    cursor.execute(f'SELECT COUNT(*) FROM cards c {where}', params)
+    total_results = cursor.fetchone()[0]
 
-            resp = use_es_client.search(index=es_index, body=body)
-            total_results = int(resp['hits']['total']['value'])
-            hits = resp['hits']['hits']
-
-            # Owned quantities for the returned ids, from SQLite.
-            ids = [h['_source'].get('id') for h in hits if h.get('_source', {}).get('id')]
-            qty_map = {}
-            if ids:
-                ph = ','.join('?' for _ in ids)
-                conn = get_raw_connection()
-                cur = conn.cursor()
-                cur.execute(
-                    f'SELECT card_id, is_foil, SUM(quantity) FROM user_collection '
-                    f'WHERE card_id IN ({ph}) GROUP BY card_id, is_foil', ids)
-                for cid, is_foil, qty in cur.fetchall():
-                    key = (cid, is_foil)
-                    qty_map[key] = qty
-                conn.close()
-
-            for h in hits:
-                s = h['_source']
-                prices = s.get('prices') or {}
-                price = prices.get(price_key)
-                price_foil = prices.get(price_foil_key)
-                nf = qty_map.get((s.get('id'), 0), 0)
-                f = qty_map.get((s.get('id'), 1), 0)
-                es_img = s.get('image_uris') or {}
-                img_dict = es_img if any(es_img.get(k) for k in ('small', 'normal', 'large')) else None
-                results.append({
-                    'id': s.get('id'), 'name': s.get('name', ''),
-                    'mana_cost': s.get('mana_cost'), 'cmc': s.get('cmc'),
-                    'type_line': s.get('type_line', ''), 'oracle_text': s.get('oracle_text', ''),
-                    'power': s.get('power'), 'toughness': s.get('toughness'),
-                    'rarity': s.get('rarity'), 'collector_number': s.get('collector_number'),
-                    'set_code': s.get('set_code'), 'set_name': s.get('set_name'),
-                    'image_uris': img_dict,
-                    'card_faces': s.get('card_faces') or [],
-                    'qty_regular': nf, 'qty_foil': f,
-                    'price': price, 'price_foil': price_foil,
-                    'line_total': (price or 0) * nf + (price_foil or 0) * f,
-                })
-            # Null-priced "A-" cards fall back to their normalized twin's price.
-            if any(r['price'] is None or r['price_foil'] is None for r in results):
-                fb_conn = get_raw_connection()
-                fb_cur = fb_conn.cursor()
-                for r in results:
-                    if r['price'] is None:
-                        r['price'] = price_with_fallback(fb_cur, r['name'], None, False, currency)
-                    if r['price_foil'] is None:
-                        r['price_foil'] = price_with_fallback(fb_cur, r['name'], None, True, currency)
-                    r['line_total'] = ((r['price'] or 0) * r['qty_regular']
-                                       + (r['price_foil'] or 0) * r['qty_foil'])
-                fb_conn.close()
-            engine = 'Elasticsearch'
-        except Exception as exc:
-            logger.warning(f'[search] ES query failed, falling back to SQLite: {exc}')
-            results = []
-
-    # SQLite fallback (also used when `owned` is set or ES is unavailable).
-    if use_es_client and engine == 'Elasticsearch':
-        pass
-    else:
-        conn = get_raw_connection()
-        conn.create_function('mc_norm_text', 1, normalize_search_text)
-        cursor = conn.cursor()
-
-        conds = []
-        params = []
-        if query:
-            like = f'%{query}%'
-            conds.append('(c.name LIKE ? OR c.type_line LIKE ? OR c.oracle_text LIKE ?)')
-            params += [like, like, like]
-        if sets:
-            placeholders = ','.join('?' for _ in sets)
-            conds.append(f'c.set_code IN ({placeholders})')
-            params += sets
-        if rarities:
-            placeholders = ','.join('?' for _ in rarities)
-            conds.append(f'c.rarity IN ({placeholders})')
-            params += rarities
-        if cmc is not None:
-            conds.append('c.cmc = ?')
-            params.append(cmc)
-        if card_name:
-            conds.append("c.name LIKE ? ESCAPE '\\'")
-            params.append(_like_pattern(card_name))
-        if card_text:
-            conds.append("mc_norm_text(c.oracle_text) LIKE ? ESCAPE '\\'")
-            params.append(_like_pattern(normalize_search_text(card_text)))
-        if card_type:
-            conds.append("c.type_line LIKE ? ESCAPE '\\'")
-            params.append(_like_pattern(card_type))
-        if abilities:
-            pattern = _like_pattern(normalize_search_text(abilities))
-            conds.append(
-                "(EXISTS (SELECT 1 FROM card_keywords k "
-                "WHERE k.card_id = c.id AND k.keyword LIKE ? ESCAPE '\\') "
-                "OR (NOT EXISTS (SELECT 1 FROM card_keywords k WHERE k.card_id = c.id) "
-                "AND mc_norm_text(c.oracle_text) LIKE ? ESCAPE '\\'))"
-            )
-            params += [pattern, pattern]
-        for color in included_colors:
-            conds.append('c.color_identity LIKE ?')
-            params.append(f'%"{color}"%')
-        for color in excluded_colors:
-            conds.append("COALESCE(c.color_identity, '[]') NOT LIKE ?")
-            params.append(f'%"{color}"%')
-        if require_colorless:
-            conds.append('COALESCE(json_array_length(c.color_identity), 0) = 0')
-        if owned:
-            conds.append('EXISTS (SELECT 1 FROM user_collection x WHERE x.card_id = c.id)')
-        if price_min is not None:
-            # Prices are stored as JSON strings; CAST so the numeric bound
-            # compares numerically (text sorts above every number in SQLite).
-            conds.append(f"CAST(json_extract(c.prices, '$.{price_key}') AS REAL) >= ?")
-            params.append(price_min)
-        if price_max is not None:
-            conds.append(f"CAST(json_extract(c.prices, '$.{price_key}') AS REAL) <= ?")
-            params.append(price_max)
-
-        where = ('WHERE ' + ' AND '.join(conds)) if conds else ''
-        cursor.execute(f'SELECT COUNT(*) FROM cards c {where}', params)
-        total_results = cursor.fetchone()[0]
-
-        offset = (page - 1) * per_page
-        cursor.execute(f'''
-            SELECT c.*,
-                   COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity END), 0) AS nf,
-                   COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity END), 0) AS f
-            FROM cards c
-            LEFT JOIN user_collection uc ON uc.card_id = c.id
-            {where}
-            GROUP BY c.id
-            ORDER BY c.name COLLATE NOCASE
-            LIMIT ? OFFSET ?
-        ''', params + [per_page, offset])
-        rows = cursor.fetchall()
-        results = [card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor) for row in rows]
-        conn.close()
+    offset = (page - 1) * per_page
+    cursor.execute(f'''
+        SELECT c.*,
+               COALESCE(SUM(CASE WHEN uc.is_foil = 0 THEN uc.quantity END), 0) AS nf,
+               COALESCE(SUM(CASE WHEN uc.is_foil = 1 THEN uc.quantity END), 0) AS f
+        FROM cards c
+        LEFT JOIN user_collection uc ON uc.card_id = c.id
+        {where}
+        GROUP BY c.id
+        ORDER BY c.name COLLATE NOCASE
+        LIMIT ? OFFSET ?
+    ''', params + [per_page, offset])
+    rows = cursor.fetchall()
+    results = [card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor) for row in rows]
+    conn.close()
 
     total_pages = max(1, (total_results + per_page - 1) // per_page) if total_results else 1
     page = min(page, total_pages)
@@ -2117,9 +1933,7 @@ def run_card_search(args, per_page=60):
 @routes.route('/search')
 def search_cards():
     """Advanced search: free text + structured fields + filters, powered by
-    Elasticsearch when it is reachable and by SQLite otherwise. The `owned`
-    filter forces SQLite because it only applies to cards already in the local
-    collection."""
+    SQLite."""
     res = run_card_search(request.args)
     query = res['query']
     card_name = res['card_name']

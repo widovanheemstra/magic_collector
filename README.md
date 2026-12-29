@@ -12,7 +12,6 @@ A comprehensive Python web application for collecting and managing Magic: The Ga
 - **Advanced Search**: Search through cards by name, type, oracle text, and other attributes
 - **Data Storage**: All data is stored locally in a SQLite database for offline access
 - **API Integration**: Fetches data from the official Scryfall API with automatic updates
-- **Elasticsearch Integration**: Index all MTG cards into Elasticsearch for advanced search and analytics
 
 ### Collection Features
 - Add/remove cards from your personal collection
@@ -84,11 +83,6 @@ Settings come from environment variables or a `.env` file (copy `.env.example`).
    - Use the search functionality to find specific cards
    - Search by name, type, or oracle text
 
-8. **Elasticsearch Integration** (Optional):
-   - Create Elasticsearch index for advanced search capabilities
-   - Load all cards from bulk data into Elasticsearch
-   - See "ELK Integration" section below for details
-
 ## API Endpoints
 
 ### Main Pages
@@ -152,77 +146,6 @@ The application uses SQLite with the following tables:
 - Support for both foil and non-foil card variants
 - Historical data tracking for prices and legalities
 
-## ELK Integration
-
-The application includes scripts to index all MTG cards into Elasticsearch for advanced search, analytics, and full-text search capabilities.
-
-### Prerequisites
-
-1. **Elasticsearch Installation**: Ensure Elasticsearch is installed and running
-   - Download from [Elasticsearch Downloads](https://www.elastic.co/downloads/elasticsearch)
-   - Or use Docker
-
-2. **Configuration**: Add Elasticsearch settings to your `.env` file (see Configuration section)
-
-### ELK Scripts
-
-#### 1. Create Elasticsearch Index
-
-The `scripts/create_elk_index.py` script creates an Elasticsearch index with proper mappings for all card fields:
-
-```bash
-uv run scripts/create_elk_index.py
-```
-
-**What it does:**
-- Creates an index named `mtg_cards` (or as specified in `.env`)
-- Defines mappings for all card fields from the SQLite `cards` table
-- Includes nested mappings for `prices_history` from `card_prices_history` table
-- Sets up proper field types (text, keyword, date, nested, etc.)
-- Configures analyzers for card name searching
-
-**Features:**
-- All card fields indexed (name, mana_cost, type_line, oracle_text, etc.)
-- Prices history stored as nested documents
-- Support for double-faced cards (card_faces)
-- Full-text search capabilities
-- Keyword fields for exact matching
-
-### Usage Workflow
-
-1. **Start Elasticsearch**: Ensure your Elasticsearch instance is running
-
-2. **Create the Index**:
-   ```bash
-   uv run scripts/create_elk_index.py
-   ```
-
-3. **Load Card Data**: the Elasticsearch bulk loader has been removed; Elasticsearch is being phased out and search uses SQLite.
-
-### Index Structure
-
-The Elasticsearch index includes:
-
-- **Card Fields**: All fields from the SQLite `cards` table, plus keyword abilities (`keywords`) and normalized symbol-aware card text (`oracle_text_search`)
-- **Prices History**: Nested documents with price_type, price_value, currency, and recorded_at
-- **Current Prices**: Object with USD, EUR, TIX prices
-- **Card Faces**: Nested array for double-faced cards
-- **Legalities**: Object with format names and legality status
-- **Images**: Object with various image URI sizes
-
-### Performance Tips
-
-- **Batch Size**: Default is 100 cards per batch. Adjust based on your Elasticsearch cluster size
-- **Bulk Delay**: Default is 0.1 seconds. Increase if Elasticsearch is being overwhelmed
-- **Index Settings**: The index is created with 1 shard and 0 replicas by default (adjustable in `scripts/create_elk_index.py`)
-
-### Troubleshooting
-
-- **Connection Issues**: Check Elasticsearch is running and accessible at the configured host/port
-- **SSL Errors**: Set `ELASTICSEARCH_VERIFY_CERTS=false` for self-signed certificates
-- **Timeout Errors**: Increase `BULK_DELAY_SECONDS` or reduce batch size
-- **Index Not Found**: Run `scripts/create_elk_index.py` first
-
 ## Maintenance Scripts
 
 **Back up the database before upgrading it.** `uv run magic-collector db upgrade` adopts an existing `magic_collector.db` without changing its data, but a copy costs nothing. See [docs/user/installation.md](docs/user/installation.md).
@@ -249,7 +172,6 @@ All Scryfall requests go through `src/magic_collector/integrations/scryfall.py`.
 
 - **Backend**: Python Flask
 - **Database**: SQLite
-- **Search Engine**: Elasticsearch (optional, for ELK integration)
 - **Frontend**: HTML, Bootstrap 5, Font Awesome
 - **API**: Scryfall REST API
 - **Data Format**: JSON
@@ -309,6 +231,3 @@ Card data and images provided by [Scryfall](https://scryfall.com). Prices are es
 - Historical data tracking for prices and legalities
 - Support for double-sided cards and complex card types
 - Real-time collection value calculation based on current market prices
-- **Elasticsearch Integration**: Optional but recommended for advanced search capabilities and analytics
-- Bulk data loading scripts allow you to index all MTG cards for full-text search and complex queries
-- Elasticsearch index includes all card fields plus prices history in a single unified index

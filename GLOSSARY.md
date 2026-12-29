@@ -121,9 +121,6 @@ The upstream catalog and API the app mirrors for card data, images, prices, and 
 _Avoid_: API
 
 **Bulk data**:
-Scryfall's full card dataset, pulled by the ELK loader rather than the web app.
+Scryfall's full card dataset, pulled by the bulk loader script rather than the web app.
 _Avoid_: dump, snapshot
 
-**Search index**:
-An optional Elasticsearch index mirroring the card catalog for advanced search.
-_Avoid_: ELK

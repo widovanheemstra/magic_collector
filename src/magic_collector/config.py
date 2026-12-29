@@ -35,15 +35,6 @@ class Settings(BaseSettings):
     port: int = Field(default=5001, ge=1, le=65535)
     log_level: str = 'INFO'
 
-    # Optional Elasticsearch search index. Removed again by ticket 15.
-    elasticsearch_host: str = 'localhost'
-    elasticsearch_port: int = Field(default=9200, ge=1, le=65535)
-    elasticsearch_index: str = 'mtg_cards'
-    elasticsearch_user: str | None = None
-    elasticsearch_password: str | None = None
-    elasticsearch_use_ssl: bool = False
-    elasticsearch_verify_certs: bool = True
-
     @field_validator('database_url')
     @classmethod
     def _normalise_database_url(cls, value: str) -> str:

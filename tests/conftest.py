@@ -4,8 +4,6 @@ The pattern (see AGENTS.md > Testing):
 
 * The app comes from ``create_app(Settings(...))`` pointing at a throwaway
   SQLite file. Nothing reads the environment at import time.
-* Elasticsearch is unreachable by configuration (nothing listens on port 1),
-  so ``/search`` always exercises the SQLite path no matter what runs locally.
 * The schema comes from the Alembic migrations (``upgrade head``), once per
   session. Every test then starts from an empty database: the autouse
   ``fresh_db`` fixture wipes every table found in ``sqlite_master`` (except
@@ -44,8 +42,6 @@ _SETTINGS = Settings(
     _env_file=None,
     database_url=f'sqlite:///{DATABASE}',
     secret_key='test-secret',
-    elasticsearch_host='127.0.0.1',
-    elasticsearch_port=1,  # nothing listens here
 )
 migrate.upgrade_database(_SETTINGS.database_url)
 _APP = create_app(_SETTINGS)

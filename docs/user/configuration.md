@@ -10,12 +10,5 @@ Settings come from environment variables or a `.env` file in the folder you star
 | `HOST` | `127.0.0.1` | Address the server listens on. |
 | `PORT` | `5001` | Port the server listens on (1 to 65535). |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. |
-| `ELASTICSEARCH_HOST` | `localhost` | Optional search index host. Removed by ticket 15. |
-| `ELASTICSEARCH_PORT` | `9200` | Search index port. |
-| `ELASTICSEARCH_INDEX` | `mtg_cards` | Search index name. |
-| `ELASTICSEARCH_USER` | empty | Search index user. |
-| `ELASTICSEARCH_PASSWORD` | empty | Search index password. |
-| `ELASTICSEARCH_USE_SSL` | `false` | Use HTTPS to reach the search index. |
-| `ELASTICSEARCH_VERIFY_CERTS` | `true` | Check the search index certificate. |
 
 Create the database with `uv run magic-collector db upgrade` (see [installation.md](installation.md)), then run the app with `uv run magic-collector run` (or `uv run app.py`).

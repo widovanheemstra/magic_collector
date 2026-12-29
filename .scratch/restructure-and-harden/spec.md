@@ -124,7 +124,7 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [12](issues/12-sqlalchemy-session-alembic-baseline.md) | SQLAlchemy engine/session, unit of work and Alembic baseline | 11 | done |
 | [13](issues/13-extract-domain-logic.md) | Move pure logic into `domain/` with unit tests | 11 | ready-for-agent |
 | [14](issues/14-scryfall-integration-module.md) | Scryfall integration module, Pydantic payloads and bulk loader CLI | 01, 11, 13 | ready-for-agent |
-| [15](issues/15-remove-elasticsearch.md) | Remove Elasticsearch | 11 | ready-for-agent |
+| [15](issues/15-remove-elasticsearch.md) | Remove Elasticsearch | 11 | done |
 | [16](issues/16-surface-settings.md) | Move settings (currency, theme, settings page, database stats) to the new layers | 12, 13 | ready-for-agent |
 | [17](issues/17-surface-sets-cards.md) | Move sets, set cards and card detail to the new layers | 14, 16 | ready-for-agent |
 | [18](issues/18-surface-collection-binders.md) | Move collection, binders and bulk add to the new layers | 17 | ready-for-agent |
