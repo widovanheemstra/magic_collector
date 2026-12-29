@@ -7,7 +7,6 @@ A slow or rate-limited Scryfall answer would otherwise freeze every other write
 import sqlite3
 
 import pytest
-
 from conftest import DATABASE
 
 
