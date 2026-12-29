@@ -47,7 +47,7 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM", "D1"]
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
-# Docstring rules (D1) apply to domain/ only (ticket 13); the other packages are exempt for now.
+# TODO ticket 30: docstring rules (D1) apply to domain/ only (ticket 13); the other packages are exempt until the documentation pass.
 "src/magic_collector/*.py" = ["D1"]
 "src/magic_collector/{integrations,services,repositories,migrations}/**" = ["D1"]
 "scripts/**" = ["D1"]
@@ -79,6 +79,7 @@ warn_return_any = true
 warn_unused_ignores = true
 no_implicit_reexport = true
 strict_equality = true
+disallow_untyped_decorators = true
 
 [tool.coverage.run]
 source = ["magic_collector"]
