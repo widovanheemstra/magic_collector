@@ -10,15 +10,21 @@ from magic_collector.config import Settings
 logger = logging.getLogger(__name__)
 
 
-def _run(settings: Settings) -> int:
+def _require_current_database(settings: Settings) -> bool:
     from magic_collector import migrate
 
-    if not migrate.is_current(settings.database_url):
-        print(
-            f"The database {settings.database_path} is missing or behind this version.\n"
-            "Run `magic-collector db upgrade` first.",
-            file=sys.stderr,
-        )
+    if migrate.is_current(settings.database_url):
+        return True
+    print(
+        f"The database {settings.database_path} is missing or behind this version.\n"
+        "Run `magic-collector db upgrade` first.",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _run(settings: Settings) -> int:
+    if not _require_current_database(settings):
         return 1
     app = create_app(settings)
     app.run(debug=settings.debug, host=settings.host, port=settings.port)
@@ -41,19 +47,6 @@ def _db_upgrade(settings: Settings) -> int:
     else:
         print(f"Database {settings.database_path} is at revision {migrate.head_revision()}.")
     return 0
-
-
-def _require_current_database(settings: Settings) -> bool:
-    from magic_collector import migrate
-
-    if migrate.is_current(settings.database_url):
-        return True
-    print(
-        f"The database {settings.database_path} is missing or behind this version.\n"
-        "Run `magic-collector db upgrade` first.",
-        file=sys.stderr,
-    )
-    return False
 
 
 def _load_bulk(settings: Settings, *, assume_yes: bool) -> int:

@@ -98,7 +98,7 @@ function handleAction(url, button, readyText, confirmText, redirect) {
 }
 
 document.getElementById('currencySelect').addEventListener('change', e => {
-    location.href = '/set_currency/' + e.target.value;
+    location.href = {{ url_for('settings.set_currency', currency='CURRENCY')|tojson }}.replace('CURRENCY', e.target.value);
 });
 
 document.getElementById('fetchSetsBtn').addEventListener('click', e => {
