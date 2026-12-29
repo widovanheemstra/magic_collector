@@ -1808,7 +1808,6 @@ def run_card_search(args, per_page=60):
 
     currency = get_currency()
     price_key = 'eur' if currency == 'EUR' else 'usd'
-    price_foil_key = f'{price_key}_foil'
 
     # Keep filter state for pagination links.
     def filters_qs(**overrides):
@@ -1932,8 +1931,8 @@ def run_card_search(args, per_page=60):
 
 @routes.route('/search')
 def search_cards():
-    """Advanced search: free text + structured fields + filters, powered by
-    SQLite."""
+    """Advanced search: free text + structured fields + filters over the
+    cards table."""
     res = run_card_search(request.args)
     query = res['query']
     card_name = res['card_name']
