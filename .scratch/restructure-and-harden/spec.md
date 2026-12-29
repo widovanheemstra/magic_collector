@@ -110,9 +110,9 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 
 | # | Ticket | Blocked by | Status |
 | :- | :--- | :--- | :--- |
-| [01](issues/01-scryfall-request-helper.md) | Shared Scryfall request helper: headers, rate limits, 429 back-off | None | ready-for-agent |
-| [02](issues/02-price-refresh-24h.md) | Refresh prices at most once per 24 hours per card | 01 | ready-for-agent |
-| [03](issues/03-fan-content-disclaimer.md) | Fan Content disclaimer, Scryfall credit and branding check | None | ready-for-agent |
+| [01](issues/01-scryfall-request-helper.md) | Shared Scryfall request helper: headers, rate limits, 429 back-off | None | done |
+| [02](issues/02-price-refresh-24h.md) | Refresh prices at most once per 24 hours per card | 01 | done |
+| [03](issues/03-fan-content-disclaimer.md) | Fan Content disclaimer, Scryfall credit and branding check | None | done |
 | [04](issues/04-card-image-integrity.md) | Show card images unaltered and credit the artist for art crops | None | ready-for-agent |
 | [05](issues/05-replace-gallery-card-images.md) | Remove committed card images and replace the tile gallery | 04 | ready-for-agent |
 | [06](issues/06-write-adrs.md) | Write ADRs 0002–0008 | None | ready-for-agent |
@@ -120,8 +120,8 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [08](issues/08-ci-dependabot-pr-template.md) | GitHub Actions CI, Dependabot and PR template | 07, 09 | ready-for-agent |
 | [09](issues/09-dependency-upgrades.md) | Upgrade Flask and requests; clean dependency audit | None | ready-for-agent |
 | [10](issues/10-repo-housekeeping-doc-skeleton.md) | Repo housekeeping and documentation skeleton | None | ready-for-agent |
-| [11](issues/11-src-layout-app-factory-settings.md) | src layout, app factory, Pydantic settings and logging | 07, 08 | ready-for-agent |
-| [12](issues/12-sqlalchemy-session-alembic-baseline.md) | SQLAlchemy engine/session, unit of work and Alembic baseline | 11 | ready-for-agent |
+| [11](issues/11-src-layout-app-factory-settings.md) | src layout, app factory, Pydantic settings and logging | 07, 08 | done |
+| [12](issues/12-sqlalchemy-session-alembic-baseline.md) | SQLAlchemy engine/session, unit of work and Alembic baseline | 11 | done |
 | [13](issues/13-extract-domain-logic.md) | Move pure logic into `domain/` with unit tests | 11 | ready-for-agent |
 | [14](issues/14-scryfall-integration-module.md) | Scryfall integration module, Pydantic payloads and bulk loader CLI | 01, 11, 13 | ready-for-agent |
 | [15](issues/15-remove-elasticsearch.md) | Remove Elasticsearch | 11 | ready-for-agent |
