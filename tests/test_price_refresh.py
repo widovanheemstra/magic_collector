@@ -127,3 +127,18 @@ def test_single_card_refresh_updates_stale_prices(client, db, sample_data, trans
     row = db.execute('SELECT prices, prices_updated_at FROM cards WHERE id = ?', (ember,)).fetchone()
     assert json.loads(row['prices']) == {'usd': '9.99'}
     assert row['prices_updated_at'] > _ago(1)
+
+
+def test_set_sync_does_not_overwrite_fresh_prices(client, db, sample_data, monkeypatch):
+    import app as app_module
+    ember = sample_data.card_ids['ember']
+    _stamp(db, ember, _ago(2))
+    monkeypatch.setattr(app_module, 'get_cards_by_set', lambda code: [{
+        'id': ember, 'name': 'Ember Bolt', 'set': 'tst', 'set_name': 'Test Set',
+        'prices': {'usd': '9.99'}, 'collector_number': '1',
+    }])
+
+    assert client.post('/fetch_cards/tst').get_json()['success'] is True
+
+    row = db.execute('SELECT prices FROM cards WHERE id = ?', (ember,)).fetchone()
+    assert json.loads(row['prices'])['usd'] == '0.25'

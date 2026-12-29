@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from dotenv import load_dotenv
 
 from card_names import normalize_card_name, normalize_card_faces
-from price_freshness import utc_now_iso, is_price_fresh, next_refresh_at, format_next_refresh
+from price_freshness import utc_now_iso, is_price_fresh, prices_to_store, next_refresh_at, format_next_refresh
 from search_text import normalize_search_text
 
 # Load environment variables from .env file
@@ -1170,7 +1170,8 @@ def store_cards(cards_data, set_code):
         legalities = json.dumps(card_data.get('legalities', {}))
         games = json.dumps(card_data.get('games', []))
         finishes = json.dumps(card_data.get('finishes', []))
-        prices = json.dumps(card_data.get('prices', {}))
+        prices, prices_updated_at, _ = prices_to_store(
+            cursor, card_data.get('id'), json.dumps(card_data.get('prices', {})))
         related_uris = json.dumps(card_data.get('related_uris', {}))
         purchase_uris = json.dumps(card_data.get('purchase_uris', {}))
         image_uris = json.dumps(card_data.get('image_uris', {}))
@@ -1205,8 +1206,7 @@ def store_cards(cards_data, set_code):
                 finishes, oversized, promo, reprint, variation, set_id, set_code,
                 set_name, collector_number, rarity, artist, border_color, frame,
                 full_art, textless, booster, story_spotlight, edhrec_rank, penny_rank,
-                prices, related_uris, purchase_uris, image_uris, card_faces,
-                prices_updated_at
+                prices, related_uris, purchase_uris, image_uris, card_faces, prices_updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             card_data.get('id'),
@@ -1248,7 +1248,7 @@ def store_cards(cards_data, set_code):
             purchase_uris,
             image_uris,
             card_faces,
-            utc_now_iso()
+            prices_updated_at
         ))
         
         # Save legalities, keywords and prices history
@@ -1728,8 +1728,12 @@ def update_collection_prices():
     ''')
     all_rows = cursor.fetchall()
     # Scryfall updates prices once a day: skip cards refreshed less than 24 h ago.
-    fresh_stamps = [ts for _, ts in all_rows if is_price_fresh(ts)]
-    card_ids = [cid for cid, ts in all_rows if not is_price_fresh(ts)]
+    fresh_stamps, card_ids = [], []
+    for card_id, stamp in all_rows:
+        if is_price_fresh(stamp):
+            fresh_stamps.append(stamp)
+        else:
+            card_ids.append(card_id)
     skipped = len(fresh_stamps)
     total = len(card_ids)
 
@@ -3504,14 +3508,7 @@ def store_single_card(card_data):
     # Convert other data to JSON strings
     legalities = json.dumps(card_data.get('legalities', {}))
     prices = json.dumps(card_data.get('prices', {}))
-    prices_updated_at = utc_now_iso()
-    prices_kept = False
-    existing = cursor.execute(
-        'SELECT prices, prices_updated_at FROM cards WHERE id = ?',
-        (card_data.get('id'),)).fetchone()
-    if existing and is_price_fresh(existing[1]):
-        # 24 h rule: other data refreshes, but the stored prices stay as they are.
-        prices, prices_updated_at, prices_kept = existing[0], existing[1], True
+    prices, prices_updated_at, prices_kept = prices_to_store(cursor, card_data.get('id'), prices)
     related_uris = json.dumps(card_data.get('related_uris', {}))
     purchase_uris = json.dumps(card_data.get('purchase_uris', {}))
     image_uris = json.dumps(card_data.get('image_uris', {}))
@@ -3523,8 +3520,7 @@ def store_single_card(card_data):
             finishes, oversized, promo, reprint, variation, set_id, set_code,
             set_name, collector_number, rarity, artist, border_color, frame,
             full_art, textless, booster, story_spotlight, edhrec_rank, penny_rank,
-            prices, related_uris, purchase_uris, image_uris, card_faces,
-                prices_updated_at
+            prices, related_uris, purchase_uris, image_uris, card_faces, prices_updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''', (
         card_data.get('id'),
