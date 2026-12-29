@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 
@@ -176,3 +177,17 @@ def test_adopting_an_old_database_backfills_tile_card_ids_from_scryfall_urls(tmp
         assert dict(conn.execute('SELECT name, image_card_id FROM decks')) == {'Scry': card_id, 'Own': None}
         assert dict(conn.execute('SELECT name, image_card_id FROM collection_groups')) == {
             'My Collection': None, 'Binder': card_id}
+
+
+def test_gallery_tile_urls_fall_back_to_the_default_tile(tmp_path):
+    path = tmp_path / 'g.db'
+    url = _url(tmp_path, 'g.db')
+    command.upgrade(migrate._config(url), '0002_tile_image_card_id')
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute("INSERT INTO collection_groups (name, image_url) VALUES ('Old', '/static/group_gallery/x.jpg')")
+        conn.execute("INSERT INTO collection_groups (name, image_url) VALUES ('Mine', '/static/group_images/m.png')")
+        conn.commit()
+    migrate.upgrade_database(url)
+    with closing(sqlite3.connect(path)) as conn:
+        rows = dict(conn.execute("SELECT name, image_url FROM collection_groups WHERE name IN ('Old','Mine')"))
+    assert rows == {'Old': None, 'Mine': '/static/group_images/m.png'}

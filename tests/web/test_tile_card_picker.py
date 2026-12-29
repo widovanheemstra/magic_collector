@@ -1,13 +1,8 @@
 """Tile picker: search a card, its Scryfall art crop becomes the tile (ticket 05)."""
-import sqlite3
 import subprocess
-from contextlib import closing
 from pathlib import Path
 
 import pytest
-from alembic import command
-
-from magic_collector import migrate
 
 CARD_ID = '0a1b2c3d-1111-4222-8333-444455556666'
 ART = f'https://cards.scryfall.io/art_crop/front/0/a/{CARD_ID}.jpg?1'
@@ -49,20 +44,6 @@ def test_picking_a_card_sets_tile_and_credits_artist(client, db, art_card):
 def test_gallery_endpoint_and_grid_are_gone(client):
     assert client.get('/api/tile_gallery_images').status_code == 404
     assert 'group_gallery' not in client.get('/collection').get_data(as_text=True)
-
-
-def test_gallery_tile_urls_fall_back_to_the_default_tile(tmp_path):
-    path = tmp_path / 'g.db'
-    url = f'sqlite:///{path}'
-    command.upgrade(migrate._config(url), '0002_tile_image_card_id')
-    with closing(sqlite3.connect(path)) as conn:
-        conn.execute("INSERT INTO collection_groups (name, image_url) VALUES ('Old', '/static/group_gallery/x.jpg')")
-        conn.execute("INSERT INTO collection_groups (name, image_url) VALUES ('Mine', '/static/group_images/m.png')")
-        conn.commit()
-    migrate.upgrade_database(url)
-    with closing(sqlite3.connect(path)) as conn:
-        rows = dict(conn.execute("SELECT name, image_url FROM collection_groups WHERE name IN ('Old','Mine')"))
-    assert rows == {'Old': None, 'Mine': '/static/group_images/m.png'}
 
 
 def _candidate_images():
