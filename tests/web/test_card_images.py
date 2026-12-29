@@ -77,7 +77,12 @@ FULL_CARD_SELECTORS = ['.mc-img-card', '.mc-db-preview-img', '.mc-hover-pop img'
 def test_full_card_image_selectors_never_use_object_fit_cover(client):
     css = client.get('/static/css/app.css').get_data(as_text=True)
     for selector in FULL_CARD_SELECTORS:
-        rule = re.search(re.escape(selector) + r'\s*\{[^}]*\}', css)
-        assert rule, f'{selector} not found'
-        assert 'object-fit: cover' not in rule.group(0), selector
+        rules = re.findall(re.escape(selector) + r'\s*\{[^}]*\}', css)
+        assert rules, f'{selector} not found'
+        assert not any('object-fit: cover' in rule for rule in rules), selector
+
+
+def test_full_card_tile_contain_rule_beats_the_cover_rule(client):
+    css = client.get('/static/css/app.css').get_data(as_text=True)
+    assert '.mc-binder-cover.mc-cover-contain, .mc-deck-cover.mc-cover-contain' in css
 

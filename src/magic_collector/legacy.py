@@ -376,6 +376,7 @@ def set_setting(key, value):
 # Custom Jinja2 filters
 routes.template_filter('full_card_image')(is_full_card_image)
 
+
 @routes.template_filter('from_json')
 def from_json_filter(json_string):
     """Convert JSON string to Python object"""

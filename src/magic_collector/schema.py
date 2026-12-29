@@ -103,7 +103,8 @@ decks = Table(
     Column('name', Text, nullable=False),
     Column('description', Text), Column('format', Text),
     _created_at(), _created_at('updated_at'),
-    Column('image_url', Text), Column('image_card_id', Text),
+    Column('image_url', Text),
+    Column('image_card_id', Text),
     sqlite_autoincrement=True,
 )
 
@@ -123,7 +124,8 @@ collection_groups = Table(
     'collection_groups', metadata,
     Column('id', Integer, primary_key=True, autoincrement=True, nullable=True),
     Column('name', Text, nullable=False),
-    Column('image_url', Text), Column('image_card_id', Text),
+    Column('image_url', Text),
+    Column('image_card_id', Text),
     Column('set_code', Text, ForeignKey('sets.code'), unique=True),
     _created_at(), _created_at('updated_at'),
     sqlite_autoincrement=True,

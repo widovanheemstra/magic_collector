@@ -570,7 +570,9 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-head-cover { width: 44px; height: 44px; object-fit: cover; border-radius: var(--card-radius); flex: none; }
 /* A tile image that is a whole card is scaled, never cropped. */
 .mc-head-cover-card { object-fit: contain; }
-.mc-cover-contain { background-size: contain; background-repeat: no-repeat; background-position: center; }
+.mc-binder-cover.mc-cover-contain, .mc-deck-cover.mc-cover-contain {
+  background-size: contain; background-repeat: no-repeat; background-position: center;
+}
 .mc-credit { display: block; font-size: 11px; color: var(--mu); }
 .mc-deck-body > .mc-credit, .mc-binder-box > .mc-credit { padding: 2px 10px 0; }
 .mc-db-head-lead { display: flex; align-items: center; gap: 12px; }
