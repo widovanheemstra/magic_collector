@@ -22,7 +22,6 @@ uv run pytest tests/test_sets.py    # single file
 Elasticsearch indexing pipeline (requires a running ES cluster and `.env` configured — see `.env.example`):
 ```bash
 uv run create_elk_index.py        # create the `mtg_cards` index with mappings
-uv run load_bulk_cards_to_elk.py  # download Scryfall bulk data and bulk-index every card
 ```
 
 One-time (idempotent) backfill for stored "A-" card names (reads `.env` / `DATABASE`):
@@ -40,7 +39,7 @@ The pattern below was established by ticket 01 (`.scratch/updates-and-features/i
 - **Isolation**: `tests/conftest.py` sets `DATABASE` to a temp file *before* importing `app` (app.py reads it once at import time, and `load_dotenv()` never overrides existing env vars) and makes Elasticsearch unreachable (nothing listens on port 1), so `/search` always exercises the SQLite path. An autouse `fresh_db` fixture wipes every table found in `sqlite_master` and re-runs `init_db()` — which recreates My Collection — before every test. The real `magic_collector.db` is never touched; conftest asserts that at import time.
 - **Seeding**: the `seed` fixture inserts fixture rows (`seed.set/card/binder/my_collection/quantity/deck`). The `sample_data` fixture is the canonical world most tests share: two sets, three cards, My Collection plus a custom "Favorites" binder with foil/non-foil quantities, and one deck whose card names all resolve in the cards table. The `db` fixture opens a connection for asserting database state after a request.
 - **Pure-helper seam (secondary)**: pure helpers sanctioned by the spec (`card_names.normalize_card_name` / `normalize_card_faces`, `app.resolve_card_price`) get direct unit tests in `tests/test_a_prefix_cards.py`. Keep these few and prefer the test client for anything route-reachable.
-- **Ingest-script & backfill seam**: functions with no HTTP route (`load_bulk_cards.store_cards`, `load_bulk_cards_to_elk.prepare_card_document`, `app.backfill_a_prefix_cards`) are called directly against the same throwaway database with their Scryfall HTTP boundary mocked (`get_cards_by_set`, `get_card_from_scryfall`, `scryfall_client.requests.request`); assert through rendered routes/JSON where possible.
+- **Ingest-script & backfill seam**: functions with no HTTP route (`load_bulk_cards.store_cards`, `app.backfill_a_prefix_cards`) are called directly against the same throwaway database with their Scryfall HTTP boundary mocked (`get_cards_by_set`, `get_card_from_scryfall`, `scryfall_client.requests.request`); assert through rendered routes/JSON where possible.
 - **JS seam (secondary)**: pure JS helpers behind the SPA router live in `static/js/` and expose themselves on `window`/`globalThis`. Their regression tests are `tests/js/*.test.mjs` on Node's built-in runner, executed by `tests/test_spa_js.py` so `uv run pytest` stays the single command (skipped when `node` is absent; zero npm dependencies). DOM-bound behavior (hover popup, SPA content swaps) is verified in the browser, not faked in tests.
 - **Layout**: one test file per surface (`test_home.py`, `test_sets.py`, `test_card_detail.py`, `test_search.py`, `test_collection.py`, `test_collection_actions.py`, `test_decks.py`, `test_static_assets.py`, `test_a_prefix_cards.py`, `test_scryfall_client.py`); add new files alongside, named for the surface.
 
@@ -64,7 +63,7 @@ This is a single-file Flask monolith (`app.py`, ~1700 lines) backed by a local S
 
 **Double-faced cards.** Cards may have a `card_faces` JSON array instead of (or in addition to) top-level `image_uris`. Templates and `store_cards()` handle both shapes — preserve this when touching card-rendering code.
 
-**Configuration.** All config is read from environment variables via `python-dotenv` at the top of `app.py` and the ELK scripts. Defaults are in the README; `.env.example` shows a working local setup.
+**Configuration.** All config is read from environment variables via `python-dotenv` at the top of `app.py` and the loader scripts. Defaults are in the README; `.env.example` shows a working local setup.
 
 **Frontend.** Server-rendered Jinja2 templates in `templates/` extending `base.html` (Bootstrap 5 + Font Awesome via CDN). No build step, no JS framework.
 

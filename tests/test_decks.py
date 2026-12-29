@@ -324,3 +324,38 @@ def test_deck_builder_registers_leave_guard_with_save_cancel_neglect(client, sam
     assert '>Drop</button>' in html
     assert 'beforeunload' in html
     assert 'mc-leave-modal' in html
+
+
+def _rate_limit_scryfall(monkeypatch):
+    import scryfall_client
+
+    class Limited:
+        status_code = 429
+        headers = {}
+
+    monkeypatch.setattr(scryfall_client.requests, 'request', lambda *a, **k: Limited())
+
+
+def test_deck_add_card_reports_scryfall_rate_limit_not_missing_card(
+        client, sample_data, monkeypatch):
+    _rate_limit_scryfall(monkeypatch)
+    resp = client.post(f'/deck/{sample_data.deck_id}/cards', json={
+        'name': 'Totally New Card', 'quantity': 1, 'is_sideboard': False,
+    })
+    data = resp.get_json()
+    assert resp.status_code == 200
+    assert data['success'] is False
+    assert 'rate limit' in data['message'].lower()
+    assert 'not found' not in data['message'].lower()
+
+
+def test_pasted_decklist_reports_scryfall_rate_limit_not_missing_card(client, monkeypatch):
+    _rate_limit_scryfall(monkeypatch)
+    resp = client.post('/update_deck', data={
+        'name': 'Limited Deck', 'format': 'standard',
+        'main_deck_text': '4 Totally New Card', 'sideboard_text': '',
+    })
+    data = resp.get_json()
+    assert data['success'] is False
+    assert 'rate limit' in data['message'].lower()
+    assert 'missing_cards' not in data or data['missing_cards'] == []

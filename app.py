@@ -2075,7 +2075,7 @@ def es_search_backend():
     """Return (client, index) when Elasticsearch is reachable, else (None, None).
 
     Availability is cached for 60 seconds so /search doesn't ping ES on every request;
-    a local Elasticsearch cluster is optional (see create_elk_index.py / load_bulk_cards_to_elk.py).
+    a local Elasticsearch cluster is optional (see create_elk_index.py).
     """
     if time.time() - _ES_STATE['checked'] < 60:
         return _ES_STATE['client'], _ES_STATE['index']
@@ -3907,6 +3907,8 @@ def deck_cards_route(deck_id):
         conn.close()
         return jsonify({'success': True, 'main_total': main_total, 'side_total': side_total,
                         'value': value, 'message': 'Saved'})
+    except ScryfallRateLimited as e:
+        return rate_limited_response(e)
     except Exception as e:
         return jsonify({'success': False, 'message': f'Error: {str(e)}'})
 
@@ -3994,6 +3996,8 @@ def add_deck_to_collection(deck_id):
             'missing_cards': sorted(missing_set),
             'message': f'Added {added} card(s) to "{group_name}"'
         })
+    except ScryfallRateLimited as e:
+        return rate_limited_response(e)
     except Exception as e:
         return jsonify({'success': False, 'message': f'Error adding deck to collection: {str(e)}'})
 
@@ -4451,10 +4455,21 @@ def validate_cards_in_database(card_names):
         print(f"Error validating cards: {e}")
         return card_names  # Return all cards as missing if error
 
+def rate_limited_response(error):
+    """JSON error for routes that hit Scryfall's rate limit (same shape as other failures)."""
+    return jsonify({'success': False, 'message': str(error)})
+
+
+@app.errorhandler(ScryfallRateLimited)
+def handle_scryfall_rate_limited(error):
+    return rate_limited_response(error)
+
+
 def sync_missing_cards_from_scryfall(card_names):
     """Try to fetch cards not yet in the local database from Scryfall and store them.
 
     Returns the names that still couldn't be found (invalid names or Scryfall errors).
+    Raises ScryfallRateLimited when Scryfall keeps answering HTTP 429.
     """
     still_missing = []
     for i in range(0, len(card_names), 75):
@@ -4471,10 +4486,9 @@ def sync_missing_cards_from_scryfall(card_names):
                 store_single_card(card_data)
 
             still_missing.extend(item['name'] for item in result.get('not_found', []) if 'name' in item)
-        except ScryfallRateLimited as e:
-            print(f"Scryfall rate limit hit while syncing cards: {e}")
-            still_missing.extend(normalize_card_name(name) for name in card_names[i:])
-            break
+        except ScryfallRateLimited:
+            # Not "card not found": let the route tell the user to try later.
+            raise
         except Exception as e:
             print(f"Error syncing cards from Scryfall: {e}")
             still_missing.extend(batch)
@@ -4870,6 +4884,8 @@ def update_deck():
             'missing_cards': missing_cards
         })
         
+    except ScryfallRateLimited as e:
+        return rate_limited_response(e)
     except Exception as e:
         return jsonify({'success': False, 'message': f'Error saving deck: {str(e)}'})
 

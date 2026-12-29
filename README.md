@@ -238,40 +238,6 @@ uv run create_elk_index.py
 - Full-text search capabilities
 - Keyword fields for exact matching
 
-#### 2. Load Bulk Data to Elasticsearch
-
-The `load_bulk_cards_to_elk.py` script downloads and indexes all cards from Scryfall's bulk data API:
-
-```bash
-uv run load_bulk_cards_to_elk.py
-```
-
-**What it does:**
-- Downloads bulk card data from Scryfall API (default_cards dataset)
-- Clears all existing documents from the index before loading
-- Indexes all cards into Elasticsearch using bulk API
-- Processes prices history from current prices
-- Provides progress tracking and error handling
-
-**Features:**
-- Automatic clearing of existing documents before load
-- Bulk indexing for performance (configurable batch size)
-- Configurable delay between bulk operations to prevent overwhelming Elasticsearch
-- Progress reporting every 10,000 cards
-- Error handling and retry logic
-- Verification of indexed cards after completion
-
-**Bulk Data Loading:**
-- Downloads the complete default_cards dataset from Scryfall
-- Processes gzipped JSON data
-- Indexes all card fields including:
-  - Basic card information (name, mana cost, type, etc.)
-  - Prices and prices history
-  - Legalities across formats
-  - Card images and URIs
-  - Double-faced card data
-  - Color identity and mana symbols
-
 ### Usage Workflow
 
 1. **Start Elasticsearch**: Ensure your Elasticsearch instance is running
@@ -281,13 +247,7 @@ uv run load_bulk_cards_to_elk.py
    uv run create_elk_index.py
    ```
 
-3. **Load Card Data**:
-   ```bash
-   uv run load_bulk_cards_to_elk.py
-   ```
-   ⚠️ **Warning**: This will download and index ALL cards from Scryfall (hundreds of thousands of cards). This process may take significant time and bandwidth.
-
-4. **Verify**: The script will automatically verify the indexed cards and show statistics
+3. **Load Card Data**: the Elasticsearch bulk loader has been removed; Elasticsearch is being phased out and search uses SQLite.
 
 ### Index Structure
 
@@ -311,7 +271,7 @@ The Elasticsearch index includes:
 - **Connection Issues**: Check Elasticsearch is running and accessible at the configured host/port
 - **SSL Errors**: Set `ELASTICSEARCH_VERIFY_CERTS=false` for self-signed certificates
 - **Timeout Errors**: Increase `BULK_DELAY_SECONDS` or reduce batch size
-- **Index Not Found**: Run `create_elk_index.py` before loading data
+- **Index Not Found**: Run `create_elk_index.py` first
 
 ## Maintenance Scripts
 
@@ -323,7 +283,7 @@ cp magic_collector.db magic_collector.db.bak
 
 The migration folds every binder and set-group quantity row into My Collection, summing duplicates per card and finish, and is safe to run again. If no existing database is present, this backup step can be skipped.
 
-Backfill stored "A-" card names (Arena rebalanced cards such as `A-Sorin, Imperious Bloodlord`) from Scryfall by id through the normalized ingest path; when Scryfall no longer serves a card (404), the stored row is normalized in place with its data and images kept. Also normalizes legacy deck card names. Re-run `load_bulk_cards_to_elk.py` afterwards if you use the Elasticsearch index. Safe to run more than once:
+Backfill stored "A-" card names (Arena rebalanced cards such as `A-Sorin, Imperious Bloodlord`) from Scryfall by id through the normalized ingest path; when Scryfall no longer serves a card (404), the stored row is normalized in place with its data and images kept. Also normalizes legacy deck card names. Safe to run more than once:
 
 ```bash
 uv run backfill_a_prefix_cards.py

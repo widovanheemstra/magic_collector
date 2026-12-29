@@ -138,19 +138,6 @@ def test_bulk_loader_script_store_cards_normalizes_a_prefix_names_and_faces(clie
     ]
 
 
-def test_bulk_elk_loader_prepares_normalized_names_and_faces():
-    import load_bulk_cards_to_elk
-    from search_text import normalize_search_text
-
-    doc = load_bulk_cards_to_elk.prepare_card_document(_dfc_payload())
-    assert doc['name'] == 'Alrund, God of the Cosmos // Hakka, Whispering Raven'
-    assert [f['name'] for f in doc['card_faces']] == [
-        'Alrund, God of the Cosmos', 'Hakka, Whispering Raven',
-    ]
-    assert doc['oracle_text_search'] == normalize_search_text(doc['oracle_text'])
-    assert doc['keywords'] == []
-
-
 def test_resolve_card_price_uses_own_price_else_normalized_twin():
     own_null = json.dumps({'usd': None, 'eur': None, 'usd_foil': None, 'eur_foil': None, 'tix': None})
     twin = json.dumps({'usd': '4.89', 'eur': '3.66', 'usd_foil': '9.58', 'eur_foil': '9.70', 'tix': None})
