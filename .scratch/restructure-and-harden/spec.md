@@ -113,7 +113,7 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [01](issues/01-scryfall-request-helper.md) | Shared Scryfall request helper: headers, rate limits, 429 back-off | None | done |
 | [02](issues/02-price-refresh-24h.md) | Refresh prices at most once per 24 hours per card | 01 | done |
 | [03](issues/03-fan-content-disclaimer.md) | Fan Content disclaimer, Scryfall credit and branding check | None | done |
-| [04](issues/04-card-image-integrity.md) | Show card images unaltered and credit the artist for art crops | None | ready-for-agent |
+| [04](issues/04-card-image-integrity.md) | Show card images unaltered and credit the artist for art crops | None | done |
 | [05](issues/05-replace-gallery-card-images.md) | Remove committed card images and replace the tile gallery | 04 | ready-for-agent |
 | [06](issues/06-write-adrs.md) | Write ADRs 0002–0008 | None | ready-for-agent |
 | [07](issues/07-lint-format-types-precommit.md) | ruff, mypy, pytest-cov and pre-commit | 01, 02, 03, 04, 05 | ready-for-agent |

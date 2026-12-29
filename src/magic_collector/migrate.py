@@ -13,6 +13,8 @@ from magic_collector.schema import metadata
 logger = logging.getLogger(__name__)
 
 BASELINE = '0001_baseline'
+# Columns later revisions add; an old database need not have them to be adopted.
+POST_BASELINE_COLUMNS = {('collection_groups', 'image_card_id')}
 MIGRATIONS_DIR = Path(__file__).parent / 'migrations'
 
 
@@ -47,7 +49,7 @@ def _check_adoptable(engine) -> None:
             continue
         have = {c['name'] for c in inspector.get_columns(table.name)}
         problems += [f'missing column {table.name}.{c.name}' for c in table.columns
-                     if c.name not in have]
+                     if c.name not in have and (table.name, c.name) not in POST_BASELINE_COLUMNS]
     if 'user_collection' in existing and 'group_id' in {
             c['name'] for c in inspector.get_columns('user_collection')}:
         problems.append('user_collection still has the old grouped layout')

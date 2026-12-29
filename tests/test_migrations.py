@@ -93,7 +93,10 @@ def test_upgrade_adopts_a_pre_alembic_database_without_touching_data(tmp_path):
 
     assert migrate.upgrade_database(_url(tmp_path)) == 'adopted'
 
-    assert _dump(path) == before
+    after = _dump(path)
+    # Revision 0002 appends collection_groups.image_card_id (NULL here); nothing else changes.
+    after['collection_groups'] = [row[:-1] for row in after['collection_groups']]
+    assert after == before
     assert migrate.is_current(_url(tmp_path))
 
 
@@ -152,3 +155,22 @@ def test_create_app_logs_a_clear_error_when_the_database_is_behind(tmp_path, mon
         create_app(Settings(_env_file=None, database_url=_url(tmp_path, 'behind.db')))
 
     assert 'magic-collector db upgrade' in caplog.text
+
+
+def test_adopting_an_old_database_backfills_tile_card_ids_from_scryfall_urls(tmp_path):
+    card_id = '0a1b2c3d-1111-4222-8333-444455556666'
+    art = f'https://cards.scryfall.io/art_crop/front/0/a/{card_id}.jpg?1700000000'
+    path = tmp_path / 'm.db'
+    _build_pre_alembic_database(path)
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute('INSERT INTO decks (name, image_url) VALUES (?, ?)', ('Scry', art))
+        conn.execute('INSERT INTO decks (name, image_url) VALUES (?, ?)', ('Own', '/static/uploads/a.png'))
+        conn.execute('INSERT INTO collection_groups (name, image_url) VALUES (?, ?)', ('Binder', art))
+        conn.commit()
+
+    migrate.upgrade_database(_url(tmp_path))
+
+    with closing(sqlite3.connect(path)) as conn:
+        assert dict(conn.execute('SELECT name, image_card_id FROM decks')) == {'Scry': card_id, 'Own': None}
+        assert dict(conn.execute('SELECT name, image_card_id FROM collection_groups')) == {
+            'My Collection': None, 'Binder': card_id}

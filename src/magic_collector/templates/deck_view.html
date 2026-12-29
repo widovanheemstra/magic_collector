@@ -4,7 +4,11 @@
 
 {% block content %}
 <div class="mc-db-head">
-    <div class="mc-db-head-info">
+    <div class="mc-db-head-info mc-db-head-lead">
+    {% if deck.image_url %}
+    <img class="mc-head-cover{% if deck.image_url|full_card_image %} mc-head-cover-card{% endif %}" src="{{ deck.image_url }}" alt="">
+    {% endif %}
+    <div class="mc-db-head-text">
         <nav class="mc-breadcrumb">
             <a href="{{ url_for('decks') }}">Decks</a>
             <span>/</span>
@@ -22,6 +26,8 @@
                 {%- if deck.value %} · {{ currency_symbol }}{{ "%.2f"|format(deck.value) }}{% endif -%}
             </span>
         </div>
+        {% if deck.image_url and deck.image_artist %}<p class="mc-credit mb-0">Illustrated by {{ deck.image_artist }} · © Wizards of the Coast</p>{% endif %}
+    </div>
     </div>
     <div class="mc-db-head-actions">
         <button class="mc-btn mc-btn-primary" type="button" id="saveDeckBtn">Save deck</button>

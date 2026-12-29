@@ -14,11 +14,12 @@
 <div class="mc-decks-grid">
     {% for d in decks %}
     <a class="mc-deck-card" href="{{ url_for('deck_view', deck_id=d.id) }}">
-        <div class="mc-deck-cover{% if not d.image_url %} mc-deck-cover-empty{% endif %}"
+        <div class="mc-deck-cover{% if not d.image_url %} mc-deck-cover-empty{% elif d.image_url|full_card_image %} mc-cover-contain{% endif %}"
              {% if d.image_url %}style="background-image:url('{{ d.image_url }}');"{% endif %}>
             {% if not d.image_url %}<span class="mc-deck-initial">{{ d.name[:1] }}</span>{% endif %}
         </div>
         <div class="mc-deck-body">
+            {% if d.image_url and d.image_artist %}<span class="mc-credit">Illustrated by {{ d.image_artist }} · © Wizards of the Coast</span>{% endif %}
             <div class="mc-deck-title-row">
                 <span class="mc-deck-name">{{ d.name }}</span>
                 <span class="mc-deck-pips">

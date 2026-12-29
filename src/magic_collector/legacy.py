@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 import logging
 
 from magic_collector.db import get_raw_connection
+from magic_collector.domain.card_images import card_id_from_image_url, is_full_card_image
 from magic_collector.domain.card_names import normalize_card_name, normalize_card_faces
 from magic_collector.domain.pricing import utc_now_iso, is_price_fresh, next_refresh_at, format_next_refresh
 from magic_collector.domain.search_text import normalize_search_text
@@ -373,6 +374,8 @@ def set_setting(key, value):
     conn.close()
 
 # Custom Jinja2 filters
+routes.template_filter('full_card_image')(is_full_card_image)
+
 @routes.template_filter('from_json')
 def from_json_filter(json_string):
     """Convert JSON string to Python object"""
@@ -1549,19 +1552,20 @@ def view_collection():
 
     if view_mode == 'groups':
         cursor.execute('''
-            SELECT g.id, g.name, g.image_url
+            SELECT g.id, g.name, g.image_url,
+                   (SELECT c.artist FROM cards c WHERE c.id = g.image_card_id)
             FROM collection_groups g
             WHERE g.set_code IS NULL
             ORDER BY g.updated_at DESC
         ''')
-        for g_id, name, image_url in cursor.fetchall():
+        for g_id, name, image_url, image_artist in cursor.fetchall():
             if g_id == default_group_id:
                 total_qty, unique_count, value = total_cards, total_unique, pool_value
             else:
                 total_qty, unique_count = get_binder_stats(cursor, g_id)
                 value = rows_value(get_binder_owned_rows(cursor, g_id))
             binders.append({
-                'id': g_id, 'name': name, 'image_url': image_url,
+                'id': g_id, 'name': name, 'image_url': image_url, 'image_artist': image_artist,
                 'unique_count': unique_count, 'total_qty': total_qty, 'value': value,
             })
 
@@ -1611,13 +1615,21 @@ def view_collection():
                            total_collection_value=total_collection_value,
                            default_group_id=default_group_id)
 
+def tile_image_artist(cursor, image_card_id):
+    """Artist to credit beside a tile image that came from a card, else None."""
+    if not image_card_id:
+        return None
+    row = cursor.execute('SELECT artist FROM cards WHERE id = ?', (image_card_id,)).fetchone()
+    return (row[0] or None) if row else None
+
+
 @routes.route('/collection/<int:group_id>')
 def view_collection_group(group_id):
     """Show all cards in a single collection group (binder)."""
     conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute('''
-        SELECT g.id, g.name, g.image_url, g.set_code, s.icon_svg_uri
+        SELECT g.id, g.name, g.image_url, g.set_code, s.icon_svg_uri, g.image_card_id
         FROM collection_groups g
         LEFT JOIN sets s ON s.code = g.set_code
         WHERE g.id = ?
@@ -1653,6 +1665,7 @@ def view_collection_group(group_id):
             GROUP BY c.id
         ''', (group_id,))
     cards = [card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor) for row in cursor.fetchall()]
+    image_artist = tile_image_artist(cursor, g_row[5]) if g_row[2] else None
     conn.close()
 
     total_unique = len(cards)
@@ -1672,6 +1685,7 @@ def view_collection_group(group_id):
         'id': g_row[0],
         'name': g_row[1],
         'image_url': g_row[2] or g_row[4],
+        'image_artist': image_artist,
         'set_code': g_row[3],
         'is_default': is_default,
     }
@@ -1718,13 +1732,15 @@ def make_deck_from_group(group_id):
     image_url = None
     for _, _, image_uris in rows:
         parsed = parse_optional(image_uris)
-        if parsed and (parsed.get('normal') or parsed.get('large')):
-            image_url = parsed.get('normal') or parsed.get('large')
+        if parsed and (parsed.get('art_crop') or parsed.get('normal') or parsed.get('large')):
+            image_url = parsed.get('art_crop') or parsed.get('normal') or parsed.get('large')
             break
 
     cursor.execute(
-        'INSERT INTO decks (name, description, format, image_url) VALUES (?, ?, ?, ?)',
-        (f"Deck: {g[0]}", f'Created from the "{g[0]}" binder.', None, image_url),
+        'INSERT INTO decks (name, description, format, image_url, image_card_id) '
+        'VALUES (?, ?, ?, ?, ?)',
+        (f"Deck: {g[0]}", f'Created from the "{g[0]}" binder.', None, image_url,
+         card_id_from_image_url(image_url)),
     )
     deck_id = cursor.lastrowid
     cursor.executemany(
@@ -2391,8 +2407,8 @@ def create_collection_group():
     conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
-        'INSERT INTO collection_groups (name, image_url) VALUES (?, ?)',
-        (name, image_url)
+        'INSERT INTO collection_groups (name, image_url, image_card_id) VALUES (?, ?, ?)',
+        (name, image_url, card_id_from_image_url(image_url))
     )
     group_id = cursor.lastrowid
     conn.commit()
@@ -2401,7 +2417,9 @@ def create_collection_group():
     if upload and upload.filename:
         saved_url = save_group_image(upload, group_id, name)
         if saved_url:
-            cursor.execute('UPDATE collection_groups SET image_url = ? WHERE id = ?', (saved_url, group_id))
+            cursor.execute(
+                'UPDATE collection_groups SET image_url = ?, image_card_id = NULL WHERE id = ?',
+                (saved_url, group_id))
             conn.commit()
     conn.close()
     return redirect(url_for('view_collection_group', group_id=group_id))
@@ -2654,7 +2672,8 @@ def selection_add_to_deck():
                 parsed = parse_optional(pick[0]) or {}
                 img = parsed.get('art_crop') or parsed.get('normal')
             if img:
-                cursor.execute('UPDATE decks SET image_url = ? WHERE id = ?', (img, deck_id))
+                cursor.execute('UPDATE decks SET image_url = ?, image_card_id = ? WHERE id = ?',
+                               (img, card_id_from_image_url(img), deck_id))
                 break
     cursor.execute('UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', (deck_id,))
     conn.commit()
@@ -2746,8 +2765,9 @@ def update_collection_group(group_id):
     conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
-        'UPDATE collection_groups SET name = ?, image_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-        (name, image_url, group_id)
+        'UPDATE collection_groups SET name = ?, image_url = ?, image_card_id = ?, '
+        'updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        (name, image_url, card_id_from_image_url(image_url), group_id)
     )
     conn.commit()
     conn.close()
@@ -2897,7 +2917,8 @@ def decks():
         
         # Get all decks
         cursor.execute('''
-            SELECT id, name, description, format, image_url, created_at, updated_at
+            SELECT id, name, description, format, image_url, created_at, updated_at,
+                   image_card_id
             FROM decks
             ORDER BY updated_at DESC
         ''')
@@ -2949,7 +2970,7 @@ def decks():
 
         deck_data = []
         for deck in decks:
-            deck_id, name, description, format_name, image_url, created_at, updated_at = deck
+            deck_id, name, description, format_name, image_url, created_at, updated_at, image_card_id = deck
 
             main_deck = main_by_deck.get(deck_id, [])
             sideboard = sideboard_by_deck.get(deck_id, [])
@@ -2978,6 +2999,7 @@ def decks():
                 'description': description,
                 'format': format_name,
                 'image_url': image_url,
+                'image_artist': tile_image_artist(cursor, image_card_id) if image_url else None,
                 'created_at': created_at,
                 'updated_at': updated_at,
                 'main_deck': main_deck,
@@ -3314,7 +3336,8 @@ def deck_view(deck_id):
         cursor = conn.cursor()
 
         cursor.execute('''
-            SELECT id, name, description, format, image_url, created_at, updated_at
+            SELECT id, name, description, format, image_url, created_at, updated_at,
+                   image_card_id
             FROM decks
             WHERE id = ?
         ''', (deck_id,))
@@ -3324,7 +3347,7 @@ def deck_view(deck_id):
             conn.close()
             return "Deck not found", 404
 
-        deck_id, name, description, format_name, image_url, created_at, updated_at = deck
+        deck_id, name, description, format_name, image_url, created_at, updated_at, image_card_id = deck
         currency = get_currency()
         deck_value = get_deck_value(cursor, deck_id, currency)
         rows = get_deck_card_rows(cursor, deck_id, currency)
@@ -3365,6 +3388,7 @@ def deck_view(deck_id):
             'description': description,
             'format': format_name,
             'image_url': image_url,
+            'image_artist': tile_image_artist(cursor, image_card_id) if image_url else None,
             'created_at': created_at,
             'updated_at': updated_at,
             'main_cards': main_cards,
@@ -3471,8 +3495,9 @@ def deck_cards_route(deck_id):
                 parsed = parse_optional(pick[0]) or {}
                 img = parsed.get('art_crop') or parsed.get('normal')
             cursor.execute(
-                'UPDATE decks SET image_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-                (img, deck_id))
+                'UPDATE decks SET image_url = ?, image_card_id = ?, '
+                'updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                (img, card_id_from_image_url(img), deck_id))
         else:
             cursor.execute('UPDATE decks SET updated_at = CURRENT_TIMESTAMP WHERE id = ?', (deck_id,))
         conn.commit()
@@ -3671,8 +3696,9 @@ def save_deck_draft():
     conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
-        'INSERT INTO decks (name, description, format, image_url) VALUES (?, ?, ?, ?)',
-        (name, description, format_name, image_url),
+        'INSERT INTO decks (name, description, format, image_url, image_card_id) '
+        'VALUES (?, ?, ?, ?, ?)',
+        (name, description, format_name, image_url, card_id_from_image_url(image_url)),
     )
     deck_id = cursor.lastrowid
     for (card_name, is_sideboard), quantity in merged.items():
@@ -3693,7 +3719,8 @@ def save_deck_draft():
             parsed = parse_optional(pick[0]) or {}
             img = parsed.get('art_crop') or parsed.get('normal')
             if img:
-                cursor.execute('UPDATE decks SET image_url = ? WHERE id = ?', (img, deck_id))
+                cursor.execute('UPDATE decks SET image_url = ?, image_card_id = ? WHERE id = ?',
+                               (img, card_id_from_image_url(img), deck_id))
     conn.commit()
     conn.close()
     return jsonify({
@@ -3816,7 +3843,7 @@ def get_deck_card_rows(cursor, deck_id, currency='USD'):
             'mana_cost': mana_cost,
             'cmc': cmc or 0,
             'price': price_with_fallback(cursor, name, prices, False, currency),
-            'image': img.get('art_crop') or img.get('normal') or img.get('small'),
+            'image': img.get('normal') or img.get('small') or img.get('art_crop'),
             'colors': parse_optional(colors) or [],
         }
 
@@ -4382,14 +4409,17 @@ def update_deck():
             cursor = conn.cursor()
             cursor.execute('''
                 UPDATE decks
-                SET name = ?, description = ?, format = ?, image_url = ?, updated_at = CURRENT_TIMESTAMP
+                SET name = ?, description = ?, format = ?, image_url = ?, image_card_id = ?,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
-            ''', (name, description, format_name, image_url, deck_id))
+            ''', (name, description, format_name, image_url, card_id_from_image_url(image_url), deck_id))
             upload = request.files.get('image_file')
             if upload and upload.filename:
                 saved_url = save_deck_image(upload, deck_id, name)
                 if saved_url:
-                    cursor.execute('UPDATE decks SET image_url = ? WHERE id = ?', (saved_url, deck_id))
+                    cursor.execute(
+                        'UPDATE decks SET image_url = ?, image_card_id = NULL WHERE id = ?',
+                        (saved_url, deck_id))
             conn.commit()
             conn.close()
             return jsonify({'success': True, 'message': 'Deck updated', 'deck_id': deck_id,
@@ -4421,18 +4451,19 @@ def update_deck():
             # Update existing deck
             cursor.execute('''
                 UPDATE decks
-                SET name = ?, description = ?, format = ?, image_url = ?, updated_at = CURRENT_TIMESTAMP
+                SET name = ?, description = ?, format = ?, image_url = ?, image_card_id = ?,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
-            ''', (name, description, format_name, image_url, deck_id))
+            ''', (name, description, format_name, image_url, card_id_from_image_url(image_url), deck_id))
 
             # Delete existing deck cards
             cursor.execute('DELETE FROM deck_cards WHERE deck_id = ?', (deck_id,))
         else:
             # Create new deck
             cursor.execute('''
-                INSERT INTO decks (name, description, format, image_url)
-                VALUES (?, ?, ?, ?)
-            ''', (name, description, format_name, image_url))
+                INSERT INTO decks (name, description, format, image_url, image_card_id)
+                VALUES (?, ?, ?, ?, ?)
+            ''', (name, description, format_name, image_url, card_id_from_image_url(image_url)))
             deck_id = cursor.lastrowid
 
         upload = request.files.get('image_file')
@@ -4440,7 +4471,9 @@ def update_deck():
             saved_url = save_deck_image(upload, deck_id, name)
             if saved_url:
                 image_url = saved_url
-                cursor.execute('UPDATE decks SET image_url = ? WHERE id = ?', (image_url, deck_id))
+                cursor.execute(
+                    'UPDATE decks SET image_url = ?, image_card_id = NULL WHERE id = ?',
+                    (image_url, deck_id))
 
         # Insert main deck cards
         for card in main_deck:

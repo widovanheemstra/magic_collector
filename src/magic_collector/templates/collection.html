@@ -44,11 +44,12 @@
            {% if not binders_all and loop.index0 >= 5 %}data-beyond="1" style="display:none"{% endif %}
            href="{{ url_for('view_collection_group', group_id=g.id) }}">
             {% if g.image_url and g.image_url.startswith(('/static/', 'http')) %}
-            <span class="mc-binder-cover" style="background-image:url('{{ g.image_url }}');"></span>
+            <span class="mc-binder-cover{% if g.image_url|full_card_image %} mc-cover-contain{% endif %}" style="background-image:url('{{ g.image_url }}');"></span>
             {% else %}
             <span class="mc-binder-cover mc-binder-cover-empty"></span>
             {% endif %}
             <span class="mc-binder-name">{{ g.name }}</span>
+            {% if g.image_artist %}<span class="mc-credit">Illustrated by {{ g.image_artist }} · © Wizards of the Coast</span>{% endif %}
             <span class="mc-binder-meta">{{ g.unique_count }} unique · {{ g.total_qty }} cards
                 {% if g.value %}<span class="mc-binder-value">{{ currency_symbol }}{{ "%.2f"|format(g.value) }}</span>{% endif %}
             </span>

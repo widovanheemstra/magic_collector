@@ -123,7 +123,7 @@ collection_groups = Table(
     'collection_groups', metadata,
     Column('id', Integer, primary_key=True, autoincrement=True, nullable=True),
     Column('name', Text, nullable=False),
-    Column('image_url', Text),
+    Column('image_url', Text), Column('image_card_id', Text),
     Column('set_code', Text, ForeignKey('sets.code'), unique=True),
     _created_at(), _created_at('updated_at'),
     sqlite_autoincrement=True,

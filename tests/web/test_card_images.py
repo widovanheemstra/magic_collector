@@ -1,0 +1,83 @@
+"""Card image integrity (Scryfall terms C8/C9): never crop a full card, credit art crops."""
+import re
+
+import pytest
+
+from magic_collector.domain.card_images import card_id_from_image_url, is_full_card_image
+
+CARD_ID = '0a1b2c3d-1111-4222-8333-444455556666'
+ART = f'https://cards.scryfall.io/art_crop/front/0/a/{CARD_ID}.jpg?1700000000'
+NORMAL = f'https://cards.scryfall.io/normal/front/0/a/{CARD_ID}.jpg?1700000000'
+CREDIT = 'Illustrated by Rebecca Guay · © Wizards of the Coast'
+
+
+@pytest.fixture
+def art_card(seed):
+    seed.set()
+    seed.card('Pearled Unicorn', id=CARD_ID, artist='Rebecca Guay',
+              image_uris={'art_crop': ART, 'normal': NORMAL})
+    seed.quantity(CARD_ID, 1)
+    return CARD_ID
+
+
+def test_card_id_comes_from_scryfall_image_urls():
+    assert card_id_from_image_url(ART) == CARD_ID
+    assert card_id_from_image_url('https://example.com/uploads/deck.png') is None
+    assert card_id_from_image_url('/static/uploads/x.png') is None
+    assert card_id_from_image_url(None) is None
+    assert is_full_card_image(NORMAL) and not is_full_card_image(ART)
+
+
+def test_deck_from_selection_remembers_card_and_credits_artist(client, db, art_card):
+    resp = client.post('/api/selection/deck', json={'card_ids': [art_card], 'new_name': 'Unicorns'})
+    assert resp.get_json()['success'] is True
+    deck = db.execute("SELECT id, image_url, image_card_id FROM decks WHERE name = 'Unicorns'").fetchone()
+    assert deck['image_url'] == ART and deck['image_card_id'] == CARD_ID
+
+    assert CREDIT in client.get('/decks').get_data(as_text=True)
+    assert CREDIT in client.get(f'/deck/{deck["id"]}').get_data(as_text=True)
+
+
+def test_binder_with_card_tile_credits_artist(client, db, art_card):
+    client.post('/collection_groups', data={'name': 'Angels', 'image_url': ART})
+    row = db.execute("SELECT id, image_card_id FROM collection_groups WHERE name = 'Angels'").fetchone()
+    assert row['image_card_id'] == CARD_ID
+
+    assert CREDIT in client.get(f'/collection/{row["id"]}').get_data(as_text=True)
+    assert CREDIT in client.get('/collection').get_data(as_text=True)
+
+
+def test_uploaded_or_external_image_has_no_card_and_no_credit(client, db, art_card):
+    client.post('/collection_groups', data={'name': 'Mine', 'image_url': 'https://example.com/a.png'})
+    row = db.execute("SELECT id, image_card_id FROM collection_groups WHERE name = 'Mine'").fetchone()
+    assert row['image_card_id'] is None
+    html = client.get(f'/collection/{row["id"]}').get_data(as_text=True)
+    assert 'Illustrated by' not in html
+
+
+def test_changing_a_binder_image_to_a_non_card_url_forgets_the_card(client, db, art_card):
+    client.post('/collection_groups', data={'name': 'Angels', 'image_url': ART})
+    gid = db.execute("SELECT id FROM collection_groups WHERE name = 'Angels'").fetchone()['id']
+    client.post(f'/collection_groups/{gid}/update', data={'name': 'Angels', 'image_url': 'https://example.com/a.png'})
+    assert db.execute('SELECT image_card_id FROM collection_groups WHERE id = ?', (gid,)).fetchone()[0] is None
+
+
+def test_full_card_tile_image_is_scaled_not_cropped(client, db, art_card):
+    client.post('/collection_groups', data={'name': 'Full', 'image_url': NORMAL})
+    gid = db.execute("SELECT id FROM collection_groups WHERE name = 'Full'").fetchone()['id']
+    assert 'mc-head-cover-card' in client.get(f'/collection/{gid}').get_data(as_text=True)
+    assert 'mc-cover-contain' in client.get('/collection').get_data(as_text=True)
+
+
+# Selectors whose image is a whole card; cropping them hides the artist/copyright line.
+FULL_CARD_SELECTORS = ['.mc-img-card', '.mc-db-preview-img', '.mc-hover-pop img', '.mc-recent-card img',
+                       '.mc-adv-card-img', '.mc-db-result-img', '.mc-head-cover-card']
+
+
+def test_full_card_image_selectors_never_use_object_fit_cover(client):
+    css = client.get('/static/css/app.css').get_data(as_text=True)
+    for selector in FULL_CARD_SELECTORS:
+        rule = re.search(re.escape(selector) + r'\s*\{[^}]*\}', css)
+        assert rule, f'{selector} not found'
+        assert 'object-fit: cover' not in rule.group(0), selector
+

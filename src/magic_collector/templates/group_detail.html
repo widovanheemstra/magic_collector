@@ -6,7 +6,7 @@
 <div class="mc-page-head">
     <div class="d-flex align-items-center gap-3">
         {% if group.image_url %}
-        <img class="mc-head-cover" src="{{ group.image_url }}" alt="">
+        <img class="mc-head-cover{% if group.image_url|full_card_image %} mc-head-cover-card{% endif %}" src="{{ group.image_url }}" alt="">
         {% endif %}
         <div>
             <nav class="mc-breadcrumb">
@@ -19,6 +19,7 @@
                 <span>{{ group.name }}</span>
             </nav>
             <h1 class="mc-h1 mb-1">{{ group.name }}</h1>
+            {% if group.image_url and group.image_artist %}<p class="mc-credit mb-1">Illustrated by {{ group.image_artist }} · © Wizards of the Coast</p>{% endif %}
             <p class="mc-sub mb-0">
                 {%- if group.set_code %}Set{% else %}Binder{% endif %} ·
                 {{ total_unique }} unique · {{ total_qty }} cards

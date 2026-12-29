@@ -34,3 +34,5 @@ The app does not migrate on startup. `create_app` logs an error if the database 
 `0001_baseline` is the schema the old `init_db()` built, including the `ALTER TABLE` columns (`cards.card_faces`, `cards.prices_updated_at`, `decks.image_url`, `decks.image_card_id`) and the "My Collection" row. The old data migration that folded binder quantities into the single pool (ticket 04) was **not** carried over: databases older than that are refused by `db upgrade` with instructions.
 
 `alembic check` against a database that has other tables (for example a leftover `trade_data` table) reports them as removals. They are not part of the schema and are left alone.
+
+`0002_tile_image_card_id` adds `collection_groups.image_card_id` and backfills it, and `decks.image_card_id`, from the card id in Scryfall image URLs. The tile shows an artist credit when it is set (see `compliance.md`).
