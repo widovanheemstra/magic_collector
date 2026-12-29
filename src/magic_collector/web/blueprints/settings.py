@@ -2,7 +2,7 @@
 
 import logging
 
-from flask import Blueprint, redirect, render_template, request, url_for
+from flask import Blueprint, redirect, render_template, url_for
 from flask.typing import ResponseReturnValue
 from pydantic import ValidationError
 from werkzeug.wrappers import Response
@@ -12,6 +12,7 @@ from magic_collector.schemas.requests import CurrencyChoice, ThemeChoice
 from magic_collector.schemas.responses import DatabaseStatsResponse, MessageResponse
 from magic_collector.services import database_stats, preferences
 from magic_collector.web.context import current_currency
+from magic_collector.web.security import safe_referrer
 from magic_collector.web.validation import flash_invalid
 
 logger = logging.getLogger(__name__)
@@ -32,10 +33,10 @@ def inject_settings() -> dict[str, str]:
 
 
 def _back() -> Response:
-    return redirect(request.referrer or url_for("catalog.index"))
+    return redirect(safe_referrer(url_for("catalog.index")))
 
 
-@bp.route("/set_currency/<currency>")
+@bp.route("/set_currency/<currency>", methods=["POST"])
 def set_currency(currency: str) -> ResponseReturnValue:
     """Persist the display currency and return to the referring page."""
     try:
@@ -50,7 +51,7 @@ def set_currency(currency: str) -> ResponseReturnValue:
     return resp
 
 
-@bp.route("/set_theme/<theme>")
+@bp.route("/set_theme/<theme>", methods=["POST"])
 def set_theme(theme: str) -> ResponseReturnValue:
     """Persist the display theme and return to the referring page."""
     try:

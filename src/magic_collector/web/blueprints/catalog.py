@@ -136,7 +136,7 @@ def fetch_cards(set_code: str) -> ResponseReturnValue:
     ).model_dump()
 
 
-@bp.route("/refresh_card/<card_id>")
+@bp.route("/refresh_card/<card_id>", methods=["POST"])
 def refresh_card(card_id: str) -> ResponseReturnValue:
     """Refresh one card from Scryfall (prices younger than 24 h are kept)."""
     try:

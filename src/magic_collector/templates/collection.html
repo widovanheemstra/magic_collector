@@ -128,6 +128,7 @@
 <div class="modal fade" id="newGroupModal" tabindex="-1">
   <div class="modal-dialog">
     <form class="modal-content rounded-0" method="POST" action="{{ url_for('collection.create_collection_group') }}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="modal-header border-0 pb-0">
         <h5 class="modal-title">New binder</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

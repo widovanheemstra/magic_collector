@@ -12,16 +12,16 @@ def create_app(settings: Settings | None = None) -> Flask:
     """Build the Flask app. Tests pass their own ``Settings``; nothing reads
     the environment at import time."""
     import logging
-    import secrets
 
     from magic_collector import db, migrate
+    from magic_collector.web import security
 
     settings = settings or Settings()
     configure_logging(settings.log_level)
 
     app = Flask(__name__)
     app.config["SETTINGS"] = settings
-    app.secret_key = settings.secret_key or secrets.token_hex(32)
+    security.init_app(app, settings)
 
     db.init_app(app, settings)
     if not migrate.is_current(settings.database_url):

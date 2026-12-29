@@ -85,7 +85,7 @@ def test_the_default_binder_cannot_be_deleted(client, db, sample_data):
 
 def test_refresh_card_escapes_the_card_id(client, scryfall):
     scryfall.card({"id": "x", "name": "X", "set": "tst"})
-    resp = client.get("/refresh_card/%3Cb%3Ex")
+    resp = client.post("/refresh_card/%3Cb%3Ex")
     assert "<b>" not in resp.get_data(as_text=True)
 
 

@@ -142,7 +142,7 @@ def view_collection_group(group_id: int) -> ResponseReturnValue:
     )
 
 
-@bp.route("/collection/<int:group_id>/make_deck")
+@bp.route("/collection/<int:group_id>/make_deck", methods=["POST"])
 def make_deck_from_group(group_id: int) -> ResponseReturnValue:
     """Create a deck pre-filled with the binder's cards (by name, quantities summed)."""
     with db.unit_of_work() as session:

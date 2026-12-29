@@ -5,10 +5,13 @@ Settings come from environment variables or a `.env` file in the folder you star
 | Setting | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:///magic_collector.db` | Where the data is stored. Only SQLite is supported now. The old `DATABASE=<path>` variable still works. |
-| `SECRET_KEY` | random per start | Signs cookies. Set a fixed value if you want sessions to survive a restart. |
+| `SECRET_KEY` | generated once (local) | Signs the session cookie and the CSRF tokens. When it is empty and `HOST` is a loopback address, the app generates a key once and keeps it in `<INSTANCE_DIR>/secret_key` (file mode 600), so sessions survive a restart. On any other host the app refuses to start without it. |
 | `DEBUG` | `false` | Flask debug mode. The app refuses to start with `DEBUG=true` unless `HOST` is a loopback address, because the debugger lets anyone who can reach it run code. |
 | `HOST` | `127.0.0.1` | Address the server listens on. |
 | `PORT` | `5001` | Port the server listens on (1 to 65535). |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. |
+| `INSTANCE_DIR` | `instance` | Folder for files of this install that are not code: the generated secret key and, by default, uploads. Git ignores `instance/`. |
+| `UPLOAD_DIR` | `<INSTANCE_DIR>/uploads` | Folder for uploaded binder and deck tile images. Keep it outside the code tree. |
+| `MAX_UPLOAD_MB` | `5` | Largest request body the app accepts, uploads included, in megabytes (1 to 100). A bigger request gets HTTP 413. |
 
 Create the database with `uv run magic-collector db upgrade` (see [installation.md](installation.md)), then run the app with `uv run magic-collector run` (or `uv run app.py`).

@@ -31,9 +31,12 @@
     </div>
     <div class="mc-page-actions">
         {% if not group.set_code and cards %}
-        <a class="mc-btn mc-btn-secondary" href="{{ url_for('collection.make_deck_from_group', group_id=group.id) }}">
-            <i data-lucide="copy" width="15" height="15"></i> Make a deck from this binder
-        </a>
+        <form class="d-inline" method="POST" action="{{ url_for('collection.make_deck_from_group', group_id=group.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="mc-btn mc-btn-secondary" type="submit">
+                <i data-lucide="copy" width="15" height="15"></i> Make a deck from this binder
+            </button>
+        </form>
         {% endif %}
         <button class="mc-btn mc-btn-secondary" type="button" data-bs-toggle="modal" data-bs-target="#editGroupModal">
             <i data-lucide="pencil" width="15" height="15"></i> Edit
@@ -162,6 +165,7 @@
 <div class="modal fade" id="editGroupModal" tabindex="-1">
   <div class="modal-dialog">
     <form class="modal-content rounded-0" method="POST" action="{{ url_for('collection.update_collection_group', group_id=group.id) }}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="modal-header border-0 pb-0">
         <h5 class="modal-title">Edit group</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

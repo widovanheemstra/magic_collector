@@ -53,12 +53,14 @@
     </button>
 
     <div class="mc-sidebar-foot">
-        <div class="mc-seg" role="group" aria-label="Display currency">
-            <a class="mc-seg-opt {% if currency == 'EUR' %}is-active{% endif %}" data-no-spa
-               href="{{ url_for('settings.set_currency', currency='EUR') }}">EUR €</a>
-            <a class="mc-seg-opt {% if currency == 'USD' %}is-active{% endif %}" data-no-spa
-               href="{{ url_for('settings.set_currency', currency='USD') }}">USD $</a>
-        </div>
+        <form class="mc-seg" role="group" aria-label="Display currency" method="POST"
+              action="{{ url_for('settings.set_currency', currency='USD') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" formaction="{{ url_for('settings.set_currency', currency='EUR') }}"
+                    class="mc-seg-opt {% if currency == 'EUR' %}is-active{% endif %}">EUR €</button>
+            <button type="submit" formaction="{{ url_for('settings.set_currency', currency='USD') }}"
+                    class="mc-seg-opt {% if currency == 'USD' %}is-active{% endif %}">USD $</button>
+        </form>
         <a class="mc-sidebar-settings {% if nav_active == 'settings' %}is-active{% endif %}"
            data-spa-exact="/settings"
            href="{{ url_for('settings.view_settings') }}">

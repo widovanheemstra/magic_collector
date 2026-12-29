@@ -116,7 +116,7 @@ def test_single_card_refresh_keeps_fresh_prices_but_updates_other_data(
     ember = sample_data.card_ids["ember"]
     _stamp(db, ember, _ago(2))
 
-    resp = client.get(f"/refresh_card/{ember}")
+    resp = client.post(f"/refresh_card/{ember}")
 
     assert resp.status_code == 200
     row = db.execute("SELECT prices, oracle_text FROM cards WHERE id = ?", (ember,)).fetchone()
@@ -128,7 +128,7 @@ def test_single_card_refresh_updates_stale_prices(client, db, sample_data, trans
     ember = sample_data.card_ids["ember"]
     _stamp(db, ember, _ago(30))
 
-    assert client.get(f"/refresh_card/{ember}").status_code == 200
+    assert client.post(f"/refresh_card/{ember}").status_code == 200
 
     row = db.execute(
         "SELECT prices, prices_updated_at FROM cards WHERE id = ?", (ember,)
@@ -182,7 +182,7 @@ def test_single_card_refresh_says_when_prices_were_skipped(client, db, sample_da
     ember = sample_data.card_ids["ember"]
     _stamp(db, ember, _ago(2))
 
-    body = client.get(f"/refresh_card/{ember}").get_data(as_text=True)
+    body = client.post(f"/refresh_card/{ember}").get_data(as_text=True)
 
     assert "prices were skipped" in body
     assert "at most once per 24 hours" in body
@@ -192,7 +192,7 @@ def test_single_card_refresh_of_stale_card_has_no_skip_note(client, db, sample_d
     ember = sample_data.card_ids["ember"]
     _stamp(db, ember, _ago(30))
 
-    body = client.get(f"/refresh_card/{ember}").get_data(as_text=True)
+    body = client.post(f"/refresh_card/{ember}").get_data(as_text=True)
 
     assert "skipped" not in body
 

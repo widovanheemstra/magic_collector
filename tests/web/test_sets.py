@@ -79,7 +79,7 @@ def test_fetch_cards_reports_scryfall_rate_limit(client, db, monkeypatch):
 
 def test_refresh_card_reports_scryfall_rate_limit(client, monkeypatch):
     _rate_limit_scryfall(monkeypatch)
-    resp = client.get("/refresh_card/some-card-id")
+    resp = client.post("/refresh_card/some-card-id")
     assert resp.status_code == 429
     body = resp.get_data(as_text=True)
     assert "rate limit" in body.lower()

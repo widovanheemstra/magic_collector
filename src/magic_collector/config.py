@@ -5,6 +5,7 @@ Every setting is documented in ``docs/user/configuration.md`` and listed in
 """
 
 import ipaddress
+import os
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -34,6 +35,12 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = Field(default=5001, ge=1, le=65535)
     log_level: str = "INFO"
+    # Per-install files that are not code: the generated secret key, uploads.
+    instance_dir: str = "instance"
+    # Where tile image uploads are stored; empty means <instance_dir>/uploads.
+    upload_dir: str = ""
+    # Largest accepted request body (uploads included), in megabytes.
+    max_upload_mb: int = Field(default=5, ge=1, le=100)
 
     @field_validator("database_url")
     @classmethod
@@ -60,6 +67,16 @@ class Settings(BaseSettings):
                 "the debugger allows remote code execution. Set DEBUG=false or HOST=127.0.0.1."
             )
         return self
+
+    @property
+    def is_local(self) -> bool:
+        """True when the server only listens on a loopback address (local use)."""
+        return _is_loopback(self.host)
+
+    @property
+    def upload_path(self) -> str:
+        """Folder for uploaded tile images."""
+        return self.upload_dir or os.path.join(self.instance_dir, "uploads")
 
     @property
     def database_path(self) -> str:

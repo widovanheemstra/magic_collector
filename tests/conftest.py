@@ -26,6 +26,9 @@ from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
+from flask import session as flask_session
+from flask.testing import FlaskClient
+from flask_wtf.csrf import generate_csrf
 
 from magic_collector import Settings, create_app, migrate
 
@@ -42,10 +45,47 @@ _SETTINGS = Settings(
     _env_file=None,
     database_url=f"sqlite:///{DATABASE}",
     secret_key="test-secret",
+    instance_dir=os.path.join(_TMP_DIR, "instance"),
 )
 migrate.upgrade_database(_SETTINGS.database_url)
 _APP = create_app(_SETTINGS)
 _APP.config["TESTING"] = True
+
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
+
+
+class CsrfClient(FlaskClient):
+    """Test client that sends a valid CSRF token with every state-changing request.
+
+    Set ``send_csrf = False`` (the ``raw_client`` fixture) to test the protection itself.
+    """
+
+    send_csrf = True
+
+    def csrf_token(self):
+        """A signed token for this client's session (created on first use)."""
+        with self.session_transaction() as sess:
+            raw = sess.get("csrf_token")
+        with self.application.test_request_context():
+            if raw:
+                flask_session["csrf_token"] = raw
+            token = generate_csrf()
+            raw = flask_session["csrf_token"]
+        with self.session_transaction() as sess:
+            sess["csrf_token"] = raw
+        return token
+
+    def open(self, *args, **kwargs):
+        method = str(kwargs.get("method", "GET")).upper()
+        if self.send_csrf and method not in _SAFE_METHODS and not args[1:]:
+            headers = dict(kwargs.get("headers") or {})
+            if "X-CSRFToken" not in headers:
+                headers["X-CSRFToken"] = self.csrf_token()
+            kwargs["headers"] = headers
+        return super().open(*args, **kwargs)
+
+
+_APP.test_client_class = CsrfClient
 
 assert _APP.config["SETTINGS"].database_path == DATABASE, "create_app did not use the test database"
 assert os.path.abspath(DATABASE) != os.path.abspath(_REAL_DB), (
@@ -88,8 +128,16 @@ def fresh_db():
 
 @pytest.fixture
 def client(monkeypatch):
-    """Flask test client driving the app end to end."""
+    """Flask test client driving the app end to end (sends CSRF tokens)."""
     return _APP.test_client()
+
+
+@pytest.fixture
+def raw_client():
+    """Test client that sends no CSRF token, for testing the protection."""
+    client = _APP.test_client()
+    client.send_csrf = False
+    return client
 
 
 @pytest.fixture

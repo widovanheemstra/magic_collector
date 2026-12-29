@@ -26,3 +26,6 @@ src/magic_collector/static/group_gallery/
 # coverage
 .coverage
 htmlcov/
+
+# Per-install files: generated secret key, uploads
+instance/

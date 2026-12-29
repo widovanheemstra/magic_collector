@@ -169,7 +169,7 @@ def test_single_card_refresh_normalizes_a_prefix_name(client, seed, monkeypatch,
         lambda card_id: _card_payload(card_id=card_id, name="A-Sorin, Imperious Bloodlord")
     )
 
-    resp = client.get("/refresh_card/a-sorin")
+    resp = client.post("/refresh_card/a-sorin")
     assert resp.status_code == 200
 
     detail = client.get("/api/card_by_name", query_string={"name": "Sorin, Imperious Bloodlord"})
@@ -315,7 +315,7 @@ def test_quick_find_and_autocomplete_find_formerly_a_card_by_normalized_name(
             card_id="a-teferi", name="A-Teferi, Time Raveler", set_code="war"
         )
     )
-    assert client.get("/refresh_card/a-teferi").status_code == 200
+    assert client.post("/refresh_card/a-teferi").status_code == 200
 
     assert client.get("/api/card_names", query_string={"q": "Teferi"}).get_json()["names"] == [
         "Teferi, Time Raveler",
@@ -414,7 +414,7 @@ def test_deck_validation_accepts_formerly_a_card_by_normalized_name(
             card_id="a-teferi", name="A-Teferi, Time Raveler", set_code="war"
         )
     )
-    assert client.get("/refresh_card/a-teferi").status_code == 200
+    assert client.post("/refresh_card/a-teferi").status_code == 200
 
     # The card exists locally: no Scryfall lookup may happen.
     monkeypatch.setattr(
@@ -446,7 +446,7 @@ def test_bulk_add_resolver_normalizes_entered_a_prefix_name(client, seed, monkey
             card_id="a-karn", name="A-Karn, the Great Creator", set_code="m20"
         )
     )
-    assert client.get("/refresh_card/a-karn").status_code == 200
+    assert client.post("/refresh_card/a-karn").status_code == 200
 
     resp = client.post("/api/resolve_cards", json={"lines": ["2 A-Karn, the Great Creator"]})
     row = resp.get_json()["rows"][0]
@@ -462,7 +462,7 @@ def test_add_deck_stores_normalized_names(client, seed, sample_data, monkeypatch
             card_id="a-teferi", name="A-Teferi, Time Raveler", set_code="war"
         )
     )
-    assert client.get("/refresh_card/a-teferi").status_code == 200
+    assert client.post("/refresh_card/a-teferi").status_code == 200
 
     resp = client.post(
         "/add_deck",

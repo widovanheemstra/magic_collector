@@ -131,7 +131,7 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [19](issues/19-surface-selection.md) | Move selection mode endpoints to the new layers | 18 | done |
 | [20](issues/20-surface-decks.md) | Move decks and the deck builder to the new layers | 18 | done |
 | [21](issues/21-surface-search.md) | Move card search to the new layers | 15, 17 | done |
-| [22](issues/22-csrf-and-post-only-mutations.md) | CSRF protection and no state changes over GET | 11 | ready-for-agent |
+| [22](issues/22-csrf-and-post-only-mutations.md) | CSRF protection and no state changes over GET | 11 | done |
 | [23](issues/23-safe-uploads.md) | Safe image uploads in a configurable upload folder | 11 | ready-for-agent |
 | [24](issues/24-errors-headers-limits-server.md) | Error handling, security headers, cookies, pinned assets, rate limits and production server | 11 | ready-for-agent |
 | [25](issues/25-extract-inline-js.md) | Move inline JavaScript from templates into static modules | 22 | ready-for-agent |
