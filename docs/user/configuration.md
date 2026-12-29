@@ -18,4 +18,4 @@ Settings come from environment variables or a `.env` file in the folder you star
 | `ELASTICSEARCH_USE_SSL` | `false` | Use HTTPS to reach the search index. |
 | `ELASTICSEARCH_VERIFY_CERTS` | `true` | Check the search index certificate. |
 
-Run the app with `uv run magic-collector run` (or `uv run app.py`).
+Create the database with `uv run magic-collector db upgrade` (see [installation.md](installation.md)), then run the app with `uv run magic-collector run` (or `uv run app.py`).

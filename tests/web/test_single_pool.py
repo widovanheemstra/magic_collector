@@ -1,46 +1,14 @@
 """Ticket 04: single-pool collection storage and migration.
 
-Seams: the schema initializer (init_db) against a throwaway database, and the
-Flask test client for collection routes. Assertions are external behavior:
+Seam: the Flask test client for collection routes (the one-time fold of the old
+grouped schema was dropped with init_db(); see ticket 12). Assertions are external behavior:
 resulting database rows, rendered page content, and JSON payloads.
 """
 import re
-import sqlite3
 from contextlib import closing
 
 from magic_collector import legacy as app_module
 from conftest import connect
-
-
-def _install_legacy_grouped_collection():
-    """Replace the pool table with the pre-ticket grouped schema."""
-    with closing(connect()) as conn:
-        conn.execute('DROP TABLE IF EXISTS user_collection')
-        conn.execute('''
-            CREATE TABLE user_collection (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                group_id INTEGER NOT NULL,
-                card_id TEXT,
-                quantity INTEGER DEFAULT 1,
-                is_foil BOOLEAN DEFAULT FALSE,
-                added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (card_id) REFERENCES cards (id),
-                FOREIGN KEY (group_id) REFERENCES collection_groups (id) ON DELETE CASCADE,
-                UNIQUE(group_id, card_id, is_foil)
-            )
-        ''')
-        conn.commit()
-
-
-def _legacy_quantity(group_id, card_id, quantity, is_foil=False):
-    with closing(connect()) as conn:
-        conn.execute(
-            'INSERT INTO user_collection (group_id, card_id, quantity, is_foil) '
-            'VALUES (?, ?, ?, ?)',
-            (group_id, card_id, quantity, int(is_foil)),
-        )
-        conn.commit()
 
 
 def _pool_rows(card_id):
@@ -52,106 +20,6 @@ def _pool_rows(card_id):
                 (card_id,),
             )
         }
-
-
-def test_init_db_folds_binder_and_set_group_quantities_into_pool_summing_duplicates(seed):
-    tst = seed.set('tst', 'Test Set')
-    seed.set('xyz', 'Other Set')
-    ember = seed.card('Ember Bolt', set_code=tst)
-    tide = seed.card('Tide Caller', set_code='xyz')
-    ghost = seed.card('Ghost Card', set_code=tst, collector_number='9')
-    my_collection = seed.my_collection()
-    binder_a = seed.binder('Binder A')
-    binder_b = seed.binder('Binder B')
-    binder_c = seed.binder('Binder C')
-    empty_binder = seed.binder('Empty Binder')
-
-    _install_legacy_grouped_collection()
-    with closing(connect()) as conn:
-        conn.execute(
-            "INSERT INTO collection_groups (name, set_code) VALUES (?, ?)",
-            ('Test Set', tst),
-        )
-        set_group = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
-        conn.commit()
-
-    # Same card across the pool and three binders: quantities sum, foil split kept.
-    _legacy_quantity(my_collection, ember, 1)
-    _legacy_quantity(binder_a, ember, 2)
-    _legacy_quantity(binder_b, ember, 3)
-    _legacy_quantity(binder_c, ember, 4)
-    _legacy_quantity(my_collection, ember, 1, is_foil=True)
-    _legacy_quantity(binder_a, ember, 1, is_foil=True)
-    # Set group rows fold in the same way as custom binders.
-    _legacy_quantity(set_group, tide, 2)
-    _legacy_quantity(binder_b, tide, 1)
-    # Zero-quantity legacy rows must not create pool rows or memberships.
-    _legacy_quantity(empty_binder, ghost, 0)
-
-    app_module.init_db()
-
-    # Pool holds the summed quantities per finish, one row per card and finish.
-    assert _pool_rows(ember) == {False: 10, True: 2}
-    assert _pool_rows(tide) == {False: 3}
-    assert _pool_rows(ghost) == {}
-    with closing(connect()) as conn:
-        assert conn.execute('SELECT COUNT(*) FROM user_collection').fetchone()[0] == 3
-        columns = [r[1] for r in conn.execute('PRAGMA table_info(user_collection)')]
-        assert 'group_id' not in columns
-
-        # Set groups stop being storage; custom binders remain as memberships.
-        assert conn.execute(
-            'SELECT COUNT(*) FROM collection_groups WHERE set_code IS NOT NULL'
-        ).fetchone()[0] == 0
-        group_names = {r[0] for r in conn.execute('SELECT name FROM collection_groups')}
-        assert {'My Collection', 'Binder A', 'Binder B', 'Binder C'}.issubset(group_names)
-
-        memberships = {
-            (gid, card_id)
-            for gid, card_id in conn.execute(
-                'SELECT group_id, card_id FROM binder_cards'
-            )
-        }
-        assert (binder_a, ember) in memberships
-        assert (binder_b, ember) in memberships
-        assert (binder_c, ember) in memberships
-        assert (binder_b, tide) in memberships
-        assert (empty_binder, ghost) not in memberships
-        # The default pool is not a membership; set groups are not memberships.
-        assert all(gid != my_collection for gid, _ in memberships)
-        assert all(gid != set_group for gid, _ in memberships)
-
-
-def test_init_db_migration_is_idempotent(seed):
-    tst = seed.set('tst', 'Test Set')
-    ember = seed.card('Ember Bolt', set_code=tst)
-    binder = seed.binder('Binder A')
-    my_collection = seed.my_collection()
-
-    _install_legacy_grouped_collection()
-    _legacy_quantity(my_collection, ember, 1)
-    _legacy_quantity(binder, ember, 2)
-
-    app_module.init_db()
-    app_module.init_db()
-
-    assert _pool_rows(ember) == {False: 3}
-    with closing(connect()) as conn:
-        assert conn.execute(
-            'SELECT COUNT(*) FROM binder_cards WHERE group_id = ? AND card_id = ?',
-            (binder, ember),
-        ).fetchone()[0] == 1
-
-
-def test_init_db_on_pool_schema_leaves_quantities_unchanged(seed):
-    tst = seed.set('tst', 'Test Set')
-    ember = seed.card('Ember Bolt', set_code=tst)
-    seed.quantity(ember, 3)
-
-    app_module.init_db()
-    app_module.init_db()
-
-    assert _pool_rows(ember) == {False: 3}
 
 
 def test_bulk_add_to_binder_writes_pool_and_membership_without_duplicate_ownership(

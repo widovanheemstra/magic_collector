@@ -6,9 +6,11 @@ The pattern (see AGENTS.md > Testing):
   SQLite file. Nothing reads the environment at import time.
 * Elasticsearch is unreachable by configuration (nothing listens on port 1),
   so ``/search`` always exercises the SQLite path no matter what runs locally.
-* Every test starts from an empty database: the autouse ``fresh_db`` fixture
-  wipes every table found in ``sqlite_master`` and re-runs ``init_db()``
-  (which recreates My Collection).
+* The schema comes from the Alembic migrations (``upgrade head``), once per
+  session. Every test then starts from an empty database: the autouse
+  ``fresh_db`` fixture wipes every table found in ``sqlite_master`` (except
+  ``alembic_version``) and recreates My Collection, as the baseline migration
+  does.
 * Seed data comes from the ``seed`` fixture; ``sample_data`` is the canonical
   world most route tests share.
 * Tests assert external behavior only: status codes, redirect targets,
@@ -29,6 +31,7 @@ import pytest
 
 from magic_collector import Settings, create_app
 from magic_collector import legacy as app_module
+from magic_collector import migrate
 
 _TMP_DIR = tempfile.mkdtemp(prefix='magic_collector_tests_')
 atexit.register(shutil.rmtree, _TMP_DIR, ignore_errors=True)
@@ -44,6 +47,7 @@ _SETTINGS = Settings(
     elasticsearch_host='127.0.0.1',
     elasticsearch_port=1,  # nothing listens here
 )
+migrate.upgrade_database(_SETTINGS.database_url)
 _APP = create_app(_SETTINGS)
 _APP.config['TESTING'] = True
 
@@ -51,7 +55,10 @@ assert app_module.DATABASE == DATABASE, 'create_app did not configure the test d
 assert os.path.abspath(app_module.DATABASE) != os.path.abspath(_REAL_DB), \
     'tests must never point at the real database'
 
-_TABLES_WIPED = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+_TABLES_WIPED = (
+    "SELECT name FROM sqlite_master WHERE type='table' "
+    "AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version'"
+)
 
 
 def connect():
@@ -72,13 +79,13 @@ def _insert(table, row):
 
 @pytest.fixture(autouse=True)
 def fresh_db():
-    """Empty database + full schema (My Collection recreated by init_db)."""
+    """Empty database + full schema (My Collection recreated)."""
     with closing(connect()) as conn:
         tables = [r[0] for r in conn.execute(_TABLES_WIPED)]
         for table in tables:
             conn.execute(f'DELETE FROM {table}')
+        conn.execute("INSERT INTO collection_groups (name) VALUES ('My Collection')")
         conn.commit()
-    app_module.init_db()
     yield
 
 
@@ -162,7 +169,7 @@ class Seed:
             return conn.execute('SELECT last_insert_rowid()').fetchone()[0]
 
     def my_collection(self):
-        """Id of My Collection, the pool row init_db() creates."""
+        """Id of My Collection, the pool row the baseline migration creates."""
         with closing(connect()) as conn:
             return conn.execute(
                 "SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'"

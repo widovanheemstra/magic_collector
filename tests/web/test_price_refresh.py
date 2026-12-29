@@ -202,14 +202,3 @@ def test_bulk_loader_stamps_new_cards_and_keeps_fresh_prices(
     row = db.execute('SELECT prices, prices_updated_at FROM cards WHERE id = ?', ('bulk-1',)).fetchone()
     assert json.loads(row['prices']) == {'usd': '1.00'}
     assert row['prices_updated_at'] == first
-
-
-def test_init_db_adds_prices_updated_at_to_an_existing_database(db):
-    from magic_collector import legacy as app_module
-    db.execute('ALTER TABLE cards DROP COLUMN prices_updated_at')
-    db.commit()
-
-    app_module.init_db()
-
-    columns = [r['name'] for r in db.execute('PRAGMA table_info(cards)')]
-    assert 'prices_updated_at' in columns

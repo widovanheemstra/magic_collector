@@ -10,6 +10,10 @@ src/magic_collector/
 ├── config.py            Settings (pydantic-settings): the only place that reads the environment
 ├── logging_config.py    one logging setup
 ├── cli.py               `magic-collector` command
+├── db.py                SQLAlchemy engine, request session, unit_of_work(), get_raw_connection()
+├── schema.py            table definitions = Alembic's target metadata
+├── migrate.py           `db upgrade` and the startup check
+├── migrations/          Alembic environment and revisions (0001_baseline)
 ├── legacy.py            the old single-file app, routes and SQL; being split up (tickets 12-21)
 ├── domain/              pure code: no Flask, no database, no network
 ├── repositories/        database reads and writes (history so far)
@@ -27,4 +31,4 @@ Layers point one way: web -> services -> repositories -> database, and everythin
 
 `create_app(settings=None)` builds a `Flask` app, stores the `Settings` in `app.config['SETTINGS']`, configures logging and installs the routes, filters and context processors collected by `legacy.routes`. Tests build their own app with a temporary database; nothing reads the environment at import time.
 
-`legacy.py` still keeps a module-level `DATABASE` path, set by `create_app`. Ticket 12 replaces it with a SQLAlchemy session.
+`create_app` also builds the database engine (`db.init_app`). It logs an error if the database is missing or behind the code; it never migrates. See [database.md](database.md).

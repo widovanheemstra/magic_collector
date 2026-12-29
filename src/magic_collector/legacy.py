@@ -11,6 +11,7 @@ from flask import current_app, render_template, request, jsonify, redirect, url_
 from urllib.parse import urlencode
 import logging
 
+from magic_collector.db import get_raw_connection
 from magic_collector.domain.card_names import normalize_card_name, normalize_card_faces
 from magic_collector.domain.pricing import utc_now_iso, is_price_fresh, next_refresh_at, format_next_refresh
 from magic_collector.domain.search_text import normalize_search_text
@@ -148,7 +149,7 @@ def get_sidebar_context():
 
     Returns a dict consumed by _sidebar.html / _tabbar.html.
     """
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -348,7 +349,7 @@ def sort_collection(collection, sort_mode='collector_number'):
 def get_setting(key, default=None):
     """Read a value from the `settings` key/value table, or `default`."""
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         cursor.execute('SELECT value FROM settings WHERE key = ?', (key,))
         row = cursor.fetchone()
@@ -361,7 +362,7 @@ def get_setting(key, default=None):
 
 def set_setting(key, value):
     """Upsert a value in the `settings` key/value table."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
         'INSERT INTO settings (key, value) VALUES (?, ?) '
@@ -508,291 +509,6 @@ def sort_binder_cards(cards, mode):
         return sorted(cards, key=lambda c: (RARITY_ORDER.get(c['rarity'], 9), _collector_key(c)))
     return sorted(cards, key=_collector_key)
 
-def init_db():
-    """Initialize the database with required tables"""
-    conn = sqlite3.connect(DATABASE)
-    cursor = conn.cursor()
-    
-    # Create sets table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS sets (
-            id TEXT PRIMARY KEY,
-            code TEXT UNIQUE,
-            name TEXT,
-            set_type TEXT,
-            released_at TEXT,
-            block_code TEXT,
-            block TEXT,
-            parent_set_code TEXT,
-            card_count INTEGER,
-            digital BOOLEAN,
-            foil_only BOOLEAN,
-            nonfoil_only BOOLEAN,
-            scryfall_uri TEXT,
-            uri TEXT,
-            icon_svg_uri TEXT,
-            search_uri TEXT,
-            printed_size INTEGER,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    ''')
-    
-    # Create cards table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS cards (
-            id TEXT PRIMARY KEY,
-            name TEXT,
-            mana_cost TEXT,
-            cmc REAL,
-            type_line TEXT,
-            oracle_text TEXT,
-            power TEXT,
-            toughness TEXT,
-            colors TEXT,
-            color_identity TEXT,
-            legalities TEXT,
-            games TEXT,
-            reserved BOOLEAN,
-            foil BOOLEAN,
-            nonfoil BOOLEAN,
-            finishes TEXT,
-            oversized BOOLEAN,
-            promo BOOLEAN,
-            reprint BOOLEAN,
-            variation BOOLEAN,
-            set_id TEXT,
-            set_code TEXT,
-            set_name TEXT,
-            collector_number TEXT,
-            rarity TEXT,
-            artist TEXT,
-            border_color TEXT,
-            frame TEXT,
-            full_art BOOLEAN,
-            textless BOOLEAN,
-            booster BOOLEAN,
-            story_spotlight BOOLEAN,
-            edhrec_rank INTEGER,
-            penny_rank INTEGER,
-            prices TEXT,
-            related_uris TEXT,
-            purchase_uris TEXT,
-            image_uris TEXT,
-            card_faces TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (set_id) REFERENCES sets (id)
-        )
-    ''')
-    
-    # Card keyword abilities (used by the structured abilities search field).
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS card_keywords (
-            card_id TEXT NOT NULL,
-            keyword TEXT NOT NULL,
-            PRIMARY KEY (card_id, keyword),
-            FOREIGN KEY (card_id) REFERENCES cards (id)
-        )
-    ''')
-
-    # Create card_legalities_history table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS card_legalities_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            card_id TEXT,
-            format_name TEXT,
-            legality_status TEXT,
-            recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (card_id) REFERENCES cards (id)
-        )
-    ''')
-    
-    # Create card_prices_history table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS card_prices_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            card_id TEXT,
-            price_type TEXT,
-            price_value TEXT,
-            currency TEXT,
-            recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (card_id) REFERENCES cards (id)
-        )
-    ''')
-    
-    # Create user_collection table (the single pool of owned cards).
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS user_collection (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            card_id TEXT,
-            quantity INTEGER DEFAULT 1,
-            is_foil BOOLEAN DEFAULT FALSE,
-            added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (card_id) REFERENCES cards (id),
-            UNIQUE(card_id, is_foil)
-        )
-    ''')
-    
-    # Create decks table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS decks (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            description TEXT,
-            format TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    ''')
-    
-    # Create deck_cards table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS deck_cards (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            deck_id INTEGER,
-            card_name TEXT NOT NULL,
-            quantity INTEGER NOT NULL DEFAULT 1,
-            is_sideboard BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (deck_id) REFERENCES decks (id) ON DELETE CASCADE
-        )
-    ''')
-    
-    # Add card_faces column if it doesn't exist (migration for existing databases)
-    try:
-        cursor.execute('ALTER TABLE cards ADD COLUMN card_faces TEXT')
-    except sqlite3.OperationalError:
-        # Column already exists, ignore
-        pass
-
-    # Add prices_updated_at column (24 h price refresh rule; NULL = never refreshed)
-    try:
-        cursor.execute('ALTER TABLE cards ADD COLUMN prices_updated_at TEXT')
-    except sqlite3.OperationalError:
-        pass
-
-    # Add image_url column to decks if it doesn't exist (migration for existing databases)
-    try:
-        cursor.execute('ALTER TABLE decks ADD COLUMN image_url TEXT')
-    except sqlite3.OperationalError:
-        # Column already exists, ignore
-        pass
-
-    # Add image_card_id column to decks if it doesn't exist (cover art pinning)
-    try:
-        cursor.execute('ALTER TABLE decks ADD COLUMN image_card_id TEXT')
-    except sqlite3.OperationalError:
-        # Column already exists, ignore
-        pass
-
-    # Collection groups: binders (set_code null). My Collection is the default
-    # binder; set groups are no longer storage.
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS collection_groups (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            image_url TEXT,
-            set_code TEXT UNIQUE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (set_code) REFERENCES sets (code)
-        )
-    ''')
-
-    # Ensure the default "My Collection" group exists (id captured for migration below).
-    cursor.execute("SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'")
-    row = cursor.fetchone()
-    if row:
-        default_group_id = row[0]
-    else:
-        cursor.execute("INSERT INTO collection_groups (name) VALUES ('My Collection')")
-        default_group_id = cursor.lastrowid
-
-    # Binder membership: binders reference pool cards, never their own quantities.
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS binder_cards (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            group_id INTEGER NOT NULL,
-            card_id TEXT NOT NULL,
-            added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (group_id) REFERENCES collection_groups (id) ON DELETE CASCADE,
-            FOREIGN KEY (card_id) REFERENCES cards (id),
-            UNIQUE(group_id, card_id)
-        )
-    ''')
-
-    # One-time migration from the legacy grouped schema (user_collection had
-    # group_id): fold every binder and set-group quantity row into the pool,
-    # summing duplicates per card and finish. Idempotent: after the rebuild the
-    # table has no group_id, so a second run does nothing.
-    cursor.execute("PRAGMA table_info(user_collection)")
-    uc_cols = [r[1] for r in cursor.fetchall()]
-    if 'group_id' in uc_cols:
-        # Preserve custom-binder membership (not the pool, not set groups).
-        cursor.execute('''
-            INSERT OR IGNORE INTO binder_cards (group_id, card_id, added_at)
-            SELECT uc.group_id, uc.card_id, MIN(uc.added_at)
-            FROM user_collection uc
-            JOIN collection_groups g ON g.id = uc.group_id
-            JOIN (
-                SELECT card_id
-                FROM user_collection
-                WHERE card_id IS NOT NULL
-                GROUP BY card_id
-                HAVING SUM(quantity) > 0
-            ) owned ON owned.card_id = uc.card_id
-            WHERE g.set_code IS NULL AND g.id != ? AND uc.card_id IS NOT NULL
-            GROUP BY uc.group_id, uc.card_id
-        ''', (default_group_id,))
-        cursor.execute('''
-            CREATE TABLE user_collection_pool (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                card_id TEXT,
-                quantity INTEGER DEFAULT 1,
-                is_foil BOOLEAN DEFAULT FALSE,
-                added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (card_id) REFERENCES cards (id),
-                UNIQUE(card_id, is_foil)
-            )
-        ''')
-        cursor.execute('''
-            INSERT INTO user_collection_pool (card_id, quantity, is_foil, added_at, updated_at)
-            SELECT card_id, SUM(quantity), is_foil, MIN(added_at), MAX(updated_at)
-            FROM user_collection
-            WHERE card_id IS NOT NULL
-            GROUP BY card_id, is_foil
-            HAVING SUM(quantity) > 0
-        ''')
-        cursor.execute('DROP TABLE user_collection')
-        cursor.execute('ALTER TABLE user_collection_pool RENAME TO user_collection')
-        # Set groups stopped being storage; their rows now live in the pool.
-        cursor.execute('DELETE FROM collection_groups WHERE set_code IS NOT NULL')
-
-    # Key/value app settings (display currency, theme, default group, sync state).
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS settings (
-            key TEXT PRIMARY KEY,
-            value TEXT
-        )
-    ''')
-
-    # Indexes for hot lookup paths (cards by name, deck_cards by deck, etc.)
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_cards_name ON cards (name)')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_cards_set_id ON cards (set_id)')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_deck_cards_deck_id ON deck_cards (deck_id)')
-    cursor.execute('DROP INDEX IF EXISTS idx_user_collection_group_id')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_user_collection_card_id ON user_collection (card_id)')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_binder_cards_group_id ON binder_cards (group_id)')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_binder_cards_card_id ON binder_cards (card_id)')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_card_legalities_history_card_id ON card_legalities_history (card_id)')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_card_prices_history_card_id ON card_prices_history (card_id)')
-
-    conn.commit()
-    conn.close()
-
-
-
 def get_scryfall_sets():
     """Fetch all sets from Scryfall API"""
     try:
@@ -849,7 +565,7 @@ def get_card_from_scryfall(card_id):
 
 def store_sets(sets_data):
     """Store sets data in the database"""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     
     for set_data in sets_data:
@@ -883,8 +599,8 @@ def store_sets(sets_data):
     conn.close()
 
 def get_default_group_id():
-    """Return the id of the default 'My Collection' group (created in init_db)."""
-    conn = sqlite3.connect(DATABASE)
+    """Return the id of the default 'My Collection' group (created by the baseline migration)."""
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT id FROM collection_groups WHERE set_code IS NULL AND name = 'My Collection'")
     row = cursor.fetchone()
@@ -941,7 +657,7 @@ def remove_binder_membership(cursor, group_id, card_id):
 
 def get_collection_quantity(card_id, is_foil=False):
     """Pool quantity of a card for one finish."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
         'SELECT quantity FROM user_collection WHERE card_id = ? AND is_foil = ?',
@@ -976,7 +692,7 @@ def get_binder_owned_rows(cursor, group_id):
 
 def get_collection_totals(card_id):
     """Both foil and non-foil pool quantities for a card."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
         'SELECT is_foil, quantity FROM user_collection WHERE card_id = ?',
@@ -1022,7 +738,7 @@ def add_to_collection(card_id, quantity, is_foil=False, group_id=None):
     When group_id names a custom binder, also add the card to that binder's
     membership; ownership itself is always recorded once in the pool.
     """
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     _add_to_collection_cursor(cursor, card_id, quantity, is_foil, group_id)
     conn.commit()
@@ -1055,7 +771,7 @@ def _ensure_minimum_in_collection(cursor, card_id, min_quantity=1, is_foil=False
 
 def ensure_in_collection(card_id, is_foil=False, min_quantity=1):
     """Insert at min_quantity only if absent. Used for idempotent 'add full set'."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
         'INSERT OR IGNORE INTO user_collection (card_id, quantity, is_foil) VALUES (?, ?, ?)',
@@ -1088,7 +804,7 @@ def update_collection_quantity(card_id, quantity, is_foil=False, group_id=None):
     membership, except when the card has no copies left in either finish:
     then it is completely removed from the collection, including binders.
     """
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     if quantity <= 0:
         cursor.execute(
@@ -1175,7 +891,7 @@ def price_with_fallback(cursor, card_name, prices_json, is_foil=False, currency=
 
 def store_cards(cards_data, set_code):
     """Store cards data in the database"""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     for card_data in cards_data:
         upsert_card(cursor, card_data, set_code)
@@ -1191,7 +907,7 @@ def favicon():
 def index():
     """Home overview: collection stats, binders, recent additions and recent sets."""
     currency = get_currency()
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     try:
         cursor.execute('SELECT COALESCE(SUM(quantity), 0) FROM user_collection')
@@ -1247,7 +963,7 @@ def index():
 @routes.route('/sets')
 def view_sets():
     """View all sets with owned/synced stats."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute('SELECT * FROM sets ORDER BY released_at DESC')
     raw_sets = cursor.fetchall()
@@ -1279,7 +995,7 @@ def view_sets():
 @routes.route('/cards/<set_code>')
 def view_cards_by_set(set_code):
     """View cards for a specific set, with per-card ownership and sorting."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute('SELECT * FROM sets WHERE code = ?', (set_code,))
     s = cursor.fetchone()
@@ -1326,7 +1042,7 @@ def view_cards_by_set(set_code):
 @routes.route('/card/<card_id>')
 def view_card_detail(card_id):
     """View detailed information for a specific card"""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     
     # Get card details
@@ -1606,7 +1322,7 @@ def update_collection_quantity_route():
 def clear_collection_route():
     """Clear all cards from the user's collection"""
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         
         # Get count before clearing
@@ -1639,7 +1355,7 @@ def update_collection_prices():
     event (list of ``{card, reason}`` entries), or a final ``done`` event that
     also carries the full ``error_details`` list.
     """
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
 
     # Get all unique card IDs from the collection
@@ -1797,7 +1513,7 @@ def view_collection():
     """Collection overview: binders (custom groups), the By-set table, and an
     'All cards' flat grid (toggle via ?view=cards). Counts and values come
     from the single pool only."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     currency = get_currency()
     view_mode = request.args.get('view', 'groups')
@@ -1898,7 +1614,7 @@ def view_collection():
 @routes.route('/collection/<int:group_id>')
 def view_collection_group(group_id):
     """Show all cards in a single collection group (binder)."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute('''
         SELECT g.id, g.name, g.image_url, g.set_code, s.icon_svg_uri
@@ -1971,7 +1687,7 @@ def view_collection_group(group_id):
 @routes.route('/collection/<int:group_id>/make_deck')
 def make_deck_from_group(group_id):
     """Create a deck pre-filled with the binder's cards (by card name, quantities summed)."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     default_group_id = get_default_group_id()
     cursor.execute('SELECT name FROM collection_groups WHERE id = ?', (group_id,))
@@ -2237,7 +1953,7 @@ def run_card_search(args, per_page=60):
             qty_map = {}
             if ids:
                 ph = ','.join('?' for _ in ids)
-                conn = sqlite3.connect(DATABASE)
+                conn = get_raw_connection()
                 cur = conn.cursor()
                 cur.execute(
                     f'SELECT card_id, is_foil, SUM(quantity) FROM user_collection '
@@ -2271,7 +1987,7 @@ def run_card_search(args, per_page=60):
                 })
             # Null-priced "A-" cards fall back to their normalized twin's price.
             if any(r['price'] is None or r['price_foil'] is None for r in results):
-                fb_conn = sqlite3.connect(DATABASE)
+                fb_conn = get_raw_connection()
                 fb_cur = fb_conn.cursor()
                 for r in results:
                     if r['price'] is None:
@@ -2290,7 +2006,7 @@ def run_card_search(args, per_page=60):
     if use_es_client and engine == 'Elasticsearch':
         pass
     else:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         conn.create_function('mc_norm_text', 1, normalize_search_text)
         cursor = conn.cursor()
 
@@ -2411,7 +2127,7 @@ def search_cards():
     filters_qs = res['filters_qs']
 
 
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute('''
         SELECT s.code, s.name,
@@ -2499,7 +2215,7 @@ def api_card_names():
     q = normalize_card_name((request.args.get('q') or '').strip())
     if len(q) < 2:
         return jsonify({'names': []})
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
         'SELECT DISTINCT name FROM cards WHERE name LIKE ? ORDER BY name LIMIT 8',
@@ -2522,7 +2238,7 @@ def deck_add_search_api():
     if len(q) < 2:
         return jsonify({'results': []})
 
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     like = f'%{q}%'
     cursor.execute('''
@@ -2568,7 +2284,7 @@ def api_card_by_name():
     name = normalize_card_name((request.args.get('name') or '').strip())
     if not name:
         return jsonify({'success': False, 'message': 'Missing name'}), 400
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute('''
         SELECT id, name, mana_cost, cmc, type_line, oracle_text, power, toughness,
@@ -2612,7 +2328,7 @@ def add_set_to_collection(set_code):
     Idempotent: cards already present in the pool are left alone.
     """
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         cursor.execute('SELECT name, foil_only FROM sets WHERE code = ?', (set_code,))
         set_row = cursor.fetchone()
@@ -2622,7 +2338,7 @@ def add_set_to_collection(set_code):
         foil_only = bool(set_row[1])
 
         # Ensure cards are loaded locally; auto-fetch from Scryfall if not.
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         cursor.execute('SELECT COUNT(*) FROM cards WHERE set_code = ?', (set_code,))
         card_count = cursor.fetchone()[0]
@@ -2633,7 +2349,7 @@ def add_set_to_collection(set_code):
                 return jsonify({'success': False, 'message': f'No cards available for set {set_code} from Scryfall'})
             store_cards(cards_data, set_code)
 
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         cursor.execute('SELECT id FROM cards WHERE set_code = ?', (set_code,))
         card_ids = [row[0] for row in cursor.fetchall()]
@@ -2672,7 +2388,7 @@ def create_collection_group():
     image_url = (request.form.get('image_url') or '').strip() or None
     if not name:
         return redirect(url_for('view_collection'))
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
         'INSERT INTO collection_groups (name, image_url) VALUES (?, ?)',
@@ -2735,7 +2451,7 @@ def _selection_owned(cursor, card_ids):
 @routes.route('/api/selection/options')
 def selection_options():
     """Existing binders and decks for the reusable selection-mode pickers."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     default_id = get_default_group_id()
     binders = [
@@ -2761,7 +2477,7 @@ def selection_collection_preview():
     card_ids = _selection_card_ids(data)
     if not card_ids:
         return jsonify({'success': False, 'message': 'No cards selected'}), 400
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cards = _selection_cards(cursor, card_ids)
     if not cards:
@@ -2789,7 +2505,7 @@ def selection_collection_add():
     card_ids = _selection_card_ids(data)
     if not card_ids:
         return jsonify({'success': False, 'message': 'No cards selected'}), 400
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cards = _selection_cards(cursor, card_ids)
     if not cards:
@@ -2812,7 +2528,7 @@ def selection_collection_delete():
     card_ids = _selection_card_ids(data)
     if not card_ids:
         return jsonify({'success': False, 'message': 'No cards selected'}), 400
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cards = _selection_cards(cursor, card_ids)
     if not cards:
@@ -2844,7 +2560,7 @@ def selection_add_to_binder():
         return jsonify({'success': False, 'message': 'No cards selected'}), 400
     new_name = (data.get('new_name') or '').strip()
     binder_id = data.get('binder_id')
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cards = _selection_cards(cursor, card_ids)
     if not cards:
@@ -2890,7 +2606,7 @@ def selection_add_to_deck():
         return jsonify({'success': False, 'message': 'No cards selected'}), 400
     new_name = (data.get('new_name') or '').strip()
     deck_id = data.get('deck_id')
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     if new_name:
         cursor.execute(
@@ -2958,7 +2674,7 @@ def selection_export():
         return jsonify({'success': False, 'message': 'No cards selected'}), 400
     set_code = re.sub(r'[^a-zA-Z0-9_-]+', '', str(data.get('set_code') or '')).lower()
     filename = f'{set_code}-selection.txt' if set_code else 'selection.txt'
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cards = _selection_cards(cursor, card_ids)
     conn.close()
@@ -2978,7 +2694,7 @@ def add_card_to_collection_group(group_id):
     card_id = data.get('card_id')
     if not card_id:
         return jsonify({'success': False, 'message': 'Invalid card ID'}), 400
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     if not _is_custom_binder(cursor, group_id):
         conn.close()
@@ -3001,7 +2717,7 @@ def remove_card_from_collection_group(group_id):
     card_id = data.get('card_id')
     if not card_id:
         return jsonify({'success': False, 'message': 'Invalid card ID'}), 400
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     if not _is_custom_binder(cursor, group_id):
         conn.close()
@@ -3027,7 +2743,7 @@ def update_collection_group(group_id):
         if saved_url:
             image_url = saved_url
 
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
         'UPDATE collection_groups SET name = ?, image_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
@@ -3043,7 +2759,7 @@ def delete_collection_group(group_id):
     default_id = get_default_group_id()
     if group_id == default_id:
         return jsonify({'success': False, 'message': 'The default "My Collection" group cannot be deleted.'}), 400
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute('DELETE FROM binder_cards WHERE group_id = ?', (group_id,))
     cursor.execute('DELETE FROM collection_groups WHERE id = ?', (group_id,))
@@ -3054,7 +2770,7 @@ def delete_collection_group(group_id):
 @routes.route('/settings')
 def view_settings():
     """Settings page: appearance, currency and data management."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     try:
         stats = {
@@ -3079,7 +2795,7 @@ def view_theme_demo():
 def get_database_stats():
     """Get database statistics"""
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         
         # Get total cards count
@@ -3176,7 +2892,7 @@ def get_best_prices_for_card_names(cursor, card_names, currency='USD'):
 def decks():
     """Display all decks with ownership stats."""
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         
         # Get all decks
@@ -3297,7 +3013,7 @@ def add_deck():
         if not name:
             return jsonify({'success': False, 'message': 'Deck name is required'})
         
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         
         # Insert deck
@@ -3346,7 +3062,7 @@ def delete_deck():
         if not deck_id:
             return jsonify({'success': False, 'message': 'Deck ID is required'})
         
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         
         # Delete deck (cascade will delete deck_cards)
@@ -3364,7 +3080,7 @@ def delete_deck():
 def clear_deck(deck_id):
     """Remove every card from a deck without deleting the deck itself."""
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cur = conn.cursor()
         cur.execute('SELECT id FROM decks WHERE id = ?', (deck_id,))
         if not cur.fetchone():
@@ -3382,7 +3098,7 @@ def clear_deck(deck_id):
 def delete_all_decks():
     """Delete all decks"""
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         
         # Get count before deleting
@@ -3404,7 +3120,7 @@ def delete_all_decks():
 
 def store_single_card(card_data):
     """Store a single card in the database; True when its fresh prices were kept."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     prices_kept = upsert_card(cursor, card_data)
     conn.commit()
@@ -3573,7 +3289,7 @@ def compute_deck_warnings(cursor, format_name, main_cards, side_cards):
 @routes.route('/api/deck/<int:deck_id>/warnings')
 def deck_warnings_api(deck_id):
     """Preview playability warnings for a format without saving the deck."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     row = cursor.execute('SELECT format FROM decks WHERE id = ?', (deck_id,)).fetchone()
     if not row:
@@ -3594,7 +3310,7 @@ def deck_warnings_api(deck_id):
 def deck_view(deck_id):
     """Deck builder: deck header + inline main/sideboard card tables."""
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
 
         cursor.execute('''
@@ -3708,7 +3424,7 @@ def deck_cards_route(deck_id):
         if not name:
             return jsonify({'success': False, 'message': 'Card name is required'})
 
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         cursor.execute('SELECT name FROM decks WHERE id = ?', (deck_id,))
         if not cursor.fetchone():
@@ -3790,7 +3506,7 @@ def add_deck_to_collection(deck_id):
     left out.
     """
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         cursor.execute('SELECT name FROM decks WHERE id = ?', (deck_id,))
         deck_row = cursor.fetchone()
@@ -3821,7 +3537,7 @@ def add_deck_to_collection(deck_id):
             missing_set = set(sync_missing_cards_from_scryfall(list(missing_set)))
 
         group_name = f'Deck: {deck_name}'
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         cursor.execute('SELECT id FROM collection_groups WHERE set_code IS NULL AND name = ?', (group_name,))
         row = cursor.fetchone()
@@ -3871,7 +3587,7 @@ def add_deck_to_collection(deck_id):
 @routes.route('/deck/new')
 def deck_new():
     """Open an unsaved template deck in the builder (not stored until saved)."""
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     stored_formats = get_stored_deck_formats(cursor)
     format_options = [(f, format_display_name(f)) for f in stored_formats]
@@ -3952,7 +3668,7 @@ def save_deck_draft():
     else:
         still_missing = []
 
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
         'INSERT INTO decks (name, description, format, image_url) VALUES (?, ?, ?, ?)',
@@ -3994,7 +3710,7 @@ def deck_rename_api(deck_id):
     name = (data.get('name') or '').strip()
     if not name:
         return jsonify({'success': False, 'message': 'Deck name is required'}), 400
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute('SELECT id FROM decks WHERE id = ?', (deck_id,))
     if not cursor.fetchone():
@@ -4039,7 +3755,7 @@ def deck_advanced_search_api():
         })
     card_ids = [r['id'] for r in results if r.get('id')]
     if card_ids:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         placeholders = ','.join('?' for _ in card_ids)
         keywords_by_id = {}
         for card_id, keyword in conn.execute(
@@ -4304,7 +4020,7 @@ def deck_curve(rows):
 def validate_cards_in_database(card_names):
     """Check if all card names exist in the database"""
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         
         missing_cards = []
@@ -4396,7 +4112,7 @@ def backfill_a_prefix_cards():
     (merging duplicates). Idempotent: a second run finds nothing left to fetch
     or write.
     """
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     cursor.execute(
         "SELECT id, created_at, name, card_faces FROM cards "
@@ -4421,7 +4137,7 @@ def backfill_a_prefix_cards():
             # INSERT OR REPLACE resets created_at; keep the original timestamp so
             # the row is corrected in place without changing best-card tie-breaking.
             if created_at:
-                conn = sqlite3.connect(DATABASE)
+                conn = get_raw_connection()
                 conn.execute('UPDATE cards SET created_at = ? WHERE id = ?', (created_at, card_id))
                 conn.commit()
                 conn.close()
@@ -4440,7 +4156,7 @@ def backfill_a_prefix_cards():
                 new_faces = json.dumps(normalize_card_faces(faces))
             else:
                 new_faces = normalize_card_name(faces_json)
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         try:
             conn.execute(
                 'UPDATE cards SET name = ?, card_faces = ? WHERE id = ?',
@@ -4457,7 +4173,7 @@ def backfill_a_prefix_cards():
 
     deck_cards_updated = 0
     if deck_rows:
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
         for row_id, deck_id, old_name, quantity, is_sideboard in deck_rows:
             new_name = normalize_card_name(old_name)
@@ -4556,7 +4272,7 @@ def parse_bulk_add_line(line):
 def resolve_bulk_add_card(name_part, set_code=None, collector_number=None):
     """Resolve a parsed bulk-add line fragment to the best matching card row."""
     name_part = normalize_card_name(name_part)
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     cursor = conn.cursor()
     if set_code and collector_number:
         cursor.execute('''
@@ -4623,7 +4339,7 @@ def bulk_add_route():
     cards = data.get('cards') or []
     if group_id is None:
         return jsonify({'success': False, 'message': 'No target binder selected'})
-    conn = sqlite3.connect(DATABASE)
+    conn = get_raw_connection()
     if not conn.execute('SELECT 1 FROM collection_groups WHERE id = ?', (group_id,)).fetchone():
         conn.close()
         return jsonify({'success': False, 'message': 'Binder not found'}), 404
@@ -4662,7 +4378,7 @@ def update_deck():
         if 'main_deck_text' not in data and 'sideboard_text' not in data:
             if not deck_id:
                 return jsonify({'success': False, 'message': 'Deck ID is required'})
-            conn = sqlite3.connect(DATABASE)
+            conn = get_raw_connection()
             cursor = conn.cursor()
             cursor.execute('''
                 UPDATE decks
@@ -4698,7 +4414,7 @@ def update_deck():
         main_deck = [card for card in main_deck if card['name'] not in missing_set]
         sideboard = [card for card in sideboard if card['name'] not in missing_set]
 
-        conn = sqlite3.connect(DATABASE)
+        conn = get_raw_connection()
         cursor = conn.cursor()
 
         if deck_id:

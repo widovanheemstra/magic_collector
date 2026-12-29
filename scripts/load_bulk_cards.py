@@ -4,13 +4,13 @@ Magic Collector - Load Bulk Cards Script
 This script loads all cards using Scryfall's bulk data API for faster loading.
 """
 
-import sqlite3
 import requests
 from magic_collector.integrations import scryfall as scryfall_client
 import json
 import os
 import gzip
 from datetime import datetime
+from magic_collector import db
 from magic_collector.config import Settings
 from magic_collector.services.catalog_sync import upsert_card
 
@@ -19,6 +19,10 @@ from magic_collector.services.catalog_sync import upsert_card
 
 # Database configuration
 DATABASE = Settings().database_path
+
+
+def _connect():
+    return db.raw_connection(db.engine_for(f'sqlite:///{DATABASE}'))
 
 def get_scryfall_sets():
     """Fetch all sets from Scryfall API"""
@@ -32,7 +36,7 @@ def get_scryfall_sets():
 
 def store_sets(sets_data):
     """Store sets data in the database"""
-    conn = sqlite3.connect(DATABASE)
+    conn = _connect()
     cursor = conn.cursor()
     
     for set_data in sets_data:
@@ -91,7 +95,7 @@ def get_default_cards_download_url():
 
 def store_cards(cards_data, set_code=None):
     """Store cards data in the database - exact copy from app.py"""
-    conn = sqlite3.connect(DATABASE)
+    conn = _connect()
     cursor = conn.cursor()
     
     success_count = 0
@@ -190,7 +194,7 @@ def download_and_process_bulk_data():
 def verify_loaded_cards():
     """Verify how many cards were loaded into the database"""
     try:
-        conn = sqlite3.connect(DATABASE)
+        conn = _connect()
         cursor = conn.cursor()
         
         # Total cards

@@ -44,6 +44,11 @@ A comprehensive Python web application for collecting and managing Magic: The Ga
    uv sync
    ```
 3. (Optional) Create a `.env` file to customize configuration (see [docs/user/configuration.md](docs/user/configuration.md))
+4. Create or upgrade the database:
+   ```bash
+   uv run magic-collector db upgrade
+   ```
+   This also adopts a database from an older version. See [docs/user/installation.md](docs/user/installation.md).
 
 ## Configuration
 
@@ -220,13 +225,11 @@ The Elasticsearch index includes:
 
 ## Maintenance Scripts
 
-**Back up the database before the first single-pool migration.** An existing `magic_collector.db` from before the single-pool change is rewritten in place the first time `init_db()` runs (on `uv run magic-collector run`). Copy it first:
+**Back up the database before upgrading it.** `uv run magic-collector db upgrade` adopts an existing `magic_collector.db` without changing its data, but a copy costs nothing. See [docs/user/installation.md](docs/user/installation.md).
 
 ```bash
 cp magic_collector.db magic_collector.db.bak
 ```
-
-The migration folds every binder and set-group quantity row into My Collection, summing duplicates per card and finish, and is safe to run again. If no existing database is present, this backup step can be skipped.
 
 Backfill stored "A-" card names (Arena rebalanced cards such as `A-Sorin, Imperious Bloodlord`) from Scryfall by id through the normalized ingest path; when Scryfall no longer serves a card (404), the stored row is normalized in place with its data and images kept. Also normalizes legacy deck card names. Safe to run more than once:
 

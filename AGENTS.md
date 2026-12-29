@@ -19,6 +19,11 @@ uv run pytest                       # whole suite
 uv run pytest tests/web/test_sets.py    # single file
 ```
 
+Create or upgrade the database schema (the app never migrates on startup; `run` refuses to start on a database that is behind):
+```bash
+uv run magic-collector db upgrade
+```
+
 Elasticsearch indexing pipeline (requires a running ES cluster and `.env` configured — see `.env.example`):
 ```bash
 uv run scripts/create_elk_index.py        # create the `mtg_cards` index with mappings
@@ -36,7 +41,7 @@ The entry point is the `magic-collector` command (`magic_collector.cli:main`); `
 The pattern below was established by ticket 01 (`.scratch/updates-and-features/issues/01-test-harness.md`). Follow it for every new test.
 
 - **Seam**: the Flask test client against a throwaway SQLite database. Tests assert **external behavior only** — status codes, redirect targets, rendered HTML, JSON payloads, and resulting database state. Never assert on internal function calls.
-- **Isolation**: `tests/conftest.py` builds the app with `create_app(Settings(_env_file=None, database_url=<temp file>, ...))` and makes Elasticsearch unreachable (nothing listens on port 1), so `/search` always exercises the SQLite path. Nothing reads the environment at import time. An autouse `fresh_db` fixture wipes every table found in `sqlite_master` and re-runs `init_db()` — which recreates My Collection — before every test. The real `magic_collector.db` is never touched; conftest asserts that at import time.
+- **Isolation**: `tests/conftest.py` builds the app with `create_app(Settings(_env_file=None, database_url=<temp file>, ...))` and makes Elasticsearch unreachable (nothing listens on port 1), so `/search` always exercises the SQLite path. Nothing reads the environment at import time. An autouse `fresh_db` fixture wipes every table found in `sqlite_master` (except `alembic_version`) and recreates My Collection before every test. The schema itself comes from `migrate.upgrade_database()` (Alembic `upgrade head`), run once per test session. The real `magic_collector.db` is never touched; conftest asserts that at import time.
 - **Seeding**: the `seed` fixture inserts fixture rows (`seed.set/card/binder/my_collection/quantity/deck`). The `sample_data` fixture is the canonical world most tests share: two sets, three cards, My Collection plus a custom "Favorites" binder with foil/non-foil quantities, and one deck whose card names all resolve in the cards table. The `db` fixture opens a connection for asserting database state after a request.
 - **Pure-helper seam (secondary)**: pure helpers sanctioned by the spec (`domain.card_names.normalize_card_name` / `normalize_card_faces`, `legacy.resolve_card_price`) get direct unit tests in `tests/web/test_a_prefix_cards.py`. Keep these few and prefer the test client for anything route-reachable.
 - **Ingest-script & backfill seam**: functions with no HTTP route (`load_bulk_cards.store_cards`, `legacy.backfill_a_prefix_cards`) are called directly against the same throwaway database with their Scryfall HTTP boundary mocked (`get_cards_by_set`, `get_card_from_scryfall`, `scryfall_client.requests.request`); assert through rendered routes/JSON where possible.
@@ -47,7 +52,7 @@ The pattern below was established by ticket 01 (`.scratch/updates-and-features/i
 
 This is a Flask app in the `src/magic_collector/` package (app factory `create_app(settings)`; see `docs/dev/architecture.md`). Most routes and SQL still live in the single module `legacy.py` (~4700 lines), which tickets 12-21 split into layers. It is backed by a local SQLite database, with Scryfall as the external data source and optional Elasticsearch as a parallel search index.
 
-**Data flow.** The canonical store is SQLite (`magic_collector.db`, configurable via `DATABASE_URL`). `init_db()` creates/migrates all tables and is only invoked by the `run` CLI command (`cli.py`) — importing the module does NOT run migrations, so test/REPL code must call `app.init_db()` explicitly. The app pulls from Scryfall on demand via `/fetch_sets` and `/fetch_cards/<set_code>`, then `store_sets()` / `store_cards()` persist into SQLite. Every write of a Scryfall card to `cards` (set sync, single-card refresh, deck imports, the bulk loader) goes through `card_store.upsert_card()`; `store_cards()` / `store_single_card()` are thin wrappers. The Elasticsearch scripts are independent of the Flask app — they download Scryfall bulk data directly and do not read from SQLite.
+**Data flow.** The canonical store is SQLite (`magic_collector.db`, configurable via `DATABASE_URL`). The schema is owned by Alembic (`migrations/`, `schema.py`); `magic-collector db upgrade` creates it, or adopts an old database by stamping `0001_baseline`. `db.py` holds the SQLAlchemy engine; legacy code gets its DB-API connection from `db.get_raw_connection()` (never `sqlite3.connect`, a test scans for it). Test/REPL code must run `migrate.upgrade_database(url)` before use. The app pulls from Scryfall on demand via `/fetch_sets` and `/fetch_cards/<set_code>`, then `store_sets()` / `store_cards()` persist into SQLite. Every write of a Scryfall card to `cards` (set sync, single-card refresh, deck imports, the bulk loader) goes through `card_store.upsert_card()`; `store_cards()` / `store_single_card()` are thin wrappers. The Elasticsearch scripts are independent of the Flask app — they download Scryfall bulk data directly and do not read from SQLite.
 
 **Scryfall access.** Every call to `api.scryfall.com` goes through `magic_collector.integrations.scryfall.request(method, path, **kwargs)` (Flask-free, so the bulk loaders use it too). It sends `User-Agent: MagicCollector/<version>` and `Accept`, spaces calls with one process-wide limiter (500 ms for `/cards/search|named|random|collection`, 6 s for `/cards/manifest`, 100 ms otherwise), and waits max(30 s, `Retry-After`) on HTTP 429 with at most 2 retries, then raises `ScryfallRateLimited`. Network failures raise `ScryfallNetworkError` (both subclass `ScryfallError`). Bulk file downloads use `scryfall_client.download`. Never add a direct `requests` call to Scryfall; a test scans for `api.scryfall.com` outside the helper. Tests fake the transport by patching `scryfall_client.requests.request`; `conftest.py` makes the limiter and back-off instant.
 
@@ -72,7 +77,7 @@ This is a Flask app in the `src/magic_collector/` package (app factory `create_a
 ## Notes for editing
 
 - Card-name normalization (`A-` prefix stripping for Arena cards) lives in `domain/card_names.py`, shared by `legacy.py` and the bulk loader script, so every ingest path uses the same rule.
-- Schema changes belong in `init_db()`. There are no migrations — additive `ALTER TABLE` patterns inside `init_db()` (wrapped in try/except for "already exists") are the convention.
+- Schema changes need two things: a table/column change in `schema.py` and an Alembic revision in `src/magic_collector/migrations/versions/` (`uv run alembic revision --autogenerate -m "..."`, then review it). A test fails if `schema.py` and the migrated database differ.
 - When adding routes that read/write the collection, reuse the `*_collection*` helpers rather than issuing raw SQL — they handle the foil/non-foil split and timestamps.
 - `pyproject.toml` is the authoritative dep list (managed with uv; exact versions pinned in `uv.lock`); `requirements.txt` was migrated away.
 
