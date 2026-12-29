@@ -94,6 +94,15 @@ def client(monkeypatch):
 
 
 @pytest.fixture
+def session():
+    """SQLAlchemy session on the test database, for service-level tests."""
+    from magic_collector import db as db_module
+
+    with _APP.app_context():
+        yield db_module.get_session()
+
+
+@pytest.fixture
 def db():
     """Connection to the test database, for asserting resulting database state."""
     conn = connect()

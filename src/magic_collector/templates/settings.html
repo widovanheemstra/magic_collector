@@ -18,7 +18,7 @@
             <div class="mc-segmented">
                 {% for t in ['system', 'light', 'dark'] %}
                 <a class="mc-seg{% if current_theme == t %} is-active{% endif %}"
-                   href="{{ url_for('set_theme', theme=t) }}">
+                   href="{{ url_for('settings.set_theme', theme=t) }}">
                     {{ t }}
                 </a>
                 {% endfor %}

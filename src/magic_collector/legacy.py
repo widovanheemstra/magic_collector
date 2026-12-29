@@ -61,6 +61,7 @@ from magic_collector.domain.sorting import RARITY_ORDER, collector_key, sort_bin
 from magic_collector.integrations import scryfall as scryfall_client
 from magic_collector.integrations.scryfall import ScryfallError, ScryfallRateLimited
 from magic_collector.services import catalog_sync
+from magic_collector.web.blueprints import settings as settings_blueprint
 
 logger = logging.getLogger(__name__)
 
@@ -117,55 +118,9 @@ def configure(settings):
     DATABASE = settings.database_path
 
 
-SUPPORTED_CURRENCIES = ("USD", "EUR")
-CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€"}
-SUPPORTED_THEMES = ("light", "dark", "system")
-DEFAULT_THEME = "light"
-
-
 def get_currency():
-    """Display currency from settings, falling back to the legacy cookie (default USD)."""
-    value = get_setting("currency") or request.cookies.get("currency", "USD")
-    return value if value in SUPPORTED_CURRENCIES else "USD"
-
-
-def get_theme():
-    """Display theme from settings: light, dark, or system (default light)."""
-    value = get_setting("theme", DEFAULT_THEME)
-    return value if value in SUPPORTED_THEMES else DEFAULT_THEME
-
-
-@routes.context_processor
-def inject_settings():
-    currency = get_currency()
-    return {
-        "currency": currency,
-        "currency_symbol": CURRENCY_SYMBOLS[currency],
-        "theme": get_theme(),
-    }
-
-
-@routes.route("/set_currency/<currency>")
-def set_currency(currency):
-    """Persist the display currency choice in settings (cookie kept for compatibility)."""
-    currency = currency.upper()
-    if currency not in SUPPORTED_CURRENCIES:
-        currency = "USD"
-    set_setting("currency", currency)
-    next_url = request.referrer or url_for("index")
-    resp = redirect(next_url)
-    resp.set_cookie("currency", currency, max_age=60 * 60 * 24 * 365)
-    return resp
-
-
-@routes.route("/set_theme/<theme>")
-def set_theme(theme):
-    """Persist the display theme choice in settings and return to the referring page."""
-    theme = (theme or "").lower()
-    if theme not in SUPPORTED_THEMES:
-        theme = DEFAULT_THEME
-    set_setting("theme", theme)
-    return redirect(request.referrer or url_for("index"))
+    """Display currency (the settings surface owns the rule; other surfaces still call this)."""
+    return settings_blueprint.current_currency()
 
 
 # Top-level destination for each route, used to highlight the sidebar/tab bar.
@@ -180,7 +135,7 @@ NAV_ACTIVE_BY_ENDPOINT = {
     "view_sets": "sets",
     "view_cards_by_set": "sets",
     "search_cards": "search",
-    "view_settings": "settings",
+    "settings.view_settings": "settings",
 }
 
 
@@ -295,33 +250,6 @@ def save_group_image(file_storage, group_id, group_name):
 
 def save_deck_image(file_storage, deck_id, deck_name):
     return save_tile_image(file_storage, DECK_UPLOAD_DIR, deck_id, deck_name)
-
-
-def get_setting(key, default=None):
-    """Read a value from the `settings` key/value table, or `default`."""
-    try:
-        conn = get_raw_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT value FROM settings WHERE key = ?", (key,))
-        row = cursor.fetchone()
-        conn.close()
-        return row[0] if row else default
-    except sqlite3.OperationalError:
-        # settings table not created yet (pre-migration database) — treat as unset.
-        return default
-
-
-def set_setting(key, value):
-    """Upsert a value in the `settings` key/value table."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "INSERT INTO settings (key, value) VALUES (?, ?) "
-        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        (key, None if value is None else str(value)),
-    )
-    conn.commit()
-    conn.close()
 
 
 # Custom Jinja2 filters
@@ -2675,71 +2603,9 @@ def delete_collection_group(group_id):
     return jsonify({"success": True, "message": "Group deleted"})
 
 
-@routes.route("/settings")
-def view_settings():
-    """Settings page: appearance, currency and data management."""
-    conn = get_raw_connection()
-    cursor = conn.cursor()
-    try:
-        stats = {
-            "total_cards": cursor.execute("SELECT COUNT(*) FROM cards").fetchone()[0],
-            "total_sets": cursor.execute("SELECT COUNT(*) FROM sets").fetchone()[0],
-            "collection_cards": cursor.execute(
-                "SELECT COALESCE(SUM(quantity), 0) FROM user_collection"
-            ).fetchone()[0],
-            "total_decks": cursor.execute("SELECT COUNT(*) FROM decks").fetchone()[0],
-        }
-    finally:
-        conn.close()
-    return render_template(
-        "settings.html", stats=stats, current_theme=get_theme(), current_currency=get_currency()
-    )
-
-
 def view_theme_demo():
     """Theme demo page showing Kaldheim theme"""
     return render_template("theme_demo.html")
-
-
-@routes.route("/get_database_stats")
-def get_database_stats():
-    """Get database statistics"""
-    try:
-        conn = get_raw_connection()
-        cursor = conn.cursor()
-
-        # Get total cards count
-        cursor.execute("SELECT COUNT(*) FROM cards")
-        total_cards = cursor.fetchone()[0]
-
-        # Get total sets count
-        cursor.execute("SELECT COUNT(*) FROM sets")
-        total_sets = cursor.fetchone()[0]
-
-        # Get cards in collection count (copies across the pool)
-        cursor.execute("SELECT COALESCE(SUM(quantity), 0) FROM user_collection")
-        collection_cards = cursor.fetchone()[0]
-
-        # Get total decks count
-        cursor.execute("SELECT COUNT(*) FROM decks")
-        total_decks = cursor.fetchone()[0]
-
-        conn.close()
-
-        return jsonify(
-            {
-                "success": True,
-                "stats": {
-                    "total_cards": total_cards,
-                    "total_sets": total_sets,
-                    "collection_cards": collection_cards,
-                    "total_decks": total_decks,
-                },
-            }
-        )
-
-    except Exception as e:
-        return jsonify({"success": False, "message": f"Error getting database stats: {str(e)}"})
 
 
 def get_deck_value(cursor, deck_id, currency="USD"):

@@ -15,10 +15,12 @@ src/magic_collector/
 ├── migrate.py           `db upgrade` and the startup check
 ├── migrations/          Alembic environment and revisions (0001_baseline)
 ├── legacy.py            the old single-file app, routes and SQL; being split up (tickets 12-21)
+├── models/              ORM models (Setting so far)
+├── web/blueprints/      one blueprint per moved surface (settings so far)
 ├── domain/              pure code: no Flask, no database, no network (see below)
-├── schemas/             Pydantic models (Scryfall payloads so far)
-├── repositories/        database reads and writes (history so far)
-├── services/            use cases (catalog_sync: set/card sync, bulk load; a_prefix_backfill)
+├── schemas/             Pydantic models: scryfall, requests, responses
+├── repositories/        database reads and writes (history, settings so far)
+├── services/            use cases (catalog_sync, a_prefix_backfill, preferences, database_stats)
 ├── integrations/        one module per external system (scryfall.py: typed, validated, rate-limited)
 ├── templates/  static/
 scripts/                 smoke test and icon generator (the loaders are CLI commands)
@@ -48,6 +50,6 @@ See [scryfall.md](scryfall.md) for the Scryfall client, payload models, limits a
 
 ## App factory
 
-`create_app(settings=None)` builds a `Flask` app, stores the `Settings` in `app.config['SETTINGS']`, configures logging and installs the routes, filters and context processors collected by `legacy.routes`. Tests build their own app with a temporary database; nothing reads the environment at import time.
+`create_app(settings=None)` builds a `Flask` app, stores the `Settings` in `app.config['SETTINGS']`, configures logging and registers the moved surfaces as blueprints (`web/blueprints/`) and installs the routes, filters and context processors still collected by `legacy.routes`. Tests build their own app with a temporary database; nothing reads the environment at import time.
 
 `create_app` also builds the database engine (`db.init_app`). It logs an error if the database is missing or behind the code; it never migrates. See [database.md](database.md).
