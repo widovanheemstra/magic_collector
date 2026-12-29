@@ -19,8 +19,8 @@ Do these steps once, in this order. **Back up first:** `cp magic_collector.db ma
 ### Added
 
 - Accounts: login, logout, change password, optional sign-up (`ALLOW_SIGNUP`), argon2id password hashes, rate-limited login, CLI `create-user` and `set-password`, and a no-login local single-user mode.
-- Per-user data: each user has their own collection, binders, decks and settings. Another user's binder or deck answers 404.
-- Installable app: complete web manifest with a maskable icon, a service worker that caches only static files, an offline page, and a phone layout down to 360 px.
+- Per-user data: each user has their own collection, binders, decks and settings. Another user's binder or deck looks exactly like a missing one: a binder link goes back to your collection with a message, a deck page answers 404, and deleting it changes nothing.
+- Installable app: a **Log out** (or **Log in**) button in the phone tab bar, complete web manifest with a maskable icon, a service worker that caches only static files, an offline page, and a phone layout down to 360 px.
 - Alembic migrations (`magic-collector db upgrade`) and the `magic-collector` command (`serve`, `run`, `db upgrade`, `load-bulk`, `backfill-a-prefix`, `move-uploads`, `create-user`, `set-password`).
 - Documentation for users and developers (`docs/user/`, `docs/dev/`, ADRs 0001–0008, glossary), `CONTRIBUTING.md`, `SECURITY.md`.
 - CI (ruff, mypy baseline and strict, pytest with a coverage floor, pip-audit, gitleaks, link check), Dependabot and pre-commit hooks.

@@ -94,8 +94,7 @@ def create_from_json(session: Session, request: AddDeckRequest, *, owner: int) -
 
 
 def delete(session: Session, deck_id: int, *, owner: int) -> None:
-    """Delete a deck and its cards."""
-    require_deck(session, deck_id, owner)
+    """Delete a deck and its cards. A deck that is already gone (or is someone else's) is a no-op."""
     repo.delete_deck(session, deck_id, owner=owner)
 
 

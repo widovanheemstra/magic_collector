@@ -485,7 +485,8 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 
   .mc-tabbar {
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr); /* 7 or 8 items: the account tab is optional */
     position: fixed;
     left: 0;
     right: 0;
@@ -1882,3 +1883,6 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 /* Offline page (cached by the service worker). */
 .mc-offline { max-width: 32rem; margin: 12vh auto 0; text-align: center; }
 .mc-legal-static { position: static; left: 0; }
+/* Log out in the phone tab bar: the form must not add its own box. */
+.mc-tab-form { display: contents; }
+.mc-tab-form .mc-tab { width: 100%; font: inherit; font-size: 9px; }

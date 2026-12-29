@@ -106,3 +106,20 @@ def test_spa_sidebar_sync_attributes_match_new_section_prefixes(home_html):
     assert 'data-spa-exact="/decks"' in by_label["Decks"]
     assert 'data-spa-exact="/sets"' in by_label["Sets"]
     assert 'data-spa-exact="/search"' in by_label["Advanced search"]
+
+
+def _tabbar(html):
+    match = re.search(r'<nav[^>]*class="[^"]*mc-tabbar.*?</nav>', html, flags=re.S)
+    assert match, "tab bar missing"
+    return match.group(0)
+
+
+def test_mobile_tab_bar_has_a_logout_button_when_logged_in(home_html):
+    tabbar = _tabbar(home_html)
+    assert 'action="/logout"' in tabbar and 'name="csrf_token"' in tabbar
+    assert 'href="/login"' not in tabbar
+
+
+def test_mobile_tab_bar_offers_login_to_visitors(anon_client):
+    tabbar = _tabbar(anon_client.get("/sets").get_data(as_text=True))
+    assert 'href="/login"' in tabbar and 'action="/logout"' not in tabbar

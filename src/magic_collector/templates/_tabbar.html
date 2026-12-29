@@ -28,4 +28,16 @@
             aria-label="Add cards">
         <i data-lucide="plus" width="22" height="22"></i>
     </button>
+    {% if current_user.is_authenticated and not single_user_mode %}
+    <form class="mc-tab-form" method="POST" action="{{ url_for('accounts.logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="mc-tab" type="submit" title="Log out {{ current_user.username }}">
+            <i data-lucide="log-out" width="20" height="20"></i><span>Log out</span>
+        </button>
+    </form>
+    {% elif not current_user.is_authenticated %}
+    <a class="mc-tab mc-tab-account" href="{{ url_for('accounts.login') }}" data-no-spa>
+        <i data-lucide="log-in" width="20" height="20"></i><span>Log in</span>
+    </a>
+    {% endif %}
 </nav>

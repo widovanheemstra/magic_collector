@@ -25,7 +25,7 @@ Visitors can create their own account on `/signup` only when `ALLOW_SIGNUP=true`
 
 - Log in on `/login`. When the username or the password is wrong, the message does not say which one. Login and sign-up posts are rate limited per client address (`RATE_LIMIT_LOGIN`, default 10 per minute).
 - The sidebar shows your username. Click it to change your password, which needs the current password.
-- Log out with the button below your username. The session is cleared.
+- Log out with the button below your username. On a phone, use **Log out** in the tab bar at the bottom. The session is cleared.
 - If you forget a password, an administrator sets a new one: `uv run magic-collector set-password alice`.
 - The built-in local user has no password. To log in as that user after a switch to `accounts` mode, give it one with `set-password` first.
 

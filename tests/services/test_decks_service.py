@@ -26,8 +26,7 @@ def test_rename_and_delete(session, sample_data):
 def test_unknown_deck_is_a_service_error(session):
     with pytest.raises(ServiceError):
         decks.rename(session, 9999, "x", owner=OWNER)
-    with pytest.raises(ServiceError):  # 404 since ticket 29: missing or another user's deck
-        decks.delete(session, 9999, owner=OWNER)
+    decks.delete(session, 9999, owner=OWNER)  # deleting a missing deck is a no-op
 
 
 def test_header_only_form_leaves_the_cards(session, sample_data):

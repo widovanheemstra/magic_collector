@@ -5,7 +5,6 @@ from typing import Protocol
 from flask import (
     Blueprint,
     Response,
-    abort,
     flash,
     redirect,
     render_template,
@@ -162,8 +161,8 @@ def view_collection_group(group_id: int) -> ResponseReturnValue:
     context = collection.binder_detail(
         db.get_session(), group_id, current_currency(), sort_mode, owner=current_owner_id()
     )
-    if context is None:
-        abort(404)  # missing, or another user's binder
+    if context is None:  # missing, or another user's binder: the same answer
+        return _binder_missing()
     return render_template(
         "group_detail.html", sort_mode=sort_mode, view_style=view_style, **context
     )
@@ -175,13 +174,19 @@ def make_deck_from_group(group_id: int) -> ResponseReturnValue:
     with db.unit_of_work() as session:
         result = collection.make_deck_from_binder(session, group_id, owner=current_owner_id())
     if result.outcome == "missing":
-        abort(404)
+        return _binder_missing()
     if result.outcome == "empty":
         return redirect(url_for("collection.view_collection_group", group_id=group_id))
     return redirect(url_for("decks.deck_view", deck_id=result.deck_id))
 
 
 # --- Binders ---------------------------------------------------------------------------
+
+
+def _binder_missing() -> ResponseReturnValue:
+    """Back to the collection with a message. Another user's binder looks the same as a missing one."""
+    flash("That binder does not exist (any more).", "error")
+    return redirect(url_for("collection.view_collection"))
 
 
 def _binder_form() -> BinderForm:
@@ -264,7 +269,7 @@ def update_collection_group(group_id: int) -> ResponseReturnValue:
         with db.unit_of_work() as session:
             collection.update_binder(session, group_id, form.name, form.image_url, owner=owner)
     except BinderError:
-        abort(404)  # missing, or another user's binder
+        return _binder_missing()
     if image:
         saved_url = store("binders", group_id, image)
         with db.unit_of_work() as session:

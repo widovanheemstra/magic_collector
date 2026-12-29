@@ -246,8 +246,10 @@ def set_binder_image(session: Session, group_id: int, image_url: str | None, *, 
 
 
 def delete_binder(session: Session, group_id: int, *, owner: int) -> None:
-    """Delete a binder and its membership. Pool ownership is never changed."""
-    require_group(session, group_id, owner=owner)
+    """Delete a binder and its membership. Pool ownership is never changed.
+
+    Deleting a binder that is already gone (or is someone else's) changes nothing.
+    """
     if group_id == repo.default_group_id(session, owner=owner):
         raise BinderError('The default "My Collection" group cannot be deleted.')
     repo.delete_group(session, group_id, owner=owner)

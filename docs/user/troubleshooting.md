@@ -30,7 +30,7 @@ Common problems and how to fix them.
 
 ## A page says "not found" for my binder or deck
 
-Binders and decks are per user. When you are logged in as another user, someone else's binder or deck is "not found". Log in as the owner.
+Binders and decks are per user. When you are logged in as another user, someone else's binder or deck does not exist for you: a binder link takes you back to your collection with the message "That binder does not exist (any more)", and a deck link shows "not found". Log in as the owner.
 
 ## An uploaded image is refused
 

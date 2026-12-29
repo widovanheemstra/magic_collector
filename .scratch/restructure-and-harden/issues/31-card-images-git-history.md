@@ -4,14 +4,16 @@
 
 **Blocked by:** 05
 
-**Status:** needs-info
+**Status:** done
 
 **Requirements:** C10; Q8
 
 ## Acceptance criteria
 
-- [ ] Owner decides (a), (b) or (c) and records it here
-- [ ] If (a): owner runs the rewrite and force push (an agent may prepare the exact commands); all branches cleaned; collaborators told to re-clone
-- [ ] If (b): owner changes the repository visibility on GitHub
+- [x] Owner decides (a), (b) or (c) and records it here
+- [x] If (a): owner runs the rewrite and force push (an agent may prepare the exact commands); all branches cleaned; collaborators told to re-clone
+- [x] If (b): owner changes the repository visibility on GitHub
 
 ## Comments
+
+Owner decision (2026-12-29): (c) stop adding images from now on, remove going forward only. No history rewrite; the repository stays as is. Guard: tests/web/test_tile_card_picker.py fails if any image besides the app icons is tracked under static/ (ticket 05), so C10 holds for new commits.

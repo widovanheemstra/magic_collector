@@ -2,7 +2,8 @@
 
 The canonical ``sample_data`` world belongs to the test user. A second user
 (``intruder``) signs in and aims every owned route at those ids. Each attempt
-must answer 404 (not 403, so ids do not leak) and leave the data unchanged.
+must get exactly the answer an id that does not exist gets (so ids do not
+leak; never 403) and leave the data unchanged.
 """
 
 import pytest
@@ -59,6 +60,22 @@ def _attacks(data):
     ]
 
 
+class _Missing:
+    """Ids that exist for nobody."""
+
+    binder_ids = {"favorites": 999_999}
+    my_collection_id = 999_998
+    deck_id = 999_997
+
+    def __init__(self, data):
+        self.card_ids = data.card_ids
+
+
+def _answer(response):
+    body = response.get_json(silent=True)
+    return response.status_code, response.headers.get("Location"), body
+
+
 class _Placeholder:
     binder_ids = {"favorites": "<binder>"}
     my_collection_id = "<my-collection>"
@@ -70,7 +87,7 @@ ATTACK_IDS = [f"{method} {url}" for method, url, _ in _attacks(_Placeholder)]
 
 
 @pytest.mark.parametrize("index", range(len(ATTACK_IDS)), ids=ATTACK_IDS)
-def test_another_users_data_is_404_and_unchanged(index, intruder, sample_data, db):
+def test_another_users_data_looks_missing_and_is_unchanged(index, intruder, sample_data, db):
     method, url, kwargs = _attacks(sample_data)[index]
     if method == "POST" and url in ("/add_to_collection", "/api/selection/binder"):
         # Give the intruder a copy of the card, so only the foreign target is at fault.
@@ -81,9 +98,12 @@ def test_another_users_data_is_404_and_unchanged(index, intruder, sample_data, d
         )
         db.commit()
     before = _snapshot(db)
-    response = intruder.open(url, method=method, **kwargs)
-    assert response.status_code == 404, response.get_data(as_text=True)[:300]
+    foreign = _answer(intruder.open(url, method=method, **kwargs))
     assert _snapshot(db) == before
+    m_method, m_url, m_kwargs = _attacks(_Missing(sample_data))[index]
+    missing = _answer(intruder.open(m_url, method=m_method, **m_kwargs))
+    assert foreign == missing
+    assert foreign[0] in (200, 302, 404), foreign
 
 
 def test_pages_and_totals_show_only_your_own_data(intruder, client, sample_data):
@@ -183,3 +203,21 @@ def test_uploads_are_served_only_to_their_owner(client, intruder, upload_dir, sa
         db.execute("SELECT id FROM users WHERE username = 'intruder'").fetchone()[0]
     )
     assert other.get(url).status_code == 404
+
+
+def test_a_missing_binder_page_goes_back_to_the_collection(client, sample_data):
+    response = client.get("/collection/999999", headers={"Accept": "text/html"})
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/collection"
+    page = client.get("/collection").get_data(as_text=True)
+    assert "That binder does not exist" in page
+
+
+def test_deleting_a_missing_deck_or_binder_succeeds_without_changes(client, sample_data, db):
+    before = _snapshot(db)
+    assert client.post("/delete_deck", json={"deck_id": 999999}).get_json()["success"] is True
+    deleted = client.post(
+        "/collection_groups/999999/delete", headers={"Accept": "application/json"}
+    )
+    assert deleted.get_json()["success"] is True
+    assert _snapshot(db) == before
