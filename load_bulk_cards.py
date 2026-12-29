@@ -11,6 +11,7 @@ import json
 import os
 import gzip
 from datetime import datetime
+from price_freshness import utc_now_iso
 from dotenv import load_dotenv
 
 from card_names import normalize_card_faces, normalize_card_name
@@ -162,8 +163,9 @@ def store_cards(cards_data, set_code=None):
                     finishes, oversized, promo, reprint, variation, set_id, set_code,
                     set_name, collector_number, rarity, artist, border_color, frame,
                     full_art, textless, booster, story_spotlight, edhrec_rank, penny_rank,
-                    prices, related_uris, purchase_uris, image_uris, card_faces
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    prices, related_uris, purchase_uris, image_uris, card_faces,
+                prices_updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
                 card_data.get('id'),
                 card_name,
@@ -203,7 +205,8 @@ def store_cards(cards_data, set_code=None):
                 related_uris,
                 purchase_uris,
                 image_uris,
-                card_faces
+                card_faces,
+                utc_now_iso()
             ))
             
             # Save legalities, keywords and prices history

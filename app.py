@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from dotenv import load_dotenv
 
 from card_names import normalize_card_name, normalize_card_faces
+from price_freshness import utc_now_iso, is_price_fresh, next_refresh_at, format_next_refresh
 from search_text import normalize_search_text
 
 # Load environment variables from .env file
@@ -616,6 +617,12 @@ def init_db():
         # Column already exists, ignore
         pass
 
+    # Add prices_updated_at column (24 h price refresh rule; NULL = never refreshed)
+    try:
+        cursor.execute('ALTER TABLE cards ADD COLUMN prices_updated_at TEXT')
+    except sqlite3.OperationalError:
+        pass
+
     # Add image_url column to decks if it doesn't exist (migration for existing databases)
     try:
         cursor.execute('ALTER TABLE decks ADD COLUMN image_url TEXT')
@@ -1198,8 +1205,9 @@ def store_cards(cards_data, set_code):
                 finishes, oversized, promo, reprint, variation, set_id, set_code,
                 set_name, collector_number, rarity, artist, border_color, frame,
                 full_art, textless, booster, story_spotlight, edhrec_rank, penny_rank,
-                prices, related_uris, purchase_uris, image_uris, card_faces
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                prices, related_uris, purchase_uris, image_uris, card_faces,
+                prices_updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             card_data.get('id'),
             card_name,
@@ -1239,7 +1247,8 @@ def store_cards(cards_data, set_code):
             related_uris,
             purchase_uris,
             image_uris,
-            card_faces
+            card_faces,
+            utc_now_iso()
         ))
         
         # Save legalities, keywords and prices history
@@ -1367,7 +1376,7 @@ def view_cards_by_set(set_code):
         WHERE c.set_code = ?
         GROUP BY c.id
     ''', (set_code,))
-    cards = [card_dict_from_row(row, row[40], row[41], currency, cursor=cursor) for row in cursor.fetchall()]
+    cards = [card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor) for row in cursor.fetchall()]
     conn.close()
 
     sort_mode = request.args.get('sort', 'collector')
@@ -1713,8 +1722,15 @@ def update_collection_prices():
     cursor = conn.cursor()
 
     # Get all unique card IDs from the collection
-    cursor.execute('SELECT DISTINCT card_id FROM user_collection')
-    card_ids = [card_id for (card_id,) in cursor.fetchall()]
+    cursor.execute('''
+        SELECT DISTINCT uc.card_id, c.prices_updated_at
+        FROM user_collection uc LEFT JOIN cards c ON c.id = uc.card_id
+    ''')
+    all_rows = cursor.fetchall()
+    # Scryfall updates prices once a day: skip cards refreshed less than 24 h ago.
+    fresh_stamps = [ts for _, ts in all_rows if is_price_fresh(ts)]
+    card_ids = [cid for cid, ts in all_rows if not is_price_fresh(ts)]
+    skipped = len(fresh_stamps)
     total = len(card_ids)
 
     def generate():
@@ -1746,10 +1762,15 @@ def update_collection_prices():
 
         if not card_ids:
             conn.close()
+            if skipped:
+                message = ('Prices are up to date. Next refresh possible after '
+                           + format_next_refresh(next_refresh_at(fresh_stamps)) + '.')
+            else:
+                message = 'No cards in collection to update'
             yield json.dumps({
-                'type': 'done', 'success': False, 'total': 0,
-                'updated': 0, 'errors': 0, 'error_details': [],
-                'message': 'No cards in collection to update'
+                'type': 'done', 'success': bool(skipped), 'total': 0,
+                'updated': 0, 'errors': 0, 'skipped': skipped, 'error_details': [],
+                'message': message
             }) + '\n'
             return
 
@@ -1782,9 +1803,9 @@ def update_collection_prices():
 
                     cursor.execute('''
                         UPDATE cards
-                        SET prices = ?, legalities = ?
+                        SET prices = ?, legalities = ?, prices_updated_at = ?
                         WHERE id = ?
-                    ''', (prices, legalities, card_data.get('id')))
+                    ''', (prices, legalities, utc_now_iso(), card_data.get('id')))
                     updated_count += 1
 
                 # Any identifiers Scryfall couldn't resolve are reported here.
@@ -1833,10 +1854,12 @@ def update_collection_prices():
                        f'{error_count} cards had errors.')
         else:
             message = f'Updated prices and legality for {updated_count} cards.'
+        if skipped:
+            message += f' {skipped} cards skipped (prices refreshed less than 24 h ago).'
         yield json.dumps({
             'type': 'done', 'success': error_count == 0, 'total': total,
             'updated': updated_count, 'errors': error_count,
-            'error_details': all_errors,
+            'skipped': skipped, 'error_details': all_errors,
             'message': message
         }) + '\n'
 
@@ -1932,7 +1955,7 @@ def view_collection():
             ORDER BY c.name, c.collector_number
         ''')
         for row in cursor.fetchall():
-            all_cards.append(card_dict_from_row(row, row[40], row[41], currency, cursor=cursor))
+            all_cards.append(card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor))
         total_collection_value = sum(c['line_total'] for c in all_cards)
 
     conn.close()
@@ -1986,7 +2009,7 @@ def view_collection_group(group_id):
             WHERE bc.group_id = ?
             GROUP BY c.id
         ''', (group_id,))
-    cards = [card_dict_from_row(row, row[40], row[41], currency, cursor=cursor) for row in cursor.fetchall()]
+    cards = [card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor) for row in cursor.fetchall()]
     conn.close()
 
     total_unique = len(cards)
@@ -2415,7 +2438,7 @@ def run_card_search(args, per_page=60):
             LIMIT ? OFFSET ?
         ''', params + [per_page, offset])
         rows = cursor.fetchall()
-        results = [card_dict_from_row(row, row[40], row[41], currency, cursor=cursor) for row in rows]
+        results = [card_dict_from_row(row, row[-2], row[-1], currency, cursor=cursor) for row in rows]
         conn.close()
 
     total_pages = max(1, (total_results + per_page - 1) // per_page) if total_results else 1
@@ -3481,6 +3504,14 @@ def store_single_card(card_data):
     # Convert other data to JSON strings
     legalities = json.dumps(card_data.get('legalities', {}))
     prices = json.dumps(card_data.get('prices', {}))
+    prices_updated_at = utc_now_iso()
+    prices_kept = False
+    existing = cursor.execute(
+        'SELECT prices, prices_updated_at FROM cards WHERE id = ?',
+        (card_data.get('id'),)).fetchone()
+    if existing and is_price_fresh(existing[1]):
+        # 24 h rule: other data refreshes, but the stored prices stay as they are.
+        prices, prices_updated_at, prices_kept = existing[0], existing[1], True
     related_uris = json.dumps(card_data.get('related_uris', {}))
     purchase_uris = json.dumps(card_data.get('purchase_uris', {}))
     image_uris = json.dumps(card_data.get('image_uris', {}))
@@ -3492,8 +3523,9 @@ def store_single_card(card_data):
             finishes, oversized, promo, reprint, variation, set_id, set_code,
             set_name, collector_number, rarity, artist, border_color, frame,
             full_art, textless, booster, story_spotlight, edhrec_rank, penny_rank,
-            prices, related_uris, purchase_uris, image_uris, card_faces
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            prices, related_uris, purchase_uris, image_uris, card_faces,
+                prices_updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''', (
         card_data.get('id'),
         card_name,
@@ -3533,7 +3565,8 @@ def store_single_card(card_data):
         related_uris,
         purchase_uris,
         image_uris,
-        card_faces
+        card_faces,
+        prices_updated_at
     ))
     
     # Save legalities, keywords and prices history
@@ -3541,7 +3574,8 @@ def store_single_card(card_data):
     if card_id:
         save_legalities_history(cursor, card_id, card_data.get('legalities', {}))
         save_card_keywords(cursor, card_id, card_data.get('keywords', []))
-        save_prices_history(cursor, card_id, card_data.get('prices', {}))
+        if not prices_kept:
+            save_prices_history(cursor, card_id, card_data.get('prices', {}))
     
     conn.commit()
     conn.close()
