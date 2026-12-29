@@ -115,7 +115,7 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [03](issues/03-fan-content-disclaimer.md) | Fan Content disclaimer, Scryfall credit and branding check | None | done |
 | [04](issues/04-card-image-integrity.md) | Show card images unaltered and credit the artist for art crops | None | done |
 | [05](issues/05-replace-gallery-card-images.md) | Remove committed card images and replace the tile gallery | 04 | done |
-| [06](issues/06-write-adrs.md) | Write ADRs 0002–0008 | None | ready-for-agent |
+| [06](issues/06-write-adrs.md) | Write ADRs 0002–0008 | None | done |
 | [07](issues/07-lint-format-types-precommit.md) | ruff, mypy, pytest-cov and pre-commit | 01, 02, 03, 04, 05 | ready-for-agent |
 | [08](issues/08-ci-dependabot-pr-template.md) | GitHub Actions CI, Dependabot and PR template | 07, 09 | ready-for-agent |
 | [09](issues/09-dependency-upgrades.md) | Upgrade Flask and requests; clean dependency audit | None | ready-for-agent |
