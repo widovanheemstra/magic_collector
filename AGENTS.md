@@ -67,7 +67,7 @@ This is a Flask app in the `src/magic_collector/` package (app factory `create_a
 **Key tables.**
 - `sets`, `cards` — Scryfall mirror. Complex fields (`prices`, `legalities`, `image_uris`, `card_faces`) are `TEXT` columns typed `JsonText` in `schema.py`: the ORM reads them as dicts and lists. `domain` helpers accept both decoded values and JSON strings.
 - `user_collection` — quantities keyed by `(card_id, is_foil)`. The pool rules (foil split, binder membership, timestamps) live in `services/collection.py`: `get_quantities`, `add_to_pool`, `set_quantity`, `ensure_minimum`, `ensure_in_pool`, `remove_completely`.
-- `decks`, `deck_cards` — deck lists with a `sideboard` flag. Deck routes validate card names against the `cards` table via `validate_cards_in_database()` and parse pasted decklists via `parse_decklist_text()`.
+- `decks`, `deck_cards` — deck lists with a `sideboard` flag. Deck routes validate card names against the `cards` table via `services/decks._sync_missing()` and parse pasted decklists via `parse_decklist_text()`.
 - `card_legalities_history`, `card_prices_history` — append-only history written by `save_legalities_history` / `save_prices_history` on every card store.
 
 **Pricing.** (pure rules live in `domain/pricing.py`) `price_from_json(prices_json, is_foil, currency)` extracts a card's own price from its JSON `prices` blob (handles foil/non-foil fallback); `resolve_card_price` adds the null-price fallback to the card's paper twin, and `services/pricing.price_with_fallback(session, name, prices, ...)` looks the twin up by normalized name when the card's own price is null. `get_card_price(card_data, ...)` wraps `price_from_json` for row-shaped card data. Collection and display values funnel through `services/pricing.py`.

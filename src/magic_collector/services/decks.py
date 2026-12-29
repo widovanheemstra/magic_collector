@@ -560,7 +560,11 @@ def save_form(
         repo.clear_cards(session, deck_id, owner=owner)
     else:
         deck_id = repo.create_deck(
-            session, name=form.name, description=form.description, format_name=form.format
+            session,
+            name=form.name,
+            description=form.description,
+            format_name=form.format,
+            owner=owner,
         )
     repo.set_cover_from_url(session, deck_id, form.image_url, owner=owner)
     repo.add_cards(
@@ -568,6 +572,7 @@ def save_form(
         deck_id,
         [(str(c["name"]), int(c["quantity"]), False) for c in main]
         + [(str(c["name"]), int(c["quantity"]), True) for c in side],
+        owner=owner,
     )
     action = "updated" if form.deck_id else "created"
     return DeckSavedResponse(
