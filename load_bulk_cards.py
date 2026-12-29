@@ -6,6 +6,7 @@ This script loads all cards using Scryfall's bulk data API for faster loading.
 
 import sqlite3
 import requests
+import scryfall_client
 import json
 import os
 import gzip
@@ -23,10 +24,10 @@ DATABASE = os.getenv('DATABASE', 'magic_collector.db')
 def get_scryfall_sets():
     """Fetch all sets from Scryfall API"""
     try:
-        response = requests.get('https://api.scryfall.com/sets')
+        response = scryfall_client.request('GET', '/sets')
         response.raise_for_status()
         return response.json()
-    except requests.RequestException as e:
+    except (requests.RequestException, scryfall_client.ScryfallError) as e:
         print(f"Error fetching sets: {e}")
         return None
 
@@ -68,10 +69,10 @@ def store_sets(sets_data):
 def get_bulk_data_info():
     """Get bulk data information from Scryfall API"""
     try:
-        response = requests.get('https://api.scryfall.com/bulk-data')
+        response = scryfall_client.request('GET', '/bulk-data')
         response.raise_for_status()
         return response.json()
-    except requests.RequestException as e:
+    except (requests.RequestException, scryfall_client.ScryfallError) as e:
         print(f"Error fetching bulk data info: {e}")
         return None
 
@@ -264,7 +265,7 @@ def download_and_process_bulk_data():
         
         # Download the bulk data
         print("📥 Downloading bulk data (this may take a while)...")
-        response = requests.get(download_url, stream=True)
+        response = scryfall_client.download(download_url)
         response.raise_for_status()
         
         # Get file size for progress tracking
@@ -298,7 +299,7 @@ def download_and_process_bulk_data():
         
         return True
         
-    except requests.RequestException as e:
+    except (requests.RequestException, scryfall_client.ScryfallError) as e:
         print(f"❌ Error downloading bulk data: {e}")
         return False
     except Exception as e:

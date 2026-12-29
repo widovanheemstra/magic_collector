@@ -222,6 +222,9 @@ def test_deck_value_and_add_search_use_twin_price(client, seed, arena_twin_world
 
 
 class _FakeScryfallResponse:
+    status_code = 200
+    headers = {}
+
     def __init__(self, payload):
         self._payload = payload
 
@@ -265,7 +268,7 @@ def test_deck_add_card_normalizes_entered_name_and_syncs_card(
     seed.set('war', 'War of the Spark')
     payload = _card_payload(card_id='a-teferi', name='A-Teferi, Time Raveler', set_code='war')
     monkeypatch.setattr(
-        app_module.requests, 'post', lambda *args, **kwargs: _collection_response(payload),
+        app_module.scryfall_client.requests, 'request', lambda *args, **kwargs: _collection_response(payload),
     )
 
     resp = client.post(f'/deck/{sample_data.deck_id}/cards', json={
@@ -294,7 +297,7 @@ def test_paste_decklist_normalizes_entered_a_prefix_names(client, seed, monkeypa
     seed.set('war', 'War of the Spark')
     payload = _card_payload(card_id='a-teferi', name='A-Teferi, Time Raveler', set_code='war')
     monkeypatch.setattr(
-        app_module.requests, 'post', lambda *args, **kwargs: _collection_response(payload),
+        app_module.scryfall_client.requests, 'request', lambda *args, **kwargs: _collection_response(payload),
     )
 
     resp = client.post('/update_deck', data={
@@ -318,7 +321,7 @@ def test_deck_validation_accepts_formerly_a_card_by_normalized_name(client, seed
     assert client.get('/refresh_card/a-teferi').status_code == 200
 
     # The card exists locally: no Scryfall lookup may happen.
-    monkeypatch.setattr(app_module.requests, 'post', lambda *a, **k: pytest.fail('unexpected Scryfall call'))
+    monkeypatch.setattr(app_module.scryfall_client.requests, 'request', lambda *a, **k: pytest.fail('unexpected Scryfall call'))
     resp = client.post('/update_deck', data={
         'name': 'Valid Deck', 'format': 'standard',
         'main_deck_text': '4 Teferi, Time Raveler', 'sideboard_text': '',

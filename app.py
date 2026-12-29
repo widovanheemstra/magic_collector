@@ -4,6 +4,8 @@ import json
 import sqlite3
 import re
 import requests
+import scryfall_client
+from scryfall_client import ScryfallError, ScryfallRateLimited
 import os
 from flask import Flask, render_template, request, jsonify, redirect, url_for, Response, stream_with_context
 from urllib.parse import urlencode
@@ -319,14 +321,6 @@ def set_setting(key, value):
     )
     conn.commit()
     conn.close()
-
-# Scryfall requires a custom User-Agent and an explicit Accept header on every
-# request; it rejects the default python-requests User-Agent with a 400
-# (subcode "generic_user_agent"). See https://scryfall.com/docs/api.
-SCRYFALL_HEADERS = {
-    'User-Agent': os.getenv('SCRYFALL_USER_AGENT', 'MagicCollector/1.0'),
-    'Accept': 'application/json',
-}
 
 # Custom Jinja2 filters
 @app.template_filter('from_json')
@@ -747,21 +741,23 @@ def init_db():
 def get_scryfall_sets():
     """Fetch all sets from Scryfall API"""
     try:
-        response = requests.get('https://api.scryfall.com/sets', headers=SCRYFALL_HEADERS, timeout=30)
+        response = scryfall_client.request('GET', '/sets')
         response.raise_for_status()
         return response.json()
-    except requests.RequestException as e:
+    except ScryfallRateLimited:
+        raise
+    except (requests.RequestException, ScryfallError) as e:
         print(f"Error fetching sets: {e}")
         return None
 
 def get_cards_by_set(set_code):
     """Fetch cards for a specific set from Scryfall API"""
     try:
-        url = f'https://api.scryfall.com/cards/search?q=set:{set_code}'
+        url = f'/cards/search?q=set:{set_code}'
         all_cards = []
         
         while url:
-            response = requests.get(url, headers=SCRYFALL_HEADERS, timeout=30)
+            response = scryfall_client.request('GET', url)
             response.raise_for_status()
             data = response.json()
             all_cards.extend(data.get('data', []))
@@ -773,14 +769,16 @@ def get_cards_by_set(set_code):
                 url = None
                 
         return all_cards
-    except requests.RequestException as e:
+    except ScryfallRateLimited:
+        raise
+    except (requests.RequestException, ScryfallError) as e:
         print(f"Error fetching cards for set {set_code}: {e}")
         return []
 
 def get_card_from_scryfall(card_id):
     """Fetch a specific card from Scryfall API by ID"""
     try:
-        response = requests.get(f'https://api.scryfall.com/cards/{card_id}', headers=SCRYFALL_HEADERS, timeout=30)
+        response = scryfall_client.request('GET', f'/cards/{card_id}')
         response.raise_for_status()
         return response.json()
     except requests.HTTPError as e:
@@ -788,7 +786,9 @@ def get_card_from_scryfall(card_id):
         if getattr(e.response, 'status_code', None) != 404:
             print(f"Error fetching card {card_id} from Scryfall: {e}")
         return None
-    except requests.RequestException as e:
+    except ScryfallRateLimited:
+        raise
+    except (requests.RequestException, ScryfallError) as e:
         print(f"Error fetching card {card_id} from Scryfall: {e}")
         return None
 
@@ -1732,13 +1732,15 @@ def update_collection_prices():
 
         def classify(exc):
             """Map an exception to a short, human-readable error reason."""
+            if isinstance(exc, ScryfallRateLimited):
+                return 'Scryfall is rate limiting us (HTTP 429); stopped. Try again later'
             if isinstance(exc, requests.exceptions.Timeout):
                 return 'Request timed out after 30s'
             if isinstance(exc, requests.exceptions.HTTPError):
                 status = getattr(exc.response, 'status_code', None)
                 return (f'Scryfall returned HTTP {status}' if status
                         else 'Scryfall API HTTP error')
-            if isinstance(exc, requests.exceptions.RequestException):
+            if isinstance(exc, (requests.exceptions.RequestException, ScryfallError)):
                 return 'Network error: could not reach Scryfall'
             return f'Unexpected error: {exc}'
 
@@ -1767,11 +1769,9 @@ def update_collection_prices():
             )
             name_map.update(dict(cursor.fetchall()))
             try:
-                response = requests.post(
-                    'https://api.scryfall.com/cards/collection',
+                response = scryfall_client.request(
+                    'POST', '/cards/collection',
                     json={'identifiers': [{'id': cid} for cid in batch]},
-                    headers=SCRYFALL_HEADERS,
-                    timeout=30,
                 )
                 response.raise_for_status()
                 result = response.json()
@@ -1798,9 +1798,6 @@ def update_collection_prices():
                 error_count += len(not_found)
                 conn.commit()
 
-                # Be respectful to the API between batches.
-                time.sleep(0.1)
-
             except Exception as e:
                 reason = classify(e)
                 print(f"Error updating batch starting at {i}: {reason}")
@@ -1808,6 +1805,16 @@ def update_collection_prices():
                 batch_errors.extend(
                     {'card': label(cid), 'reason': reason} for cid in batch
                 )
+                if isinstance(e, ScryfallRateLimited):
+                    # Stop the whole run: report the rest as skipped, not retried.
+                    rest = card_ids[i + 75:]
+                    error_count += len(rest)
+                    batch_errors.extend(
+                        {'card': label(cid), 'reason': reason} for cid in rest
+                    )
+                    all_errors.extend(batch_errors)
+                    yield json.dumps({'type': 'error', 'errors': batch_errors}) + '\n'
+                    break
 
             all_errors.extend(batch_errors)
             if batch_errors:
@@ -2513,7 +2520,10 @@ def search_cards():
 @app.route('/fetch_sets', methods=['POST'])
 def fetch_sets():
     """Fetch and store sets from Scryfall API"""
-    sets_data = get_scryfall_sets()
+    try:
+        sets_data = get_scryfall_sets()
+    except ScryfallRateLimited as e:
+        return jsonify({'success': False, 'message': str(e)})
     if sets_data and 'data' in sets_data:
         store_sets(sets_data['data'])
         return jsonify({'success': True, 'message': f'Fetched and stored {len(sets_data["data"])} sets'})
@@ -2523,7 +2533,10 @@ def fetch_sets():
 @app.route('/fetch_cards/<set_code>', methods=['POST'])
 def fetch_cards(set_code):
     """Fetch and store cards for a specific set"""
-    cards_data = get_cards_by_set(set_code)
+    try:
+        cards_data = get_cards_by_set(set_code)
+    except ScryfallRateLimited as e:
+        return jsonify({'success': False, 'message': str(e)})
     if cards_data:
         store_cards(cards_data, set_code)
         return jsonify({'success': True, 'message': f'Fetched and stored {len(cards_data)} cards for set {set_code}'})
@@ -3547,6 +3560,8 @@ def refresh_card(card_id):
         
         return f"Card {card_id} refreshed successfully. <a href='/card/{card_id}'>View card</a>"
         
+    except ScryfallRateLimited as e:
+        return str(e), 429
     except Exception as e:
         return f"Error refreshing card: {str(e)}", 500
 
@@ -4445,11 +4460,9 @@ def sync_missing_cards_from_scryfall(card_names):
     for i in range(0, len(card_names), 75):
         batch = [normalize_card_name(name) for name in card_names[i:i + 75]]
         try:
-            response = requests.post(
-                'https://api.scryfall.com/cards/collection',
+            response = scryfall_client.request(
+                'POST', '/cards/collection',
                 json={'identifiers': [{'name': name} for name in batch]},
-                headers=SCRYFALL_HEADERS,
-                timeout=30,
             )
             response.raise_for_status()
             result = response.json()
@@ -4458,6 +4471,10 @@ def sync_missing_cards_from_scryfall(card_names):
                 store_single_card(card_data)
 
             still_missing.extend(item['name'] for item in result.get('not_found', []) if 'name' in item)
+        except ScryfallRateLimited as e:
+            print(f"Scryfall rate limit hit while syncing cards: {e}")
+            still_missing.extend(normalize_card_name(name) for name in card_names[i:])
+            break
         except Exception as e:
             print(f"Error syncing cards from Scryfall: {e}")
             still_missing.extend(batch)

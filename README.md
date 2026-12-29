@@ -335,6 +335,8 @@ uv run backfill_a_prefix_cards.py
 - [Scryfall API - Cards](https://scryfall.com/docs/api/cards/collector)
 - [Scryfall Bulk Data API](https://scryfall.com/docs/api/bulk-data)
 
+All Scryfall requests go through `scryfall_client.py`. It sends `User-Agent: MagicCollector/<version>` and `Accept: application/json`, keeps to Scryfall's [rate limits](https://scryfall.com/docs/api/rate-limits) (at most 2 requests per second on search, named, random and collection), and backs off for at least 30 seconds on HTTP 429. If Scryfall keeps answering 429, the app shows a message and stops the batch. The old `SCRYFALL_USER_AGENT` setting is gone.
+
 ## Technologies Used
 
 - **Backend**: Python Flask

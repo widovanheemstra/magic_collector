@@ -6,6 +6,7 @@ Based on load_bulk_cards.py but modified to index into Elasticsearch instead of 
 """
 
 import requests
+import scryfall_client
 import json
 import os
 import gzip
@@ -28,13 +29,6 @@ ELASTICSEARCH_USER = os.getenv('ELASTICSEARCH_USER', None)
 ELASTICSEARCH_PASSWORD = os.getenv('ELASTICSEARCH_PASSWORD', None)
 ELASTICSEARCH_INDEX = os.getenv('ELASTICSEARCH_INDEX', 'mtg_cards')
 BULK_DELAY_SECONDS = float(os.getenv('BULK_DELAY_SECONDS', '0.1'))  # Delay between bulk operations in seconds
-
-# Scryfall rejects the default python-requests User-Agent with a 400; send a
-# custom User-Agent and explicit Accept header on every request.
-SCRYFALL_HEADERS = {
-    'User-Agent': os.getenv('SCRYFALL_USER_AGENT', 'MagicCollector/1.0'),
-    'Accept': 'application/json',
-}
 
 def create_elasticsearch_client():
     """Create and return an Elasticsearch client"""
@@ -74,10 +68,10 @@ def create_elasticsearch_client():
 def get_bulk_data_info():
     """Get bulk data information from Scryfall API"""
     try:
-        response = requests.get('https://api.scryfall.com/bulk-data', headers=SCRYFALL_HEADERS, timeout=30)
+        response = scryfall_client.request('GET', '/bulk-data')
         response.raise_for_status()
         return response.json()
-    except requests.RequestException as e:
+    except (requests.RequestException, scryfall_client.ScryfallError) as e:
         print(f"Error fetching bulk data info: {e}")
         return None
 
@@ -342,7 +336,7 @@ def download_and_process_bulk_data():
         
         # Download the bulk data
         print("\n📥 Downloading bulk data (this may take a while)...")
-        response = requests.get(download_url, headers=SCRYFALL_HEADERS, stream=True)
+        response = scryfall_client.download(download_url)
         response.raise_for_status()
         
         # Get file size for progress tracking
@@ -379,7 +373,7 @@ def download_and_process_bulk_data():
         
         return True
         
-    except requests.RequestException as e:
+    except (requests.RequestException, scryfall_client.ScryfallError) as e:
         print(f"❌ Error downloading bulk data: {e}")
         return False
     except Exception as e:

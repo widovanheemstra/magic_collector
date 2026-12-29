@@ -276,3 +276,14 @@ def sample_data(seed):
         my_collection_id=my_collection,
         deck_id=deck_id,
     )
+
+
+@pytest.fixture(autouse=True)
+def no_scryfall_waiting(monkeypatch):
+    """Keep the Scryfall limiter and 429 back-off from really sleeping in tests.
+
+    tests/test_scryfall_client.py exercises the pacing with a fake clock.
+    """
+    import scryfall_client
+    monkeypatch.setattr(scryfall_client, '_limiter', scryfall_client.RateLimiter(sleep=lambda s: None))
+    monkeypatch.setattr(scryfall_client, '_sleep', lambda s: None)
