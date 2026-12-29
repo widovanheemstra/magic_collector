@@ -51,13 +51,11 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 # TODO ticket 30: pydocstyle (Google style) applies to domain/ only (ticket 13); the other packages are exempt until the documentation pass. Globs are listed per file because `*` also matches subdirectories.
-"src/magic_collector/{__init__,cli,config,db,legacy,logging_config,migrate,schema}.py" = ["D"]
+"src/magic_collector/{__init__,cli,config,db,logging_config,migrate,schema}.py" = ["D"]
 "src/magic_collector/{integrations,services,repositories,migrations}/**" = ["D"]
 "scripts/**" = ["D"]
 # TODO ticket 30: tests use asserts, subprocess and throwaway SQL on purpose; review at the documentation pass.
 "tests/**" = ["D", "S101", "S105", "S106", "S603", "S607", "S608", "S104", "F841"]
-# TODO tickets 12-21: legacy.py is split into layers and its SQL moves to SQLAlchemy.
-"src/magic_collector/legacy.py" = ["B007", "F841", "S101", "S324", "S608", "S704", "SIM108", "UP031"]
 "src/magic_collector/migrations/versions/*.py" = ["S608"]
 
 [tool.mypy]
@@ -91,6 +89,10 @@ module = [
     "magic_collector.services.price_refresh",
     "magic_collector.services.pricing",
     "magic_collector.services.card_views",
+    "magic_collector.services.search",
+    "magic_collector.services.selection",
+    "magic_collector.services.decks",
+    "magic_collector.services.errors",
 ]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true

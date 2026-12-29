@@ -87,3 +87,16 @@ def test_refresh_card_escapes_the_card_id(client, scryfall):
     scryfall.card({"id": "x", "name": "X", "set": "tst"})
     resp = client.get("/refresh_card/%3Cb%3Ex")
     assert "<b>" not in resp.get_data(as_text=True)
+
+
+@pytest.mark.parametrize(
+    ("url", "body", "field"),
+    [
+        ("/api/selection/collection/add", {"card_ids": ["x" * 65]}, "card_ids"),
+        ("/api/selection/collection/add", {"card_ids": ["bad id!"]}, "card_ids"),
+        ("/api/selection/collection/add", {"card_ids": [f"c{i}" for i in range(1001)]}, "card_ids"),
+        ("/add_deck", {"name": "  "}, "name"),
+    ],
+)
+def test_selection_and_deck_input_is_validated(client, url, body, field):
+    assert field in _errors(client.post(url, json=body))

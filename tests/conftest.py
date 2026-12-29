@@ -28,7 +28,6 @@ from types import SimpleNamespace
 import pytest
 
 from magic_collector import Settings, create_app, migrate
-from magic_collector import legacy as app_module
 
 _TMP_DIR = tempfile.mkdtemp(prefix="magic_collector_tests_")
 atexit.register(shutil.rmtree, _TMP_DIR, ignore_errors=True)
@@ -48,8 +47,8 @@ migrate.upgrade_database(_SETTINGS.database_url)
 _APP = create_app(_SETTINGS)
 _APP.config["TESTING"] = True
 
-assert app_module.DATABASE == DATABASE, "create_app did not configure the test database"
-assert os.path.abspath(app_module.DATABASE) != os.path.abspath(_REAL_DB), (
+assert _APP.config["SETTINGS"].database_path == DATABASE, "create_app did not use the test database"
+assert os.path.abspath(DATABASE) != os.path.abspath(_REAL_DB), (
     "tests must never point at the real database"
 )
 

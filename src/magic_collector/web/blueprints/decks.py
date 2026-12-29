@@ -1,0 +1,210 @@
+"""Decks surface: the deck list, the deck builder and every change to a deck."""
+
+from typing import Any
+
+from flask import Blueprint, jsonify, redirect, render_template, request, url_for
+from flask.typing import ResponseReturnValue
+from pydantic import ValidationError
+
+from magic_collector import db
+from magic_collector.schemas.requests import (
+    AddDeckRequest,
+    DeckCardChange,
+    DeckIdRequest,
+    DeckRename,
+    DraftDeckRequest,
+    SearchQuery,
+    UpdateDeckForm,
+)
+from magic_collector.schemas.responses import DeckRenamedResponse, MessageResponse
+from magic_collector.services import decks, search
+from magic_collector.services.errors import ServiceError
+from magic_collector.web.blueprints.settings import current_currency
+from magic_collector.web.uploads import save_deck_image
+from magic_collector.web.validation import json_errors
+
+bp = Blueprint("decks", __name__)
+
+
+def _json_body() -> dict[str, Any]:
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
+
+
+def _failure(error: ServiceError) -> ResponseReturnValue:
+    return jsonify(MessageResponse(success=False, message=error.message).model_dump()), error.status
+
+
+@bp.route("/decks")
+def view_decks() -> ResponseReturnValue:
+    """All decks with ownership stats."""
+    return render_template(
+        "decks.html", decks=decks.deck_list(db.get_session(), current_currency())
+    )
+
+
+@bp.route("/add_deck", methods=["POST"])
+def add_deck() -> ResponseReturnValue:
+    """Add a new deck from a JSON body."""
+    try:
+        body = AddDeckRequest.model_validate(_json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    with db.unit_of_work() as session:
+        decks.create_from_json(session, body)
+    return MessageResponse(success=True, message="Deck added successfully").model_dump()
+
+
+@bp.route("/delete_deck", methods=["POST"])
+def delete_deck() -> ResponseReturnValue:
+    """Delete a deck."""
+    try:
+        body = DeckIdRequest.model_validate(_json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    with db.unit_of_work() as session:
+        decks.delete(session, body.deck_id)
+    return MessageResponse(success=True, message="Deck deleted successfully").model_dump()
+
+
+@bp.route("/delete_all_decks", methods=["POST"])
+def delete_all_decks() -> ResponseReturnValue:
+    """Delete every deck."""
+    with db.unit_of_work() as session:
+        count = decks.delete_all(session)
+    return MessageResponse(
+        success=True, message=f"Successfully deleted {count} decks from the database"
+    ).model_dump()
+
+
+@bp.route("/deck/<int:deck_id>/clear", methods=["POST"])
+def clear_deck(deck_id: int) -> ResponseReturnValue:
+    """Remove every card from a deck without deleting the deck."""
+    try:
+        with db.unit_of_work() as session:
+            decks.clear(session, deck_id)
+    except ServiceError as error:
+        return _failure(error)
+    return MessageResponse(success=True, message="Deck emptied").model_dump()
+
+
+@bp.route("/api/deck/<int:deck_id>/warnings")
+def deck_warnings_api(deck_id: int) -> ResponseReturnValue:
+    """Preview playability warnings for a format without saving the deck."""
+    try:
+        result = decks.warnings_preview(
+            db.get_session(), deck_id, current_currency(), request.args.get("format")
+        )
+    except decks.DeckNotFound:
+        return jsonify({"warnings": [], "error": "Deck not found"}), 404
+    return result.model_dump(exclude_none=True)
+
+
+@bp.route("/deck/<int:deck_id>")
+def deck_view(deck_id: int) -> ResponseReturnValue:
+    """Deck builder: header plus inline main and sideboard card tables."""
+    missing = [name for name in request.args.get("missing", "").split("|") if name]
+    try:
+        context = decks.deck_page(
+            db.get_session(),
+            deck_id,
+            current_currency(),
+            request.args.get("group", "type"),
+            missing,
+        )
+    except decks.DeckNotFound:
+        return "Deck not found", 404
+    return render_template("deck_view.html", currency=current_currency(), **context)
+
+
+@bp.route("/deck/<int:deck_id>/edit")
+def deck_edit(deck_id: int) -> ResponseReturnValue:
+    """Editing happens inline on the builder page."""
+    return redirect(url_for("decks.deck_view", deck_id=deck_id))
+
+
+@bp.route("/deck/new")
+def deck_new() -> ResponseReturnValue:
+    """Open an unsaved template deck in the builder (not stored until saved)."""
+    context = decks.new_deck_page(db.get_session())
+    return render_template("deck_view.html", currency=current_currency(), **context)
+
+
+@bp.route("/deck/<int:deck_id>/cards", methods=["POST"])
+def deck_cards(deck_id: int) -> ResponseReturnValue:
+    """Add, update, remove or move a card row of a deck, by name."""
+    try:
+        change = DeckCardChange.model_validate(_json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    try:
+        with db.unit_of_work() as session:
+            result = decks.set_card(session, deck_id, change, current_currency())
+    except ServiceError as error:
+        return _failure(error)
+    return result.model_dump()
+
+
+@bp.route("/deck/<int:deck_id>/add_to_collection", methods=["POST"])
+def add_deck_to_collection(deck_id: int) -> ResponseReturnValue:
+    """Make the pool hold the deck's cards, in a "Deck: <name>" binder."""
+    try:
+        with db.unit_of_work() as session:
+            result = decks.add_to_collection(session, deck_id)
+    except ServiceError as error:
+        return _failure(error)
+    return result.model_dump()
+
+
+@bp.route("/api/deck/save_draft", methods=["POST"])
+def save_deck_draft() -> ResponseReturnValue:
+    """Persist the unsaved template deck and its card list."""
+    try:
+        body = DraftDeckRequest.model_validate(_json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    with db.unit_of_work() as session:
+        result = decks.save_draft(session, body)
+    return result.model_dump()
+
+
+@bp.route("/api/deck/<int:deck_id>/rename", methods=["POST"])
+def deck_rename_api(deck_id: int) -> ResponseReturnValue:
+    """Rename a deck (the click-to-edit title on the deck builder)."""
+    try:
+        body = DeckRename.model_validate(_json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    try:
+        with db.unit_of_work() as session:
+            decks.rename(session, deck_id, body.name)
+    except ServiceError as error:
+        return _failure(error)
+    return DeckRenamedResponse(name=body.name).model_dump()
+
+
+@bp.route("/api/deck_advanced_search")
+def deck_advanced_search_api() -> ResponseReturnValue:
+    """Advanced card search results for the deck builder's search panel."""
+    query = SearchQuery.from_args(request.args)
+    return search.deck_search(db.get_session(), query, current_currency()).model_dump()
+
+
+@bp.route("/update_deck", methods=["POST"])
+def update_deck() -> ResponseReturnValue:
+    """Create or update a deck from the editor form (header only, or with card lists)."""
+    try:
+        form = UpdateDeckForm.model_validate({key: request.form.get(key) for key in request.form})
+    except ValidationError as exc:
+        return json_errors(exc)
+    upload = request.files.get("image_file")
+    try:
+        with db.unit_of_work() as session:
+            result = decks.save_form(session, form)
+            if upload and upload.filename and result.deck_id is not None:
+                saved_url = save_deck_image(upload, result.deck_id, form.name)
+                if saved_url:
+                    decks.set_uploaded_cover(session, result.deck_id, saved_url)
+    except ServiceError as error:
+        return _failure(error)
+    return result.model_dump()

@@ -62,7 +62,7 @@ def _back_link(set_code: str | None) -> tuple[str | None, str | None]:
             "Back to Collection"
         )
     if origin == "deck" and request.args.get("deck_id"):
-        return url_for("deck_view", deck_id=request.args["deck_id"]), "Back to Deck"
+        return url_for("decks.deck_view", deck_id=request.args["deck_id"]), "Back to Deck"
     if origin == "set" and request.args.get("set_code"):
         return url_for("catalog.view_cards_by_set", set_code=request.args["set_code"]), (
             "Back to Set"

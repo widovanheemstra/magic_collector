@@ -29,11 +29,11 @@
         <span class="mc-stat-num">{{ "{:,}".format(total_unique) }}</span>
         <span>Unique cards</span>
     </a>
-    <a class="mc-home-stat" href="{{ url_for('decks') }}">
+    <a class="mc-home-stat" href="{{ url_for('decks.view_decks') }}">
         <span class="mc-stat-num">{{ deck_count }}</span>
         <span>Decks</span>
     </a>
-    <a class="mc-home-stat" href="{{ url_for('search_cards') }}">
+    <a class="mc-home-stat" href="{{ url_for('search.search_cards') }}">
         <span class="mc-stat-num">{{ "{:,}".format(db_cards) }}</span>
         <span>Cards in database</span>
     </a>
@@ -43,10 +43,10 @@
     <button type="button" class="mc-btn mc-btn-primary" onclick="openAddCardsModal()">
         <i data-lucide="plus" width="15" height="15"></i> Add cards
     </button>
-    <a class="mc-btn mc-btn-secondary" href="{{ url_for('deck_new') }}">
+    <a class="mc-btn mc-btn-secondary" href="{{ url_for('decks.deck_new') }}">
         <i data-lucide="layers" width="15" height="15"></i> New deck
     </a>
-    <a class="mc-btn mc-btn-secondary" href="{{ url_for('search_cards') }}">
+    <a class="mc-btn mc-btn-secondary" href="{{ url_for('search.search_cards') }}">
         <i data-lucide="search" width="15" height="15"></i> Search
     </a>
     <a class="mc-btn mc-btn-secondary" href="{{ url_for('catalog.view_sets') }}">

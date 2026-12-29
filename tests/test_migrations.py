@@ -17,12 +17,8 @@ from magic_collector.schema import metadata
 
 @pytest.fixture(autouse=True)
 def restore_app_globals(monkeypatch):
-    """create_app() points module globals at its database; put them back afterwards."""
-    from magic_collector import legacy
-
+    """create_app() points the engine global at its database; put it back afterwards."""
     monkeypatch.setattr(db, "_engine", db._engine)
-    monkeypatch.setattr(legacy, "DATABASE", legacy.DATABASE)
-    monkeypatch.setattr(legacy, "SETTINGS", legacy.SETTINGS)
 
 
 def _load_baseline():

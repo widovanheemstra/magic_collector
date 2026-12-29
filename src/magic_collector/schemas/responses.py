@@ -168,3 +168,149 @@ class PriceDoneEvent(BaseModel):
     skipped: int
     error_details: list[PriceRefreshError]
     message: str
+
+
+# --- Search --------------------------------------------------------------------------
+
+
+class PickerResult(BaseModel):
+    """One card in the deck builder add panel and the tile card picker."""
+
+    name: str | None
+    mana_cost: str
+    type_line: str
+    own: int
+    price: float | None
+    image: str | None
+    art_crop: str | None
+
+
+class CardPickerResponse(BaseModel):
+    """``GET /api/card_search``."""
+
+    results: list[PickerResult]
+
+
+class DeckSearchResult(BaseModel):
+    """One card in the deck builder's advanced-search panel."""
+
+    id: str
+    name: str
+    mana_cost: str
+    type_line: str
+    oracle_text: str
+    abilities: list[str]
+    own: int
+    price: float | None
+    image: str | None
+
+
+class DeckSearchResponse(BaseModel):
+    """``GET /api/deck_advanced_search``."""
+
+    results: list[DeckSearchResult]
+    total_results: int
+    engine: str
+
+
+# --- Selection mode ----------------------------------------------------------------------------
+
+
+class NamedId(BaseModel):
+    """An id with a display name (a binder or a deck in a picker)."""
+
+    id: int
+    name: str
+
+
+class SelectionOptionsResponse(BaseModel):
+    """``GET /api/selection/options``."""
+
+    success: bool = True
+    binders: list[NamedId]
+    decks: list[NamedId]
+
+
+class PreviewItem(BaseModel):
+    """Before and after quantity of one selected card."""
+
+    card_id: str
+    name: str | None
+    before: int
+    after: int
+
+
+class PreviewResponse(BaseModel):
+    """``POST /api/selection/collection/preview``."""
+
+    success: bool = True
+    count: int
+    items: list[PreviewItem]
+
+
+class SelectionResultResponse(BaseModel):
+    """What a selection action changed. Unused counts are left out of the JSON."""
+
+    success: bool = True
+    message: str
+    added: int | None = None
+    removed: int | None = None
+    binder_id: int | None = None
+    deck_id: int | None = None
+
+
+# --- Decks ------------------------------------------------------------------------------------------
+
+
+class DeckSavedResponse(BaseModel):
+    """A deck was created or updated."""
+
+    success: bool = True
+    message: str
+    deck_id: int | None = None
+    missing_cards: list[str] = []
+
+
+class DeckCardSavedResponse(BaseModel):
+    """``POST /deck/<id>/cards``: the new zone totals and deck value."""
+
+    success: bool = True
+    main_total: int
+    side_total: int
+    value: float
+    message: str = "Saved"
+
+
+class DeckCollectionResponse(BaseModel):
+    """``POST /deck/<id>/add_to_collection``."""
+
+    success: bool = True
+    group_id: int
+    group_name: str
+    added: int
+    missing_cards: list[str]
+    message: str
+
+
+class DraftSavedResponse(BaseModel):
+    """``POST /api/deck/save_draft``."""
+
+    success: bool = True
+    deck_id: int
+    missing_cards: list[str]
+    name: str
+
+
+class DeckRenamedResponse(BaseModel):
+    """``POST /api/deck/<id>/rename``."""
+
+    success: bool = True
+    name: str
+
+
+class DeckWarningsResponse(BaseModel):
+    """``GET /api/deck/<id>/warnings``."""
+
+    warnings: list[Any]
+    format: str | None = None
+    error: str | None = None

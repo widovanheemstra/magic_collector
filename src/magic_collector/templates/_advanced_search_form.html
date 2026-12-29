@@ -1,5 +1,5 @@
 {# Reusable advanced search form. Context variables are optional except all_sets. #}
-{% set _action = search_action|default(url_for('search_cards')) %}
+{% set _action = search_action|default(url_for('search.search_cards')) %}
 {% set _reset_url = reset_url|default(none) %}
 {% set _card_name = card_name|default('') %}
 {% set _card_text = card_text|default('') %}

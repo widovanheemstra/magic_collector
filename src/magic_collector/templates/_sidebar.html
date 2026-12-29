@@ -31,17 +31,17 @@
             </a>
         </div>
         <a class="mc-nav-item {% if nav_active == 'decks' %}is-active{% endif %}" data-spa-exact="/decks"
-           href="{{ url_for('decks') }}">
+           href="{{ url_for('decks.view_decks') }}">
             <i data-lucide="layers" width="16" height="16"></i><span>Decks</span>
             <span class="mc-nav-count">{{ sidebar_deck_count }}</span>
         </a>
         <a class="mc-nav-item {% if nav_active == 'deck_builder' %}is-active{% endif %}"
            data-spa-prefix="/deck/"
-           href="{{ url_for('deck_new') }}">
+           href="{{ url_for('decks.deck_new') }}">
             <i data-lucide="hammer" width="16" height="16"></i><span>Deck Builder</span>
         </a>
         <a class="mc-nav-item {% if nav_active == 'search' %}is-active{% endif %}" data-spa-exact="/search"
-           href="{{ url_for('search_cards') }}">
+           href="{{ url_for('search.search_cards') }}">
             <i data-lucide="search" width="16" height="16"></i><span>Advanced search</span>
         </a>
     </nav>

@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, Result, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from magic_collector.models import Card, CardSet, CollectionEntry
+from magic_collector.models import Card, CardLegalityHistory, CardSet, CollectionEntry
 
 
 def _rows(result: Result[Any]) -> list[tuple[Any, ...]]:
@@ -228,3 +228,88 @@ def update_prices(
         card.prices = prices
         card.legalities = legalities
         card.prices_updated_at = prices_updated_at
+
+
+# --- Lookups by card name (decks) ----------------------------------------------------
+
+NAME_CHUNK = 500  # names per IN (...) query, well under any database's parameter limit
+
+
+def _chunks(names: Sequence[str]) -> list[Sequence[str]]:
+    return [names[i : i + NAME_CHUNK] for i in range(0, len(names), NAME_CHUNK)]
+
+
+def names_present(session: Session, names: Sequence[str]) -> set[str]:
+    """The names among ``names`` that have at least one stored printing."""
+    found: set[str] = set()
+    for chunk in _chunks(names):
+        found.update(
+            n
+            for n in session.scalars(select(Card.name).where(Card.name.in_(chunk)).distinct())
+            if n
+        )
+    return found
+
+
+def best_by_names(session: Session, names: Sequence[str]) -> dict[str, Card]:
+    """The best stored printing of each name (one with images, then the newest)."""
+    best: dict[str, Card] = {}
+    for chunk in _chunks(names):
+        for card in session.scalars(
+            select(Card).where(Card.name.in_(chunk)).order_by(Card.name, *_PRINTING_ORDER)
+        ):
+            if card.name and card.name not in best:
+                best[card.name] = card
+    return best
+
+
+def first_color_identity_by_name(session: Session, names: Sequence[str]) -> dict[str, Any]:
+    """The colour identity of the first stored printing of each name."""
+    found: dict[str, Any] = {}
+    for chunk in _chunks(names):
+        for name, identity in session.execute(
+            select(Card.name, Card.color_identity).where(Card.name.in_(chunk)).order_by(Card.id)
+        ):
+            if name:
+                found.setdefault(name, identity)
+    return found
+
+
+def distinct_color_identities(session: Session, names: Sequence[str]) -> list[Any]:
+    """Distinct colour identities across the printings of the given names."""
+    found: list[Any] = []
+    for chunk in _chunks(names):
+        found.extend(
+            session.scalars(select(Card.color_identity).where(Card.name.in_(chunk)).distinct())
+        )
+    return found
+
+
+def legality_rows(session: Session, names: Sequence[str]) -> list[tuple[Any, ...]]:
+    """``(name, legalities, color_identity, type_line)`` of every printing of the names."""
+    rows: list[tuple[Any, ...]] = []
+    for chunk in _chunks(names):
+        rows.extend(
+            tuple(row)
+            for row in session.execute(
+                select(Card.name, Card.legalities, Card.color_identity, Card.type_line)
+                .where(Card.name.in_(chunk))
+                .order_by(Card.name, Card.id)
+            )
+        )
+    return rows
+
+
+def stored_format_keys(session: Session) -> set[str]:
+    """Every format named in a stored card's legalities or in the legality history."""
+    formats: set[str] = set()
+    for legalities in session.scalars(select(Card.legalities).distinct()):
+        if isinstance(legalities, dict):
+            formats.update(str(key).lower() for key in legalities if key)
+    for name in session.scalars(
+        select(CardLegalityHistory.format_name)
+        .where(CardLegalityHistory.format_name.is_not(None), CardLegalityHistory.format_name != "")
+        .distinct()
+    ):
+        formats.add(str(name).lower())
+    return formats

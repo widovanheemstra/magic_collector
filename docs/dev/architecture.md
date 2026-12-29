@@ -14,7 +14,6 @@ src/magic_collector/
 ├── schema.py            table definitions = Alembic's target metadata
 ├── migrate.py           `db upgrade` and the startup check
 ├── migrations/          Alembic environment and revisions (0001_baseline)
-├── legacy.py            the old single-file app, routes and SQL; decks, selection and search still here; being split up (tickets 19-21)
 ├── models/              ORM models: catalog (sets, cards, history), collection (pool, binders), deck, setting
 ├── web/blueprints/      one blueprint per moved surface (settings, catalog, collection); uploads.py, validation.py
 ├── domain/              pure code: no Flask, no database, no network (see below)
@@ -44,13 +43,13 @@ Layers point one way: web -> services -> repositories -> database, and everythin
 | `decklist.py` | `parse_decklist_text`, `parse_bulk_add_line` |
 | `deck_rules.py` | format expectations, `deck_warnings`, deck rows and value, grouping, mana curve |
 
-A function that once took a `cursor` is split: the query stays out of `domain/` (in `services/pricing.py` for the twin price lookup; in `legacy.py` for `compute_deck_warnings`, `deck_color_letters`) and hands plain values to the pure function. A test (`tests/domain/test_purity.py`) fails if `domain/` imports Flask, SQLAlchemy, sqlite3 or requests. `domain/` is type-checked with mypy strict flags and its public functions need docstrings (ruff `D` (Google style)).
+A function that once took a `cursor` is split: the query stays out of `domain/` (in `services/pricing.py` for the twin price lookup; in `services/decks.py` for the deck warnings and colour letters) and hands plain values to the pure function. A test (`tests/domain/test_purity.py`) fails if `domain/` imports Flask, SQLAlchemy, sqlite3 or requests. `domain/` is type-checked with mypy strict flags and its public functions need docstrings (ruff `D` (Google style)).
 
 See [scryfall.md](scryfall.md) for the Scryfall client, payload models, limits and the bulk loader.
 
 ## App factory
 
-`create_app(settings=None)` builds a `Flask` app, stores the `Settings` in `app.config['SETTINGS']`, configures logging and registers the moved surfaces as blueprints (`web/blueprints/`: settings, catalog, collection) and installs the routes, filters and context processors still collected by `legacy.routes`. Tests build their own app with a temporary database; nothing reads the environment at import time.
+`create_app(settings=None)` builds a `Flask` app, stores the `Settings` in `app.config['SETTINGS']`, configures logging and registers every surface as a blueprint (`web/blueprints/`: settings, site, catalog, collection, search, selection, decks) and the template filters (`web/filters.py`). Tests build their own app with a temporary database; nothing reads the environment at import time.
 
 `create_app` also builds the database engine (`db.init_app`). It logs an error if the database is missing or behind the code; it never migrates. See [database.md](database.md).
 
@@ -64,6 +63,12 @@ See [scryfall.md](scryfall.md) for the Scryfall client, payload models, limits a
 
 Endpoint names carry the blueprint prefix (`url_for('catalog.view_sets')`, `url_for('collection.view_collection_group', group_id=...)`). URLs did not change.
 
-**The collection rules (ADR 0001).** `services/collection.py` is the one place that knows the pool: quantities per finish, binder membership, and the timestamps of `updated_at`. Selection mode and the deck routes in `legacy.py` call it. Its functions take a `Session` and never commit; wrap a multi-step write in `db.unit_of_work()`, which commits or rolls back as one.
+**The collection rules (ADR 0001).** `services/collection.py` is the one place that knows the pool: quantities per finish, binder membership, and the timestamps of `updated_at`. Selection mode and the deck routes call it. Its functions take a `Session` and never commit; wrap a multi-step write in `db.unit_of_work()`, which commits or rolls back as one.
 
 **JSON columns.** The `cards` columns `colors`, `color_identity`, `legalities`, `games`, `finishes`, `prices`, `related_uris`, `purchase_uris`, `image_uris` and `card_faces` use the `JsonText` type (`schema.py`). The ORM reads them as dicts and lists and writes JSON text. The database column stays `TEXT`, so no migration was needed and rows written earlier read back unchanged. Empty or invalid text reads as `None`. The old " // " card-face text format is no longer read.
+
+## Selection, decks and search
+
+- **Card ids in selection requests** are validated by `schemas/requests.py` (`SelectionRequest`): at most 1000 ids, each matching `^[A-Za-z0-9_-]{1,64}$`. Scryfall UUIDs pass; the stricter UUID format is not enforced because test fixtures use readable ids. Invalid input gets a 400 with `{"errors": [...]}`.
+- **Search is portable.** `repositories/search.py` builds SQLAlchemy conditions (case-insensitive via `lower()`, never SQLite `LIKE` behaviour) for name, type, sets, rarity, colour and ownership. Card text, abilities and price bounds are applied in Python on the narrowed candidates, so no SQLite-only JSON functions are needed. The `engine` label in API responses comes from the database dialect.
+- **Request validation errors** on selection, deck and search routes return 400 with field errors instead of 200 with `success: false`.

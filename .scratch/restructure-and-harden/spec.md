@@ -128,9 +128,9 @@ Each ticket has a `Blocked by:` line. A ticket is ready to start when every tick
 | [16](issues/16-surface-settings.md) | Move settings (currency, theme, settings page, database stats) to the new layers | 12, 13 | done |
 | [17](issues/17-surface-sets-cards.md) | Move sets, set cards and card detail to the new layers | 14, 16 | done |
 | [18](issues/18-surface-collection-binders.md) | Move collection, binders and bulk add to the new layers | 17 | done |
-| [19](issues/19-surface-selection.md) | Move selection mode endpoints to the new layers | 18 | ready-for-agent |
-| [20](issues/20-surface-decks.md) | Move decks and the deck builder to the new layers | 18 | ready-for-agent |
-| [21](issues/21-surface-search.md) | Move card search to the new layers | 15, 17 | ready-for-agent |
+| [19](issues/19-surface-selection.md) | Move selection mode endpoints to the new layers | 18 | done |
+| [20](issues/20-surface-decks.md) | Move decks and the deck builder to the new layers | 18 | done |
+| [21](issues/21-surface-search.md) | Move card search to the new layers | 15, 17 | done |
 | [22](issues/22-csrf-and-post-only-mutations.md) | CSRF protection and no state changes over GET | 11 | ready-for-agent |
 | [23](issues/23-safe-uploads.md) | Safe image uploads in a configurable upload folder | 11 | ready-for-agent |
 | [24](issues/24-errors-headers-limits-server.md) | Error handling, security headers, cookies, pinned assets, rate limits and production server | 11 | ready-for-agent |

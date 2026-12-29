@@ -14,7 +14,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     import logging
     import secrets
 
-    from magic_collector import db, legacy, migrate
+    from magic_collector import db, migrate
 
     settings = settings or Settings()
     configure_logging(settings.log_level)
@@ -31,16 +31,29 @@ def create_app(settings: Settings | None = None) -> Flask:
             settings.database_path,
         )
 
-    from magic_collector.web.blueprints import catalog as catalog_blueprint
-    from magic_collector.web.blueprints import collection as collection_blueprint
+    from magic_collector.web import filters
+    from magic_collector.web.blueprints import (
+        catalog,
+        collection,
+        decks,
+        search,
+        selection,
+        site,
+    )
     from magic_collector.web.blueprints import settings as settings_blueprint
 
-    app.register_blueprint(settings_blueprint.bp)
-    app.register_blueprint(catalog_blueprint.bp)
-    app.register_blueprint(collection_blueprint.bp)
-    legacy.configure(settings)
-    legacy.routes.install(app)
+    filters.register(app)
+    for blueprint in (
+        settings_blueprint.bp,
+        site.bp,
+        catalog.bp,
+        collection.bp,
+        search.bp,
+        selection.bp,
+        decks.bp,
+    ):
+        app.register_blueprint(blueprint)
     if settings.debug:
         # Design reference page; not part of the public app.
-        app.add_url_rule("/theme-demo", "view_theme_demo", legacy.view_theme_demo)
+        app.add_url_rule("/theme-demo", "view_theme_demo", site.view_theme_demo)
     return app

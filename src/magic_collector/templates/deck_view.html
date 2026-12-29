@@ -11,7 +11,7 @@
     {% endif %}
     <div class="mc-db-head-text">
         <nav class="mc-breadcrumb">
-            <a href="{{ url_for('decks') }}">Decks</a>
+            <a href="{{ url_for('decks.view_decks') }}">Decks</a>
             <span>/</span>
             <span>{{ deck.name }}</span>
         </nav>
@@ -95,7 +95,7 @@
                     <div class="dropdown-menu dropdown-menu-end rounded-0 border-0 shadow">
                         {% for mode, label in deck.group_options %}
                         <a class="dropdown-item{% if mode == deck.group_mode %} is-active{% endif %}"
-                           href="{{ url_for('deck_view', deck_id=deck.id, group=mode) if deck.id is not none else '#' }}">{{ label }}</a>
+                           href="{{ url_for('decks.deck_view', deck_id=deck.id, group=mode) if deck.id is not none else '#' }}">{{ label }}</a>
                         {% endfor %}
                     </div>
                 </span>
@@ -350,7 +350,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        {% set search_action = url_for('deck_advanced_search_api') %}
+        {% set search_action = url_for('decks.deck_advanced_search_api') %}
         {% set form_id = 'deckAdvancedForm' %}
         {% include "_advanced_search_form.html" %}
         <p class="mc-muted small mb-1" id="deckAdvancedMeta"></p>

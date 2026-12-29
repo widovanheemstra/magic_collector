@@ -14,7 +14,7 @@
 {% if decks %}
 <div class="mc-decks-grid">
     {% for d in decks %}
-    <a class="mc-deck-card" href="{{ url_for('deck_view', deck_id=d.id) }}">
+    <a class="mc-deck-card" href="{{ url_for('decks.deck_view', deck_id=d.id) }}">
         <div class="mc-deck-cover{% if not d.image_url %} mc-deck-cover-empty{% elif d.image_url|full_card_image %} mc-cover-contain{% endif %}"
              {% if d.image_url %}style="background-image:url('{{ d.image_url }}');"{% endif %}>
             {% if not d.image_url %}<span class="mc-deck-initial">{{ d.name[:1] }}</span>{% endif %}
@@ -49,7 +49,7 @@
         </div>
     </a>
     {% endfor %}
-    <a class="mc-deck-card mc-deck-card-new" href="{{ url_for('deck_new') }}">
+    <a class="mc-deck-card mc-deck-card-new" href="{{ url_for('decks.deck_new') }}">
         <i data-lucide="plus" width="20" height="20"></i>
         <span>New deck</span>
     </a>
@@ -57,7 +57,7 @@
 {% else %}
 <div class="mc-empty">
     <p class="mb-2">No decks yet.</p>
-    <a class="mc-btn mc-btn-primary" href="{{ url_for('deck_new') }}">
+    <a class="mc-btn mc-btn-primary" href="{{ url_for('decks.deck_new') }}">
         <i data-lucide="plus" width="15" height="15"></i> New deck
     </a>
 </div>

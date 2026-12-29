@@ -21,19 +21,15 @@ from magic_collector.domain.sorting import sort_binder_cards
 from magic_collector.repositories import collection as repo
 from magic_collector.repositories import decks as decks_repo
 from magic_collector.services.card_views import card_view
+from magic_collector.services.errors import ServiceError
 from magic_collector.services.pricing import rows_value
 
 SORT_MODES = ("collector_number", "color", "rarity", "price")
 VIEW_STYLES = ("grid", "list")
 
 
-class BinderError(Exception):
-    """A binder or pool request that cannot be done; ``status`` is the HTTP status to answer."""
-
-    def __init__(self, message: str, status: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status = status
+class BinderError(ServiceError):
+    """A binder or pool request that cannot be done."""
 
 
 # --- The pool: quantities ---------------------------------------------------------

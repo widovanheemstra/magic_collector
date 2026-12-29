@@ -10,8 +10,8 @@
     </div>
 </div>
 
-{% set search_action = url_for('search_cards') %}
-{% set reset_url = url_for('search_cards') %}
+{% set search_action = url_for('search.search_cards') %}
+{% set reset_url = url_for('search.search_cards') %}
 {% set auto_submit_owned = true %}
 {% include "_advanced_search_form.html" %}
 

@@ -13,15 +13,15 @@
         <i data-lucide="book" width="20" height="20"></i><span>Collection</span>
     </a>
     <a class="mc-tab {% if nav_active == 'decks' %}is-active{% endif %}" data-spa-exact="/decks"
-       href="{{ url_for('decks') }}">
+       href="{{ url_for('decks.view_decks') }}">
         <i data-lucide="layers" width="20" height="20"></i><span>Decks</span>
     </a>
     <a class="mc-tab {% if nav_active == 'deck_builder' %}is-active{% endif %}" data-spa-prefix="/deck/"
-       href="{{ url_for('deck_new') }}">
+       href="{{ url_for('decks.deck_new') }}">
         <i data-lucide="hammer" width="20" height="20"></i><span>Deck Builder</span>
     </a>
     <a class="mc-tab {% if nav_active == 'search' %}is-active{% endif %}" data-spa-exact="/search"
-       href="{{ url_for('search_cards') }}">
+       href="{{ url_for('search.search_cards') }}">
         <i data-lucide="search" width="20" height="20"></i><span>Advanced search</span>
     </a>
     <button class="mc-tab-add" type="button" data-bs-toggle="modal" data-bs-target="#addCardsModal"

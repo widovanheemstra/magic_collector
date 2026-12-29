@@ -212,7 +212,7 @@
             <ul class="mc-deck-uses">
                 {% for d in decks_used %}
                 <li>
-                    <a href="{{ url_for('deck_view', deck_id=d.id) }}" class="fw-medium">{{ d.name }}</a>
+                    <a href="{{ url_for('decks.deck_view', deck_id=d.id) }}" class="fw-medium">{{ d.name }}</a>
                     <span class="mc-muted small">
                         {{ d.main }} main{% if d.side %} · {{ d.side }} side{% endif %}
                         · {{ 'owned' if not d.shares else 'shares your copy' }}
@@ -224,7 +224,7 @@
             <p class="mc-muted small">Not used in any deck.</p>
             {% endif %}
             <div class="d-flex gap-2 mt-2">
-                <a class="mc-btn mc-btn-secondary mc-flex-grow" href="{{ url_for('decks') }}">
+                <a class="mc-btn mc-btn-secondary mc-flex-grow" href="{{ url_for('decks.view_decks') }}">
                     <i data-lucide="copy" width="15" height="15"></i> Add to deck
                 </a>
             </div>

@@ -157,7 +157,7 @@ def make_deck_from_group(group_id: int) -> ResponseReturnValue:
         return redirect(url_for("collection.view_collection"))
     if result.outcome == "empty":
         return redirect(url_for("collection.view_collection_group", group_id=group_id))
-    return redirect(url_for("deck_view", deck_id=result.deck_id))
+    return redirect(url_for("decks.deck_view", deck_id=result.deck_id))
 
 
 # --- Binders ---------------------------------------------------------------------------

@@ -542,3 +542,27 @@ def deck_card_rows(
         )
     query = query.join(Card, Card.id == CollectionEntry.card_id).group_by(Card.name)
     return _rows(session.execute(query))
+
+
+def owned_by_names(
+    session: Session, names: Sequence[str] | None = None, *, owner: int | None = None
+) -> dict[str, int]:
+    """Copies owned per card name across printings and finishes (all names when None)."""
+    query = (
+        select(Card.name, func.coalesce(func.sum(CollectionEntry.quantity), 0))
+        .join(Card, Card.id == CollectionEntry.card_id)
+        .group_by(Card.name)
+    )
+    if names is None:
+        return {name: int(total) for name, total in session.execute(query) if name}
+    owned: dict[str, int] = {}
+    for start in range(0, len(names), 500):
+        chunk = names[start : start + 500]
+        owned.update(
+            {
+                name: int(total)
+                for name, total in session.execute(query.where(Card.name.in_(chunk)))
+                if name
+            }
+        )
+    return owned

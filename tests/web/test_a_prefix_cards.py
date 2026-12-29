@@ -16,8 +16,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from magic_collector import legacy as app_module
 from magic_collector.domain import card_names
+from magic_collector.domain.pricing import resolve_card_price
 from magic_collector.integrations import scryfall as scryfall_client
 from magic_collector.schemas.scryfall import ScryfallCard
 from magic_collector.services.a_prefix_backfill import backfill_a_prefix_cards
@@ -207,16 +207,16 @@ def test_resolve_card_price_uses_own_price_else_normalized_twin():
         {"usd": "4.89", "eur": "3.66", "usd_foil": "9.58", "eur_foil": "9.70", "tix": None}
     )
 
-    assert app_module.resolve_card_price(own_null, twin, False, "USD") == 4.89
-    assert app_module.resolve_card_price(own_null, twin, True, "USD") == 9.58
-    assert app_module.resolve_card_price(own_null, twin, False, "EUR") == 3.66
-    assert app_module.resolve_card_price(own_null, twin, True, "EUR") == 9.70
+    assert resolve_card_price(own_null, twin, False, "USD") == 4.89
+    assert resolve_card_price(own_null, twin, True, "USD") == 9.58
+    assert resolve_card_price(own_null, twin, False, "EUR") == 3.66
+    assert resolve_card_price(own_null, twin, True, "EUR") == 9.70
 
     own = json.dumps({"usd": "0.25", "usd_foil": None, "eur": None, "eur_foil": None})
-    assert app_module.resolve_card_price(own, twin, False, "USD") == 0.25
+    assert resolve_card_price(own, twin, False, "USD") == 0.25
     # Foil falls back to the card's own non-foil price before the twin's.
-    assert app_module.resolve_card_price(own, twin, True, "USD") == 0.25
-    assert app_module.resolve_card_price(own_null, None, False, "USD") is None
+    assert resolve_card_price(own, twin, True, "USD") == 0.25
+    assert resolve_card_price(own_null, None, False, "USD") is None
 
 
 @pytest.fixture

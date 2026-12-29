@@ -55,17 +55,15 @@ def test_debug_is_refused_on_a_public_host():
 
 
 def test_create_app_uses_the_given_settings(tmp_path, monkeypatch):
-    from magic_collector import db, legacy
+    from magic_collector import db
 
-    # create_app configures module globals; monkeypatch restores them afterwards.
+    # create_app configures the engine global; monkeypatch restores it afterwards.
     monkeypatch.setattr(db, "_engine", db._engine)
-    monkeypatch.setattr(legacy, "DATABASE", legacy.DATABASE)
-    monkeypatch.setattr(legacy, "SETTINGS", legacy.SETTINGS)
     settings = make(database_url=f"sqlite:///{tmp_path}/x.db", secret_key="abc")
     app = create_app(settings)
     assert app.config["SETTINGS"] is settings
     assert app.secret_key == "abc"
-    assert f"{tmp_path}/x.db" == legacy.DATABASE
+    assert f"{tmp_path}/x.db" == app.config["SETTINGS"].database_path
 
 
 def test_cli_without_a_command_prints_help(capsys):
