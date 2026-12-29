@@ -19,7 +19,7 @@ uv run pytest                       # whole suite
 uv run pytest tests/web/test_sets.py    # single file
 ```
 
-Lint, format, type-check, measure coverage and run the hooks (dev dependencies, ruff rules `E,F,I,B,UP,S,SIM`, mypy lenient baseline, coverage floor `fail_under` in `pyproject.toml`):
+Lint, format, type-check, measure coverage and run the hooks (dev dependencies, ruff rules `E,F,I,B,UP,S,SIM`, mypy lenient baseline (strict flags on `domain/`), coverage floor `fail_under` in `pyproject.toml`):
 ```bash
 uv run ruff check .                 # lint (add --fix for safe fixes)
 uv run ruff format .                # format
@@ -50,6 +50,7 @@ The pattern below was established by ticket 01 (`.scratch/updates-and-features/i
 - **Seam**: the Flask test client against a throwaway SQLite database. Tests assert **external behavior only** — status codes, redirect targets, rendered HTML, JSON payloads, and resulting database state. Never assert on internal function calls.
 - **Isolation**: `tests/conftest.py` builds the app with `create_app(Settings(_env_file=None, database_url=<temp file>, ...))`. Nothing reads the environment at import time. An autouse `fresh_db` fixture wipes every table found in `sqlite_master` (except `alembic_version`) and recreates My Collection before every test. The schema itself comes from `migrate.upgrade_database()` (Alembic `upgrade head`), run once per test session. The real `magic_collector.db` is never touched; conftest asserts that at import time.
 - **Seeding**: the `seed` fixture inserts fixture rows (`seed.set/card/binder/my_collection/quantity/deck`). The `sample_data` fixture is the canonical world most tests share: two sets, three cards, My Collection plus a custom "Favorites" binder with foil/non-foil quantities, and one deck whose card names all resolve in the cards table. The `db` fixture opens a connection for asserting database state after a request.
+- **Domain unit tests**: `tests/domain/` tests every `domain/` module directly (pure functions, no database). New pure rules go in `domain/` with a test there; `domain/` may not import Flask, SQLAlchemy, sqlite3 or requests.
 - **Pure-helper seam (secondary)**: pure helpers sanctioned by the spec (`domain.card_names.normalize_card_name` / `normalize_card_faces`, `legacy.resolve_card_price`) get direct unit tests in `tests/web/test_a_prefix_cards.py`. Keep these few and prefer the test client for anything route-reachable.
 - **Ingest-script & backfill seam**: functions with no HTTP route (`load_bulk_cards.store_cards`, `legacy.backfill_a_prefix_cards`) are called directly against the same throwaway database with their Scryfall HTTP boundary mocked (`get_cards_by_set`, `get_card_from_scryfall`, `scryfall_client.requests.request`); assert through rendered routes/JSON where possible.
 - **JS seam (secondary)**: pure JS helpers behind the SPA router live in `src/magic_collector/static/js/` and expose themselves on `window`/`globalThis`. Their regression tests are `tests/js/*.test.mjs` on Node's built-in runner, executed by `tests/test_spa_js.py` so `uv run pytest` stays the single command (skipped when `node` is absent; zero npm dependencies). DOM-bound behavior (hover popup, SPA content swaps) is verified in the browser, not faked in tests.

@@ -15,17 +15,33 @@ src/magic_collector/
 ├── migrate.py           `db upgrade` and the startup check
 ├── migrations/          Alembic environment and revisions (0001_baseline)
 ├── legacy.py            the old single-file app, routes and SQL; being split up (tickets 12-21)
-├── domain/              pure code: no Flask, no database, no network
+├── domain/              pure code: no Flask, no database, no network (see below)
 ├── repositories/        database reads and writes (history so far)
 ├── services/            use cases (catalog_sync.upsert_card so far)
 ├── integrations/        one module per external system (scryfall.py)
 ├── templates/  static/
 scripts/                 one-off scripts (bulk loader, backfill) until ticket 14
-tests/                   conftest.py, web/ (HTTP seam), integrations/, js/
+tests/                   conftest.py, web/ (HTTP seam), domain/ (unit), integrations/, js/
 app.py                   compatibility shim for `uv run app.py` and `from app import ...`
 ```
 
 Layers point one way: web -> services -> repositories -> database, and everything may use `domain`. `domain` imports nothing from the other layers.
+
+## The domain package
+
+`domain/` holds the rules that need no database, Flask or network, each with direct unit tests in `tests/domain/`:
+
+| Module | Holds |
+|---|---|
+| `card_names.py`, `card_images.py`, `search_text.py` | name normalization, image URL rules, symbol-aware search text |
+| `jsonfields.py` | `parse_optional` for JSON columns |
+| `mana.py` | colour order, `parse_mana_cost`, mana-symbol splitting |
+| `pricing.py` | `price_from_json`, `resolve_card_price`, `price_from_twins`, the 24 h refresh rule |
+| `sorting.py` | `sort_collection`, `sort_binder_cards`, collector-number keys |
+| `decklist.py` | `parse_decklist_text`, `parse_bulk_add_line` |
+| `deck_rules.py` | format expectations, `deck_warnings`, deck grouping, mana curve |
+
+A function that once took a `cursor` is split: the query stays in `legacy.py` (for example `price_with_fallback`, `compute_deck_warnings`, `deck_color_letters`) and hands plain values to the pure function. A test (`tests/domain/test_purity.py`) fails if `domain/` imports Flask, SQLAlchemy, sqlite3 or requests. `domain/` is type-checked with mypy strict flags and its public functions need docstrings (ruff `D1`).
 
 ## App factory
 

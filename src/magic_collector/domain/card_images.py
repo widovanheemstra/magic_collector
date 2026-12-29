@@ -7,6 +7,7 @@ the artist next to the art crop (Scryfall terms C8/C9).
 """
 
 import re
+from typing import Any
 
 _SCRYFALL_IMAGE = re.compile(
     r"^https?://(?:cards|img)\.scryfall\.(?:io|com)/[^?#]*?/"
@@ -15,7 +16,7 @@ _SCRYFALL_IMAGE = re.compile(
 )
 
 
-def card_id_from_image_url(url):
+def card_id_from_image_url(url: str | None) -> str | None:
     """Return the Scryfall card id in an image URL, or None for any other URL."""
     if not url:
         return None
@@ -23,15 +24,17 @@ def card_id_from_image_url(url):
     return match.group(1).lower() if match else None
 
 
-def is_full_card_image(url):
+def is_full_card_image(url: str | None) -> bool:
     """True when the URL is a Scryfall card image that is not an art crop.
 
     Such an image shows the whole card, so a tile must scale it, never crop it.
     """
-    return card_id_from_image_url(url) is not None and "/art_crop/" not in url
+    return url is not None and card_id_from_image_url(url) is not None and "/art_crop/" not in url
 
 
-def card_image_uris(image_uris, card_faces):
+def card_image_uris(
+    image_uris: dict[str, str] | None, card_faces: list[dict[str, Any]] | None
+) -> dict[str, str]:
     """The image URLs to show for a card: its own, else its first face's.
 
     Double-faced cards carry ``image_uris`` on each face instead of on the card.

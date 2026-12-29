@@ -1,0 +1,356 @@
+"""Deck rules: format expectations, playability warnings, grouping and the mana curve."""
+
+from collections.abc import Iterable, Sequence
+from typing import Any
+
+from magic_collector.domain.jsonfields import parse_optional
+from magic_collector.domain.mana import COLOR_NAMES, COLOR_ORDER, COLOR_SYMBOLS
+
+DECK_FORMAT_ORDER = [
+    "standard",
+    "pioneer",
+    "modern",
+    "legacy",
+    "vintage",
+    "commander",
+    "pauper",
+    "brawl",
+    "historic",
+    "timeless",
+    "alchemy",
+    "explorer",
+    "gladiator",
+    "oathbreaker",
+    "premodern",
+    "predh",
+    "penny",
+    "duel",
+    "oldschool",
+    "future",
+    "draft",
+    "sealed",
+    "standardbrawl",
+    "paupercommander",
+]
+
+_FORMATS_MIN_60 = {
+    "standard",
+    "pioneer",
+    "modern",
+    "legacy",
+    "vintage",
+    "pauper",
+    "historic",
+    "timeless",
+    "alchemy",
+    "explorer",
+    "gladiator",
+    "premodern",
+    "penny",
+    "duel",
+    "oldschool",
+    "future",
+}
+_FORMATS_MIN_40 = {"draft", "sealed"}
+_FORMATS_EXACT = {
+    "commander": 100,
+    "predh": 100,
+    "paupercommander": 100,
+    "brawl": 60,
+    "standardbrawl": 60,
+    "oathbreaker": 60,
+}
+
+DECK_TYPE_PLURAL = {
+    "Creature": "Creatures",
+    "Planeswalker": "Planeswalkers",
+    "Battle": "Battles",
+    "Instant": "Instants",
+    "Sorcery": "Sorceries",
+    "Artifact": "Artifacts",
+    "Enchantment": "Enchantments",
+    "Land": "Lands",
+    "Kindred": "Kindreds",
+    "Tribal": "Tribals",
+    "Phenomenon": "Phenomena",
+    "Conspiracy": "Conspiracies",
+}
+DECK_TYPE_ORDER = [
+    "Creatures",
+    "Planeswalkers",
+    "Battles",
+    "Instants",
+    "Sorceries",
+    "Artifacts",
+    "Enchantments",
+    "Lands",
+    "Other",
+]
+
+# Grouping modes offered by the deck builder, in the order they are listed in
+# the UI. `type` is the default; unknown values fall back to it.
+DECK_GROUP_MODES = ["type", "color", "cmc", "name"]
+DECK_GROUP_LABELS = {
+    "type": "Type",
+    "color": "Color",
+    "cmc": "Mana value",
+    "name": "Card name",
+}
+MULTICOLOUR_TITLE = "Multicoloured"
+COLOURLESS_TITLE = "Colourless"
+UNKNOWN_TITLE = "Unknown"
+
+Row = dict[str, Any]
+CardInfo = dict[str, dict[str, Any]]
+
+
+def order_formats(formats: Iterable[str]) -> list[str]:
+    """Order format keys: the well-known ones first in their usual order, then the rest."""
+    found = set(formats)
+    ordered = [f for f in DECK_FORMAT_ORDER if f in found]
+    ordered.extend(sorted(f for f in found if f not in DECK_FORMAT_ORDER))
+    return ordered
+
+
+def format_display_name(fmt: str) -> str:
+    """Human-readable format name: 'paupercommander' stays, 'old_school' becomes 'Old School'."""
+    return fmt.replace("_", " ").title()
+
+
+def format_expectation(fmt: str) -> tuple[str, int] | None:
+    """The main-deck size a format expects: ('exact' | 'min', count), or None if unknown."""
+    if fmt in _FORMATS_EXACT:
+        return "exact", _FORMATS_EXACT[fmt]
+    if fmt in _FORMATS_MIN_60:
+        return "min", 60
+    if fmt in _FORMATS_MIN_40:
+        return "min", 40
+    return None
+
+
+def is_legendary_creature(type_line: str | None) -> bool:
+    """True when a type line names a legendary creature."""
+    lowered = (type_line or "").lower()
+    return "legendary" in lowered and "creature" in lowered
+
+
+def build_card_info(rows: Iterable[tuple[str, str | None, str | None, str | None]]) -> CardInfo:
+    """Merge (name, legalities, color_identity, type_line) rows into one entry per name.
+
+    Several printings of a card may exist; their legalities are merged and the
+    first printing's colour identity and type line win.
+    """
+    card_info: CardInfo = {}
+    for name, legalities, color_identity, type_line in rows:
+        info = card_info.setdefault(
+            name,
+            {
+                "legalities": {},
+                "color_identity": parse_optional(color_identity) or [],
+                "type_line": type_line or "",
+            },
+        )
+        parsed_legalities = parse_optional(legalities) or {}
+        if isinstance(parsed_legalities, dict):
+            info["legalities"].update(parsed_legalities)
+    return card_info
+
+
+def deck_warnings(
+    format_name: str | None,
+    main_cards: Sequence[Row],
+    side_cards: Sequence[Row],
+    card_info: CardInfo,
+) -> list[str]:
+    """Non-blocking playability warnings for a deck in its selected format.
+
+    `main_cards`/`side_cards` are deck rows (normalized card names) and
+    `card_info` comes from `build_card_info`. The Commander identity check
+    treats the first legendary creature in the main deck as the commander.
+    """
+    fmt = (format_name or "").strip().lower()
+    if not fmt:
+        return []
+    label = format_display_name(fmt)
+    warnings: list[str] = []
+
+    names = sorted({r["name"] for r in list(main_cards) + list(side_cards)})
+    banned = []
+    for name in names:
+        info = card_info.get(name)
+        if not info:
+            continue
+        if str(info["legalities"].get(fmt, "")).lower() == "banned":
+            banned.append(name)
+    if banned:
+        warnings.append(f"Banned in {label}: " + ", ".join(banned))
+
+    main_total = sum(r["quantity"] for r in main_cards)
+    expectation = format_expectation(fmt)
+    if expectation:
+        kind, count = expectation
+        if kind == "exact" and main_total != count:
+            warnings.append(
+                f"{label} decks need exactly {count} cards (this deck has {main_total})."
+            )
+        elif kind == "min" and main_total < count:
+            warnings.append(
+                f"{label} decks need at least {count} cards (this deck has {main_total})."
+            )
+
+    if fmt == "commander":
+        commander = next(
+            (
+                r["name"]
+                for r in main_cards
+                if is_legendary_creature(card_info.get(r["name"], {}).get("type_line"))
+            ),
+            None,
+        )
+        if commander:
+            cmd_identity = set(card_info.get(commander, {}).get("color_identity", []))
+            outside = []
+            seen = set()
+            for r in main_cards:
+                name = r["name"]
+                if name in seen:
+                    continue
+                seen.add(name)
+                identity = set(card_info.get(name, {}).get("color_identity", []))
+                if not identity.issubset(cmd_identity):
+                    outside.append(name)
+            if outside:
+                identity_label = "".join(sorted(cmd_identity)) or "colorless"
+                warnings.append(
+                    f"Outside the commander's color identity ({identity_label}): "
+                    + ", ".join(outside)
+                )
+
+    return warnings
+
+
+def _deck_row_sort_key(r: Row) -> tuple[str, Any]:
+    return (r["name"].lower(), r.get("cmc") or 0)
+
+
+def _finish_groups(buckets: dict[str, list[Row]], titles: Sequence[str]) -> list[dict[str, Any]]:
+    """Turn {title: rows} into the ordered [{'title', 'rows'}] list the template
+    expects, following `titles` and appending any leftover buckets in order."""
+    ordered = []
+    seen = set()
+    for title in titles:
+        if title in buckets:
+            ordered.append({"title": title, "rows": sorted(buckets[title], key=_deck_row_sort_key)})
+            seen.add(title)
+    for title, rs in buckets.items():
+        if title not in seen:
+            ordered.append({"title": title, "rows": sorted(rs, key=_deck_row_sort_key)})
+    return ordered
+
+
+def group_deck_rows_by_type(rows: Iterable[Row]) -> list[dict[str, Any]]:
+    """Group deck rows by the first type word (Creature -> Creatures, ...)."""
+    buckets: dict[str, list[Row]] = {}
+    for r in rows:
+        first = (r["type_line"] or "Unknown").split(" ")[0]
+        title = DECK_TYPE_PLURAL.get(first, first + "s")
+        buckets.setdefault(title, []).append(r)
+    ordered = []
+    seen = set()
+    for title in DECK_TYPE_ORDER:
+        if title in buckets:
+            ordered.append(
+                {"title": title, "rows": sorted(buckets[title], key=lambda r: r["name"].lower())}
+            )
+            seen.add(title)
+    for title, rs in buckets.items():
+        if title not in seen:
+            ordered.append({"title": title, "rows": sorted(rs, key=lambda r: r["name"].lower())})
+    return ordered
+
+
+def _group_deck_rows_by_color(rows: Iterable[Row]) -> list[dict[str, Any]]:
+    """Single colours in WUBRG order, then Multicoloured, Colourless, Unknown.
+
+    Cards the local database has no data for land in Unknown: their colours
+    simply are not known here."""
+    buckets: dict[str, list[Row]] = {}
+    for r in rows:
+        letters = [c for c in COLOR_ORDER if c in (r.get("colors") or [])]
+        if r.get("missing"):
+            title = UNKNOWN_TITLE
+        elif len(letters) > 1:
+            title = MULTICOLOUR_TITLE
+        elif len(letters) == 1:
+            title = COLOR_NAMES[COLOR_SYMBOLS[letters[0]]]
+        else:
+            title = COLOURLESS_TITLE
+        buckets.setdefault(title, []).append(r)
+    titles = [COLOR_NAMES[COLOR_SYMBOLS[c]] for c in COLOR_ORDER]
+    titles += [MULTICOLOUR_TITLE, COLOURLESS_TITLE, UNKNOWN_TITLE]
+    return _finish_groups(buckets, titles)
+
+
+def _group_deck_rows_by_cmc(rows: Iterable[Row]) -> list[dict[str, Any]]:
+    """Mana value buckets 0..7+; cards unknown locally land in Unknown."""
+    buckets: dict[str, list[Row]] = {}
+    for r in rows:
+        if r.get("missing"):
+            title = UNKNOWN_TITLE
+        else:
+            cmc = int(r.get("cmc") or 0)
+            title = f"Mana value {cmc}" if cmc < 7 else "Mana value 7+"
+        buckets.setdefault(title, []).append(r)
+    titles = [f"Mana value {i}" for i in range(7)] + ["Mana value 7+", UNKNOWN_TITLE]
+    return _finish_groups(buckets, titles)
+
+
+def _group_deck_rows_by_name(rows: Iterable[Row]) -> list[dict[str, Any]]:
+    """Alphabetical buckets by first letter; anything else goes to '#'. Cards
+    unknown locally are still grouped by the name typed into the deck."""
+    buckets: dict[str, list[Row]] = {}
+    for r in rows:
+        first = (r["name"] or "")[:1].upper()
+        title = first if first.isalpha() else "#"
+        buckets.setdefault(title, []).append(r)
+    titles = [chr(ord("A") + i) for i in range(26)] + ["#"]
+    return _finish_groups(buckets, titles)
+
+
+def group_deck_rows(rows: Iterable[Row], mode: str = "type") -> list[dict[str, Any]]:
+    """Group deck rows for the builder list. mode: type | color | cmc | name."""
+    if mode == "color":
+        return _group_deck_rows_by_color(rows)
+    if mode == "cmc":
+        return _group_deck_rows_by_cmc(rows)
+    if mode == "name":
+        return _group_deck_rows_by_name(rows)
+    return group_deck_rows_by_type(rows)
+
+
+def color_letters_from_identities(identities: Iterable[str | None]) -> str:
+    """Distinct WUBRG letters across colour-identity JSON blobs, in WUBRG order."""
+    letters = set()
+    for ci in identities:
+        for c in parse_optional(ci) or []:
+            if c in COLOR_ORDER:
+                letters.add(c)
+    return "".join(sorted(letters, key=COLOR_ORDER.index))
+
+
+def deck_curve(rows: Iterable[Row]) -> list[dict[str, Any]]:
+    """Mana curve buckets (0..7+) weighted by quantity; main deck only."""
+    counts: dict[str, int] = {}
+    for r in rows:
+        if r["is_sideboard"]:
+            continue
+        bucket = "7+" if (r["cmc"] or 0) > 7 else str(int(r["cmc"] or 0))
+        counts[bucket] = counts.get(bucket, 0) + r["quantity"]
+    if not counts:
+        return []
+    top = max(counts.values())
+    return [
+        {"label": b, "count": counts[b], "pct": round(counts[b] / top * 100)}
+        for b in ["0", "1", "2", "3", "4", "5", "6", "7+"]
+        if b in counts
+    ]

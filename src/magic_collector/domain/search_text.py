@@ -10,7 +10,7 @@ import re
 MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
 
 
-def normalize_search_text(text):
+def normalize_search_text(text: object) -> str:
     """Normalize text for matching, including symbol-aware card text.
 
     Both the query and the stored oracle text pass through this, so ``{R}``
@@ -21,7 +21,7 @@ def normalize_search_text(text):
         return ""
     value = str(text).lower()
 
-    def canonical_symbol(match):
+    def canonical_symbol(match: re.Match[str]) -> str:
         parts = [part.strip() for part in match.group(1).split("/") if part.strip()]
         return "{" + "/".join(sorted(parts)) + "}"
 

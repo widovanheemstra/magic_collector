@@ -6,17 +6,20 @@ blank and name lookups miss them. Every ingest path stores the normalized
 name instead, and each face of a double-faced card is normalized too.
 """
 
+from collections.abc import Iterable, Mapping
+from typing import Any
 
-def normalize_card_name(name):
+
+def normalize_card_name(name: str | None) -> str | None:
     """Strip an "A-" prefix from a card name (each face of a combined name)."""
     if not name:
         return name
     return " // ".join(part[2:] if part.startswith("A-") else part for part in name.split(" // "))
 
 
-def normalize_card_faces(card_faces):
+def normalize_card_faces(card_faces: Iterable[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
     """Return copies of Scryfall card_faces with every face name normalized."""
-    normalized = []
+    normalized: list[dict[str, Any]] = []
     for face in card_faces or []:
         face_copy = dict(face)
         if "name" in face_copy:

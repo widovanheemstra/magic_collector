@@ -25,24 +25,42 @@ from magic_collector.domain.card_images import (
     is_full_card_image,
 )
 from magic_collector.domain.card_names import normalize_card_faces, normalize_card_name
+from magic_collector.domain.deck_rules import (
+    DECK_GROUP_LABELS,
+    DECK_GROUP_MODES,
+    build_card_info,
+    color_letters_from_identities,
+    deck_curve,
+    deck_warnings,
+    format_display_name,
+    group_deck_rows,
+    order_formats,
+)
+from magic_collector.domain.decklist import parse_bulk_add_line, parse_decklist_text
+from magic_collector.domain.jsonfields import parse_optional
+from magic_collector.domain.mana import (
+    COLOR_ORDER,
+    VALID_COLOR_CODES,
+    split_mana_cost,
+    symbol_code,
+)
 from magic_collector.domain.pricing import (
     format_next_refresh,
     is_price_fresh,
     next_refresh_at,
+    price_from_json,
+    price_from_twins,
+    resolve_card_price,
+    twin_lookup_name,
     utc_now_iso,
 )
 from magic_collector.domain.search_text import normalize_search_text
+from magic_collector.domain.sorting import RARITY_ORDER, collector_key, sort_binder_cards
 from magic_collector.integrations import scryfall as scryfall_client
 from magic_collector.integrations.scryfall import ScryfallError, ScryfallRateLimited
 from magic_collector.services.catalog_sync import upsert_card
 
 logger = logging.getLogger(__name__)
-
-# MTG color symbol mapping
-COLOR_SYMBOLS = {"W": 0, "U": 1, "B": 2, "R": 3, "G": 4}
-COLOR_NAMES = ["White", "Blue", "Black", "Red", "Green"]
-COLOR_ORDER = "WUBRG"
-RARITY_ORDER = {"common": 0, "uncommon": 1, "rare": 2, "mythic": 3}
 
 
 class RouteRegistry:
@@ -277,99 +295,6 @@ def save_deck_image(file_storage, deck_id, deck_name):
     return save_tile_image(file_storage, DECK_UPLOAD_DIR, deck_id, deck_name)
 
 
-def parse_mana_cost(mana_cost, colors_json=None):
-    """Parse a mana cost string and return a sort key tuple.
-
-    Returns (category, color_count, unique_colors, numeric_value, display_name)
-    where:
-      category: 0=single_color, 1=multi_color, 2=colorless
-      color_count: number of unique colors
-      unique_colors: sorted list of color symbols
-      numeric_value: for colorless cards, the mana cost number
-      display_name: human-readable color group name
-    """
-    if not mana_cost:
-        if colors_json:
-            try:
-                colors_list = json.loads(colors_json)
-                if colors_list and len(colors_list) == 1:
-                    color = colors_list[0]
-                    return (0, 1, [color], 0, COLOR_NAMES[COLOR_SYMBOLS[color]])
-            except (json.JSONDecodeError, TypeError, KeyError):
-                pass
-        return (2, 0, [], 0, "Colorless")
-
-    color_symbols = re.findall(r"([WUBRG])", mana_cost)
-    unique_colors = sorted(set(color_symbols))
-    color_count = len(unique_colors)
-
-    if color_count == 1:
-        color = unique_colors[0]
-        return (0, 1, unique_colors, 0, COLOR_NAMES[COLOR_SYMBOLS[color]])
-    elif color_count >= 2:
-        display = " + ".join(COLOR_NAMES[COLOR_SYMBOLS[c]] for c in unique_colors)
-        return (1, color_count, unique_colors, 0, display)
-    else:
-        numeric_match = re.search(r"(\d+)", mana_cost)
-        numeric_value = int(numeric_match.group(1)) if numeric_match else 0
-        return (2, 0, [], numeric_value, str(numeric_value))
-
-
-def sort_collection(collection, sort_mode="collector_number"):
-    """Sort collection cards by the given mode.
-
-    Each card entry is a tuple: (card_data..., quantity, is_foil, added_at, updated_at, price, line_total)
-    card_data columns: id(0), name(1), mana_cost(2), cmc(3), type_line(4), oracle_text(5),
-      power(6), toughness(7), colors(8), color_identity(9), legalities(10), games(11),
-      reserved(12), foil(13), nonfoil(14), finishes(15), oversized(16), promo(17),
-      reprint(18), variation(19), set_id(20), set_code(21), set_name(22),
-      collector_number(23), rarity(24), artist(25), border_color(26), frame(27),
-      full_art(28), textless(29), booster(30), story_spotlight(31), prices(32),
-      related_uris(33), purchase_uris(34), image_uris(35), card_faces(36)
-    """
-
-    def sort_key(card):
-        card_data = card[:37]
-        mana_cost = card_data[2]
-        colors_json = card_data[9]
-        rarity = RARITY_ORDER.get(card_data[24], 99) if card_data[24] else 99
-        collector = card_data[23] or ""
-
-        # Extract numeric prefix from collector number for proper sorting
-        # e.g., "A-115" -> ("A", 115), "CH1" -> ("CH", 1), "304" -> ("", 304)
-        prefix_match = re.match(r"^([A-Za-z]+)-?", collector)
-        if prefix_match:
-            prefix = prefix_match.group(1)
-            rest = collector[len(prefix) :].lstrip("-")
-            try:
-                num = int(rest) if rest else 0
-            except ValueError:
-                num = 0
-            collector_key = (prefix, num)
-        else:
-            try:
-                num = int(collector) if collector else 0
-                collector_key = ("", num)
-            except ValueError:
-                collector_key = (collector, 0)
-
-        if sort_mode == "color":
-            colors_col = card_data[8]  # colors column
-            cat, color_count, unique_colors, numeric_val, display = parse_mana_cost(
-                mana_cost, colors_col
-            )
-            # Sort by: category → color_count → display_name → rarity → collector_number
-            return (cat, color_count, display, rarity, collector_key, card_data[0])
-        elif sort_mode == "rarity":
-            # Sort by: rarity → collector_number
-            return (rarity, collector_key, card_data[0])
-        else:
-            # collector_number (default)
-            return (collector_key, rarity, card_data[0])
-
-    return sorted(collection, key=sort_key)
-
-
 def get_setting(key, default=None):
     """Read a value from the `settings` key/value table, or `default`."""
     try:
@@ -430,10 +355,6 @@ def strftime_filter(timestamp, format_string="%Y-%m-%d %H:%M"):
     return "N/A"
 
 
-MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
-VALID_COLOR_CODES = tuple(COLOR_ORDER) + ("C",)
-
-
 def _like_pattern(text):
     """Wrap text in %...% for LIKE, escaping backslash, % and _ wildcards."""
     escaped = str(text).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -461,14 +382,12 @@ def mana_symbols_filter(mana_cost):
 
     if not mana_cost:
         return Markup("")
-    parts = MANA_SYMBOL_RE.split(mana_cost)
     out = []
-    for i, part in enumerate(parts):
-        if i % 2 == 0:
-            if part:
-                out.append(Markup.escape(part))
+    for kind, part in split_mana_cost(mana_cost):
+        if kind == "text":
+            out.append(Markup.escape(part))
         else:
-            sym = re.sub(r"[^0-9A-Za-z]", "", part)
+            sym = symbol_code(part)
             url = f"https://svgs.scryfall.io/card-symbols/{sym}.svg"
             alt_text = "{" + part + "}"
             out.append(
@@ -478,16 +397,6 @@ def mana_symbols_filter(mana_cost):
                 )
             )
     return Markup("").join(out) if out else Markup("")
-
-
-def parse_optional(json_str):
-    """Parse a JSON column into a Python object, or None."""
-    if not json_str:
-        return None
-    try:
-        return json.loads(json_str)
-    except (json.JSONDecodeError, TypeError):
-        return None
 
 
 def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency="USD", *, cursor):
@@ -524,34 +433,6 @@ def card_dict_from_row(row, qty_regular=0, qty_foil=0, currency="USD", *, cursor
         "price_foil": price_foil,
         "line_total": line_regular + line_foil,
     }
-
-
-def _collector_key(card):
-    """Sort key by collector number (numeric when possible, then raw string)."""
-    num = card["collector_number"] or ""
-    m = re.match(r"(\d+)", num)
-    return (int(m.group(1)) if m else 0, num)
-
-
-def sort_binder_cards(cards, mode):
-    """Sort card dicts by collector_number (default), color, rarity, or price."""
-    if mode == "price":
-        return sorted(cards, key=lambda c: c["line_total"] or 0, reverse=True)
-    if mode == "color":
-
-        def color_key(c):
-            colors = parse_optional(c["colors"]) or []
-            base = _collector_key(c)
-            if len(colors) == 1:
-                return (0, COLOR_SYMBOLS.get(colors[0], 99), base)
-            if len(colors) > 1:
-                return (1, 0, base)
-            return (2, 0, base)
-
-        return sorted(cards, key=color_key)
-    if mode == "rarity":
-        return sorted(cards, key=lambda c: (RARITY_ORDER.get(c["rarity"], 9), _collector_key(c)))
-    return sorted(cards, key=_collector_key)
 
 
 def get_scryfall_sets():
@@ -897,23 +778,6 @@ def update_collection_quantity(card_id, quantity, is_foil=False, group_id=None):
     return quantity
 
 
-def price_from_json(prices_json, is_foil=False, currency="USD"):
-    """Extract the appropriate price from a prices JSON blob (foil/non-foil, USD/EUR)."""
-    if not prices_json:
-        return None
-    currency_key = "eur" if currency == "EUR" else "usd"
-    try:
-        prices = json.loads(prices_json)
-        if is_foil:
-            # For foil cards, try the foil price first, then fall back to non-foil
-            price = prices.get(f"{currency_key}_foil") or prices.get(currency_key)
-        else:
-            price = prices.get(currency_key)
-        return float(price) if price else None
-    except (json.JSONDecodeError, ValueError, TypeError):
-        return None
-
-
 def get_card_price(card_data, is_foil=False, currency="USD"):
     """Extract the appropriate price from card data based on foil status and currency (USD/EUR)"""
     if not card_data or not card_data[34]:  # prices field is at index 34
@@ -921,23 +785,11 @@ def get_card_price(card_data, is_foil=False, currency="USD"):
     return price_from_json(card_data[34], is_foil, currency)
 
 
-def resolve_card_price(own_prices_json, twin_prices_json=None, is_foil=False, currency="USD"):
-    """Price from the card's own prices, falling back to its normalized twin's price.
-
-    Arena rebalanced ("A-") cards have blank prices; once their names are
-    normalized they share a name with the paper twin, whose prices fill in.
-    """
-    price = price_from_json(own_prices_json, is_foil, currency)
-    if price is None and twin_prices_json:
-        price = price_from_json(twin_prices_json, is_foil, currency)
-    return price
-
-
 def price_with_fallback(cursor, card_name, prices_json, is_foil=False, currency="USD"):
     """Resolve a card's price; when its own prices are null, use the
     normalized twin's (another card with the same normalized name that has a price)."""
     price = resolve_card_price(prices_json, None, is_foil, currency)
-    normalized_name = normalize_card_name(card_name) if card_name else None
+    normalized_name = twin_lookup_name(card_name)
     if price is not None or not normalized_name:
         return price
     cursor.execute(
@@ -948,13 +800,8 @@ def price_with_fallback(cursor, card_name, prices_json, is_foil=False, currency=
     """,
         (normalized_name,),
     )
-    for (twin_prices,) in cursor.fetchall():
-        if twin_prices == prices_json:
-            continue  # the card's own row
-        price = resolve_card_price(prices_json, twin_prices, is_foil, currency)
-        if price is not None:
-            return price
-    return None
+    twin_prices = [row[0] for row in cursor.fetchall()]
+    return price_from_twins(prices_json, twin_prices, is_foil, currency)
 
 
 def store_cards(cards_data, set_code):
@@ -1123,7 +970,7 @@ def view_cards_by_set(set_code):
     elif sort_mode == "price":
         cards.sort(key=lambda c: c["price"] or 0, reverse=True)
     else:
-        cards.sort(key=_collector_key)
+        cards.sort(key=collector_key)
 
     total_owned = sum(c["qty_regular"] + c["qty_foil"] for c in cards)
     if request.args.get("owned"):
@@ -3364,62 +3211,6 @@ def refresh_card(card_id):
         return f"Error refreshing card: {str(e)}", 500
 
 
-DECK_FORMAT_ORDER = [
-    "standard",
-    "pioneer",
-    "modern",
-    "legacy",
-    "vintage",
-    "commander",
-    "pauper",
-    "brawl",
-    "historic",
-    "timeless",
-    "alchemy",
-    "explorer",
-    "gladiator",
-    "oathbreaker",
-    "premodern",
-    "predh",
-    "penny",
-    "duel",
-    "oldschool",
-    "future",
-    "draft",
-    "sealed",
-    "standardbrawl",
-    "paupercommander",
-]
-
-_FORMATS_MIN_60 = {
-    "standard",
-    "pioneer",
-    "modern",
-    "legacy",
-    "vintage",
-    "pauper",
-    "historic",
-    "timeless",
-    "alchemy",
-    "explorer",
-    "gladiator",
-    "premodern",
-    "penny",
-    "duel",
-    "oldschool",
-    "future",
-}
-_FORMATS_MIN_40 = {"draft", "sealed"}
-_FORMATS_EXACT = {
-    "commander": 100,
-    "predh": 100,
-    "paupercommander": 100,
-    "brawl": 60,
-    "standardbrawl": 60,
-    "oathbreaker": 60,
-}
-
-
 def get_stored_deck_formats(cursor):
     """Distinct format keys present in stored card legality data, ordered."""
     formats = set()
@@ -3434,117 +3225,26 @@ def get_stored_deck_formats(cursor):
         "WHERE format_name IS NOT NULL AND format_name != ''"
     ):
         formats.add(str(format_name).lower())
-    ordered = [f for f in DECK_FORMAT_ORDER if f in formats]
-    ordered.extend(sorted(f for f in formats if f not in DECK_FORMAT_ORDER))
-    return ordered
-
-
-def format_display_name(fmt):
-    return fmt.replace("_", " ").title()
-
-
-def _format_expectation(fmt):
-    if fmt in _FORMATS_EXACT:
-        return "exact", _FORMATS_EXACT[fmt]
-    if fmt in _FORMATS_MIN_60:
-        return "min", 60
-    if fmt in _FORMATS_MIN_40:
-        return "min", 40
-    return None
-
-
-def _is_legendary_creature(type_line):
-    lowered = (type_line or "").lower()
-    return "legendary" in lowered and "creature" in lowered
+    return order_formats(formats)
 
 
 def compute_deck_warnings(cursor, format_name, main_cards, side_cards):
     """Non-blocking playability warnings for a deck in its selected format.
 
     `main_cards`/`side_cards` are rows from get_deck_card_rows (normalized
-    card names). The Commander identity check treats the first legendary
-    creature in the main deck as the commander.
+    card names). Loads the cards' legalities, then applies the rules in
+    `domain.deck_rules`.
     """
-    fmt = (format_name or "").strip().lower()
-    if not fmt:
-        return []
-    label = format_display_name(fmt)
-    warnings = []
-
     names = sorted({r["name"] for r in list(main_cards) + list(side_cards)})
-    card_info = {}
+    rows = []
     if names:
         placeholders = ",".join("?" for _ in names)
-        for name, legalities, color_identity, type_line in cursor.execute(
+        rows = cursor.execute(
             f"SELECT name, legalities, color_identity, type_line "
             f"FROM cards WHERE name IN ({placeholders}) ORDER BY name, id",
             names,
-        ):
-            info = card_info.setdefault(
-                name,
-                {
-                    "legalities": {},
-                    "color_identity": parse_optional(color_identity) or [],
-                    "type_line": type_line or "",
-                },
-            )
-            parsed_legalities = parse_optional(legalities) or {}
-            if isinstance(parsed_legalities, dict):
-                info["legalities"].update(parsed_legalities)
-
-    banned = []
-    for name in names:
-        info = card_info.get(name)
-        if not info:
-            continue
-        status = str(info["legalities"].get(fmt, "")).lower()
-        if status == "banned":
-            banned.append(name)
-    if banned:
-        warnings.append(f"Banned in {label}: " + ", ".join(banned))
-
-    main_total = sum(r["quantity"] for r in main_cards)
-    expectation = _format_expectation(fmt)
-    if expectation:
-        kind, count = expectation
-        if kind == "exact" and main_total != count:
-            warnings.append(
-                f"{label} decks need exactly {count} cards (this deck has {main_total})."
-            )
-        elif kind == "min" and main_total < count:
-            warnings.append(
-                f"{label} decks need at least {count} cards (this deck has {main_total})."
-            )
-
-    if fmt == "commander":
-        commander = next(
-            (
-                r["name"]
-                for r in main_cards
-                if _is_legendary_creature(card_info.get(r["name"], {}).get("type_line"))
-            ),
-            None,
-        )
-        if commander:
-            cmd_identity = set(card_info.get(commander, {}).get("color_identity", []))
-            outside = []
-            seen = set()
-            for r in main_cards:
-                name = r["name"]
-                if name in seen:
-                    continue
-                seen.add(name)
-                identity = set(card_info.get(name, {}).get("color_identity", []))
-                if not identity.issubset(cmd_identity):
-                    outside.append(name)
-            if outside:
-                identity_label = "".join(sorted(cmd_identity)) or "colorless"
-                warnings.append(
-                    f"Outside the commander's color identity ({identity_label}): "
-                    + ", ".join(outside)
-                )
-
-    return warnings
+        ).fetchall()
+    return deck_warnings(format_name, main_cards, side_cards, build_card_info(rows))
 
 
 @routes.route("/api/deck/<int:deck_id>/warnings")
@@ -4204,146 +3904,6 @@ def get_deck_card_rows(cursor, deck_id, currency="USD"):
     return rows
 
 
-DECK_TYPE_PLURAL = {
-    "Creature": "Creatures",
-    "Planeswalker": "Planeswalkers",
-    "Battle": "Battles",
-    "Instant": "Instants",
-    "Sorcery": "Sorceries",
-    "Artifact": "Artifacts",
-    "Enchantment": "Enchantments",
-    "Land": "Lands",
-    "Kindred": "Kindreds",
-    "Tribal": "Tribals",
-    "Phenomenon": "Phenomena",
-    "Conspiracy": "Conspiracies",
-}
-DECK_TYPE_ORDER = [
-    "Creatures",
-    "Planeswalkers",
-    "Battles",
-    "Instants",
-    "Sorceries",
-    "Artifacts",
-    "Enchantments",
-    "Lands",
-    "Other",
-]
-
-
-def group_deck_rows_by_type(rows):
-    """Group deck rows by the first type word (Creature -> Creatures, ...)."""
-    buckets = {}
-    for r in rows:
-        first = (r["type_line"] or "Unknown").split(" ")[0]
-        title = DECK_TYPE_PLURAL.get(first, first + "s")
-        buckets.setdefault(title, []).append(r)
-    ordered = []
-    seen = set()
-    for title in DECK_TYPE_ORDER:
-        if title in buckets:
-            ordered.append(
-                {"title": title, "rows": sorted(buckets[title], key=lambda r: r["name"].lower())}
-            )
-            seen.add(title)
-    for title, rs in buckets.items():
-        if title not in seen:
-            ordered.append({"title": title, "rows": sorted(rs, key=lambda r: r["name"].lower())})
-    return ordered
-
-
-# Grouping modes offered by the deck builder, in the order they are listed in
-# the UI. `type` is the default; unknown values fall back to it.
-DECK_GROUP_MODES = ["type", "color", "cmc", "name"]
-DECK_GROUP_LABELS = {
-    "type": "Type",
-    "color": "Color",
-    "cmc": "Mana value",
-    "name": "Card name",
-}
-MULTICOLOUR_TITLE = "Multicoloured"
-COLOURLESS_TITLE = "Colourless"
-UNKNOWN_TITLE = "Unknown"
-
-
-def _deck_row_sort_key(r):
-    return (r["name"].lower(), r.get("cmc") or 0)
-
-
-def _finish_groups(buckets, titles):
-    """Turn {title: rows} into the ordered [{'title', 'rows'}] list the template
-    expects, following `titles` and appending any leftover buckets in order."""
-    ordered = []
-    seen = set()
-    for title in titles:
-        if title in buckets:
-            ordered.append({"title": title, "rows": sorted(buckets[title], key=_deck_row_sort_key)})
-            seen.add(title)
-    for title, rs in buckets.items():
-        if title not in seen:
-            ordered.append({"title": title, "rows": sorted(rs, key=_deck_row_sort_key)})
-    return ordered
-
-
-def _group_deck_rows_by_color(rows):
-    """Single colours in WUBRG order, then Multicoloured, Colourless, Unknown.
-
-    Cards the local database has no data for land in Unknown: their colours
-    simply are not known here."""
-    buckets = {}
-    for r in rows:
-        letters = [c for c in COLOR_ORDER if c in (r.get("colors") or [])]
-        if r.get("missing"):
-            title = UNKNOWN_TITLE
-        elif len(letters) > 1:
-            title = MULTICOLOUR_TITLE
-        elif len(letters) == 1:
-            title = COLOR_NAMES[COLOR_SYMBOLS[letters[0]]]
-        else:
-            title = COLOURLESS_TITLE
-        buckets.setdefault(title, []).append(r)
-    titles = [COLOR_NAMES[COLOR_SYMBOLS[c]] for c in COLOR_ORDER]
-    titles += [MULTICOLOUR_TITLE, COLOURLESS_TITLE, UNKNOWN_TITLE]
-    return _finish_groups(buckets, titles)
-
-
-def _group_deck_rows_by_cmc(rows):
-    """Mana value buckets 0..7+; cards unknown locally land in Unknown."""
-    buckets = {}
-    for r in rows:
-        if r.get("missing"):
-            title = UNKNOWN_TITLE
-        else:
-            cmc = int(r.get("cmc") or 0)
-            title = f"Mana value {cmc}" if cmc < 7 else "Mana value 7+"
-        buckets.setdefault(title, []).append(r)
-    titles = [f"Mana value {i}" for i in range(7)] + ["Mana value 7+", UNKNOWN_TITLE]
-    return _finish_groups(buckets, titles)
-
-
-def _group_deck_rows_by_name(rows):
-    """Alphabetical buckets by first letter; anything else goes to '#'. Cards
-    unknown locally are still grouped by the name typed into the deck."""
-    buckets = {}
-    for r in rows:
-        first = (r["name"] or "")[:1].upper()
-        title = first if first.isalpha() else "#"
-        buckets.setdefault(title, []).append(r)
-    titles = [chr(ord("A") + i) for i in range(26)] + ["#"]
-    return _finish_groups(buckets, titles)
-
-
-def group_deck_rows(rows, mode="type"):
-    """Group deck rows for the builder list. mode: type | color | cmc | name."""
-    if mode == "color":
-        return _group_deck_rows_by_color(rows)
-    if mode == "cmc":
-        return _group_deck_rows_by_cmc(rows)
-    if mode == "name":
-        return _group_deck_rows_by_name(rows)
-    return group_deck_rows_by_type(rows)
-
-
 def deck_color_letters(cursor, deck_id):
     """Distinct WUBRG color letters across every card in a deck, in WUBRG order."""
     rows = cursor.execute(
@@ -4353,32 +3913,13 @@ def deck_color_letters(cursor, deck_id):
     if not names:
         return ""
     placeholders = ",".join("?" for _ in names)
-    letters = set()
-    for (ci,) in cursor.execute(
-        f"SELECT DISTINCT color_identity FROM cards WHERE name IN ({placeholders})", names
-    ).fetchall():
-        for c in parse_optional(ci) or []:
-            if c in COLOR_ORDER:
-                letters.add(c)
-    return "".join(sorted(letters, key=COLOR_ORDER.index)) if letters else ""
-
-
-def deck_curve(rows):
-    """Mana curve buckets (0..7+) weighted by quantity; main deck only."""
-    counts = {}
-    for r in rows:
-        if r["is_sideboard"]:
-            continue
-        bucket = "7+" if (r["cmc"] or 0) > 7 else str(int(r["cmc"] or 0))
-        counts[bucket] = counts.get(bucket, 0) + r["quantity"]
-    if not counts:
-        return []
-    top = max(counts.values())
-    return [
-        {"label": b, "count": counts[b], "pct": round(counts[b] / top * 100)}
-        for b in ["0", "1", "2", "3", "4", "5", "6", "7+"]
-        if b in counts
+    identities = [
+        ci
+        for (ci,) in cursor.execute(
+            f"SELECT DISTINCT color_identity FROM cards WHERE name IN ({placeholders})", names
+        ).fetchall()
     ]
+    return color_letters_from_identities(identities)
 
 
 def validate_cards_in_database(card_names):
@@ -4571,79 +4112,6 @@ def backfill_a_prefix_cards():
         "repaired": repaired,
         "failed": failed,
         "deck_cards_updated": deck_cards_updated,
-    }
-
-
-def parse_decklist_text(text):
-    """Parse decklist text into card list"""
-    cards = []
-    if not text.strip():
-        return cards
-
-    for line in text.strip().split("\n"):
-        line = line.strip()
-        if not line:
-            continue
-
-        # Try to parse "quantity cardname" format
-        parts = line.split(" ", 1)
-        if len(parts) == 2 and parts[0].isdigit():
-            try:
-                quantity = int(parts[0])
-                card_name = normalize_card_name(parts[1].strip())
-                if card_name:
-                    cards.append({"name": card_name, "quantity": quantity})
-            except ValueError:
-                # If first part isn't a number, treat whole line as card name with qty 1
-                cards.append({"name": normalize_card_name(line), "quantity": 1})
-        else:
-            # If no quantity specified, assume 1
-            cards.append({"name": normalize_card_name(line), "quantity": 1})
-
-    return cards
-
-
-BULK_ADD_QTY_RE = re.compile(r"^(\d+)\s+(.*)$")
-
-
-def parse_bulk_add_line(line):
-    """Parse one Bulk Add line: '[qty] Name [(SET)] [number] [*F*]'.
-
-    Returns None for blank/comment lines, else a dict with quantity, name_part,
-    set_code, collector_number and is_foil.
-    """
-    line = (line or "").strip()
-    if not line or line.startswith("#"):
-        return None
-    is_foil = "*F*" in line
-    line = line.replace("*F*", "").strip()
-
-    quantity = 1
-    m = BULK_ADD_QTY_RE.match(line)
-    if m:
-        qty = int(m.group(1))
-        if qty <= 0:
-            return None
-        quantity = qty
-        line = m.group(2).strip()
-
-    set_code = None
-    number = None
-    m = re.match(r"^(.*)\s+\(([A-Za-z0-9]+)\)\s*([0-9]*)\s*$", line)
-    if m and m.group(1).strip():
-        name_part = m.group(1).strip()
-        set_code = m.group(2).upper()
-        number = m.group(3) or None
-    else:
-        name_part = line
-    if not name_part or not re.search(r"[A-Za-z]", name_part):
-        return None
-    return {
-        "quantity": quantity,
-        "name_part": name_part,
-        "set_code": set_code,
-        "collector_number": number,
-        "is_foil": is_foil,
     }
 
 

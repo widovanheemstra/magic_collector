@@ -42,13 +42,17 @@ target-version = "py313"
 extend-exclude = ["References", "example", ".scratch"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "D1"]
 # E501: ruff format wraps code; the rest are long strings and inline HTML/SQL.
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
+# Docstring rules (D1) apply to domain/ only (ticket 13); the other packages are exempt for now.
+"src/magic_collector/*.py" = ["D1"]
+"src/magic_collector/{integrations,services,repositories,migrations}/**" = ["D1"]
+"scripts/**" = ["D1"]
 # TODO ticket 30: tests use asserts, subprocess and throwaway SQL on purpose; review at the documentation pass.
-"tests/**" = ["S101", "S105", "S106", "S603", "S607", "S608", "S104", "F841"]
+"tests/**" = ["D1", "S101", "S105", "S106", "S603", "S607", "S608", "S104", "F841"]
 # TODO ticket 14: the integration module sets the timeout through kwargs.setdefault.
 "src/magic_collector/integrations/scryfall.py" = ["S113"]
 # TODO tickets 12-21: legacy.py is split into layers and its SQL moves to SQLAlchemy.
@@ -61,7 +65,20 @@ ignore = ["E501"]
 python_version = "3.13"
 files = ["src/magic_collector"]
 ignore_missing_imports = true
-# Lenient baseline. Later tickets add strict sections for domain/, services/ and schemas/.
+# Lenient baseline. domain/ is strict; later tickets add strict sections for services/ and schemas/.
+
+[[tool.mypy.overrides]]
+module = "magic_collector.domain.*"
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_calls = true
+disallow_any_generics = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_return_any = true
+warn_unused_ignores = true
+no_implicit_reexport = true
+strict_equality = true
 
 [tool.coverage.run]
 source = ["magic_collector"]
