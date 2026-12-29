@@ -28,3 +28,15 @@ def is_full_card_image(url):
     Such an image shows the whole card, so a tile must scale it, never crop it.
     """
     return card_id_from_image_url(url) is not None and '/art_crop/' not in url
+
+
+def card_image_uris(image_uris, card_faces):
+    """The image URLs to show for a card: its own, else its first face's.
+
+    Double-faced cards carry ``image_uris`` on each face instead of on the card.
+    """
+    if image_uris:
+        return image_uris
+    if card_faces:
+        return card_faces[0].get('image_uris') or {}
+    return {}

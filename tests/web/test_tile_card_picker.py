@@ -21,7 +21,7 @@ def art_card(seed):
 
 
 def test_picker_search_returns_card_thumbnails_and_art_crop(client, art_card):
-    results = client.get('/api/deck_add_search?scope=all&q=unicorn').get_json()['results']
+    results = client.get('/api/card_search?scope=all&q=unicorn').get_json()['results']
     assert results[0]['name'] == 'Pearled Unicorn'
     assert results[0]['image'] == SMALL and results[0]['art_crop'] == ART
 
@@ -29,7 +29,7 @@ def test_picker_search_returns_card_thumbnails_and_art_crop(client, art_card):
 def test_picker_search_uses_first_face_of_a_double_faced_card(client, seed):
     seed.set()
     seed.card('Delver of Secrets', card_faces=[{'name': 'Delver', 'image_uris': {'art_crop': ART, 'small': SMALL}}])
-    result = client.get('/api/deck_add_search?scope=all&q=delver').get_json()['results'][0]
+    result = client.get('/api/card_search?scope=all&q=delver').get_json()['results'][0]
     assert result['art_crop'] == ART and result['image'] == SMALL
 
 

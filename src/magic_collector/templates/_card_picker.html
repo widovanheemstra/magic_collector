@@ -1,0 +1,8 @@
+{# Search-for-a-card pane of the tile image picker; wired up by initTileImagePicker(prefix) in base.html. #}
+{% macro card_picker_pane(prefix) -%}
+<input type="search" id="{{ prefix }}CardSearch" class="form-control mb-2" placeholder="Search for a card…" autocomplete="off">
+<div id="{{ prefix }}CardResults" class="d-flex flex-wrap gap-2 card-pick-grid">
+  <p class="text-muted small mb-0">Type at least 2 letters of a card name.</p>
+</div>
+<div class="form-text">The card's art becomes the tile, with the artist credited.</div>
+{%- endmacro %}

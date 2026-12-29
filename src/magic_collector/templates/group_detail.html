@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_credit.html" import image_credit %}
+{% from "_card_picker.html" import card_picker_pane %}
 
 {% block title %}{{ group.name }} - Magic Collector{% endblock %}
 
@@ -183,11 +184,7 @@
               <div class="form-text">Leave blank to use the default image.</div>
             </div>
             <div class="tab-pane fade" id="editImgCardPane">
-              <input type="search" id="editCardSearch" class="form-control mb-2" placeholder="Search for a card…" autocomplete="off">
-              <div id="editCardResults" class="d-flex flex-wrap gap-2 card-pick-grid">
-                <p class="text-muted small mb-0">Type at least 2 letters of a card name.</p>
-              </div>
-              <div class="form-text">The card's art becomes the tile, with the artist credited.</div>
+              {{ card_picker_pane('edit') }}
             </div>
             <div class="tab-pane fade" id="editImgUploadPane">
               <input type="file" name="image_file" id="editImageFile" class="form-control" accept=".jpg,.jpeg,.png,.gif,.webp,.svg">

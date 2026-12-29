@@ -69,7 +69,7 @@
                     return;
                 }
                 timer = setTimeout(() => {
-                    fetch('/api/deck_add_search?scope=all&q=' + encodeURIComponent(q))
+                    fetch('/api/card_search?scope=all&q=' + encodeURIComponent(q))
                         .then(r => r.json())
                         .then(data => {
                             if (searchInput.value.trim() !== q) return;  // a newer search superseded this one

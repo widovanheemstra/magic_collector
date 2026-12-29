@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 import logging
 
 from magic_collector.db import get_raw_connection
-from magic_collector.domain.card_images import card_id_from_image_url, is_full_card_image
+from magic_collector.domain.card_images import card_id_from_image_url, card_image_uris, is_full_card_image
 from magic_collector.domain.card_names import normalize_card_name, normalize_card_faces
 from magic_collector.domain.pricing import utc_now_iso, is_price_fresh, next_refresh_at, format_next_refresh
 from magic_collector.domain.search_text import normalize_search_text
@@ -2242,12 +2242,12 @@ def api_card_names():
     return jsonify({'names': names})
 
 
-@routes.route('/api/deck_add_search')
-def deck_add_search_api():
-    """Search cards for the deck-builder add panel.
+@routes.route('/api/card_search')
+def card_search_api():
+    """Search cards for the deck-builder add panel and the tile card picker.
 
-    Returns up to 15 matches with name, mana cost, type, price and owned
-    copies. scope is one of owned_first (default), owned_only or all.
+    Returns up to 15 matches with name, mana cost, type, price, owned
+    copies and image URLs (small thumbnail, art_crop). scope is one of owned_first (default), owned_only or all.
     """
     q = normalize_card_name((request.args.get('q') or '').strip())
     scope = request.args.get('scope') or 'owned_first'
@@ -2255,6 +2255,7 @@ def deck_add_search_api():
         return jsonify({'results': []})
 
     conn = get_raw_connection()
+    conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     like = f'%{q}%'
     cursor.execute('''
@@ -2271,22 +2272,17 @@ def deck_add_search_api():
     ''', (like, like))
     currency = get_currency()
     results = []
-    for name, mana_cost, prices, image_uris, type_line, nf, f, card_faces in cursor.fetchall():
-        own = (nf or 0) + (f or 0)
+    for row in cursor.fetchall():
+        own = (row['nf'] or 0) + (row['f'] or 0)
         if scope == 'owned_only' and own == 0:
             continue
-        img = parse_optional(image_uris) or {}
-        face_img = {}
-        if not img:
-            faces = parse_optional(card_faces) or []
-            face_img = (faces[0].get('image_uris') or {}) if faces else {}
-        img = img or face_img
+        img = card_image_uris(parse_optional(row['image_uris']), parse_optional(row['card_faces']))
         results.append({
-            'name': name,
-            'mana_cost': mana_cost or '',
-            'type_line': type_line or '',
+            'name': row['name'],
+            'mana_cost': row['mana_cost'] or '',
+            'type_line': row['type_line'] or '',
             'own': own,
-            'price': price_with_fallback(cursor, name, prices, False, currency),
+            'price': price_with_fallback(cursor, row['name'], row['prices'], False, currency),
             'image': img.get('small') or img.get('normal'),
             'art_crop': img.get('art_crop'),
         })

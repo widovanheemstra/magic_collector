@@ -533,7 +533,7 @@ function activeScope() {
 function doDeckAddSearch() {
     const q = addInput.value.trim();
     if (q.length < 2) { addResultsBox.innerHTML = ''; return; }
-    fetch('/api/deck_add_search?q=' + encodeURIComponent(q) + '&scope=' + activeScope())
+    fetch('/api/card_search?q=' + encodeURIComponent(q) + '&scope=' + activeScope())
         .then(r => r.json())
         .then(d => renderAddResults(d.results || []))
         .catch(() => { addResultsBox.innerHTML = '<p class="mc-db-results-empty">Search failed.</p>'; });

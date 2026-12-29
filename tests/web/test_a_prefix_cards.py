@@ -203,7 +203,7 @@ def test_deck_value_and_add_search_use_twin_price(client, seed, arena_twin_world
     assert '$9.78' in client.get('/decks').get_data(as_text=True)
     assert '$9.78' in client.get(f'/deck/{deck_id}').get_data(as_text=True)
 
-    results = client.get('/api/deck_add_search', query_string={'q': 'Karn'}).get_json()['results']
+    results = client.get('/api/card_search', query_string={'q': 'Karn'}).get_json()['results']
     karn_prices = [r['price'] for r in results if r['name'] == 'Karn, the Great Creator']
     assert karn_prices and all(price == 4.89 for price in karn_prices)
 
