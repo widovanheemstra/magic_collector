@@ -1,9 +1,8 @@
 """SQLAlchemy table definitions: the target metadata for Alembic.
 
 ``alembic check`` compares this module with the migrated database, so a table
-or column added here needs a migration (and the other way round). The catalog and collection
-surfaces (tickets 17-18) query them through ORM models; decks, selection and search
-still use raw SQL until tickets 19-21.
+or column added here needs a migration (and the other way round). The ORM
+models in ``models/`` map onto these tables.
 """
 
 import json

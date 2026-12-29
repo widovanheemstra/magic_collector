@@ -4,6 +4,7 @@ from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from typing import Literal, NamedTuple, TypedDict
 
 from magic_collector.domain.card_names import normalize_card_name
+from magic_collector.domain.decklist import DeckLine
 from magic_collector.domain.jsonfields import parse_json_or_none
 from magic_collector.domain.mana import COLOR_NAME_BY_LETTER, COLOR_ORDER
 
@@ -119,13 +120,6 @@ class CardDetails(TypedDict):
     price: float | None
     image: str | None
     colors: list[str]
-
-
-class DeckLine(TypedDict):
-    """The part of a deck row the warnings read."""
-
-    name: str | None
-    quantity: int
 
 
 class DeckRow(TypedDict):

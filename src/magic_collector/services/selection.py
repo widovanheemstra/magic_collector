@@ -2,7 +2,7 @@
 
 Functions take a ``Session`` and never commit; the caller wraps a write in
 ``db.unit_of_work()``. Failures raise :class:`ServiceError` with the message
-the page shows. ``owner`` is ignored until ticket 29.
+the page shows. Everything works on the ``owner``'s data.
 """
 
 from sqlalchemy.orm import Session

@@ -10,7 +10,11 @@ Search filters come from the query string through `SearchQuery.from_args(args, s
 
 ## Settings
 
-To be written.
+`config.py` defines `Settings` (pydantic-settings). Values come from the environment and `.env` and are checked at startup: a bad value, `DEBUG=true` or `AUTH_MODE=local-single-user` on a non-loopback host, or a missing `SECRET_KEY` there stops the app with a clear message. Every field is listed in `docs/user/configuration.md` and `.env.example`; `tests/test_config.py` fails when one is missing.
+
+## Scryfall data
+
+Scryfall answers are parsed into the models in `schemas/scryfall.py` before anything is stored. A payload that does not fit raises a `ScryfallError` subclass (see [scryfall.md](scryfall.md)).
 
 ## Errors shown to users
 

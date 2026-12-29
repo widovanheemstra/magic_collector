@@ -57,15 +57,30 @@ See [scryfall.md](scryfall.md) for the Scryfall client, payload models, limits a
 
 `create_app` also builds the database engine (`db.init_app`). It logs an error if the database is missing or behind the code; it never migrates. See [database.md](database.md).
 
-## Surfaces that have moved
+## Request lifecycle
+
+1. `web/security.py`: the secret key and CSRF check (every POST/PUT/PATCH/DELETE).
+2. `web/auth.py`: Flask-Login loads the user from the session (or, in `AUTH_MODE=local-single-user`, the built-in local user). The login guard lets through only `PUBLIC_ENDPOINTS`; others redirect to `/login` (pages) or answer 401 (scripts).
+3. `web/limits.py`: rate limits on the Scryfall routes, the public JSON endpoints and login.
+4. The blueprint validates input (`schemas/requests.py`), calls a service with `current_owner_id()` (or `viewer_id()` on public pages), and renders or answers JSON. One SQLAlchemy session per request (`db.get_session()`); writes go through `db.unit_of_work()`.
+5. `web/errors.py` turns exceptions into safe answers (no internal details); `web/headers.py` adds the CSP and the other security headers.
+
+Owned data is scoped in the repositories: see "Ownership in queries" in [database.md](database.md) and ADR 0007.
+
+## Surfaces
 
 | Surface | Blueprint | Service | Repository |
 |---|---|---|---|
 | Settings | `settings` | `preferences`, `database_stats` | `settings` |
 | Sets, set cards, card detail, home | `catalog` | `catalog`, `catalog_sync` | `cards` |
 | Collection, binders, bulk add, price refresh | `collection` | `collection`, `bulk_add`, `price_refresh` | `collection`, `decks` (deck from binder) |
+| Selection mode | `selection` | `selection` | `collection`, `decks` |
+| Decks and the deck builder | `decks` | `deck_pages` (reads), `decks` (changes) | `decks`, `cards` |
+| Search | `search` | `search` | `search` |
+| Accounts | `accounts` | `accounts` | `users` |
+| Uploads, favicon, service worker, offline page | `uploads`, `site` | — | `tile_images` |
 
-Endpoint names carry the blueprint prefix (`url_for('catalog.view_sets')`, `url_for('collection.view_collection_group', group_id=...)`). URLs did not change.
+Endpoint names carry the blueprint prefix (`url_for('catalog.view_sets')`, `url_for('collection.view_collection_group', group_id=...)`).
 
 **The collection rules (ADR 0001).** `services/collection.py` is the one place that knows the pool: quantities per finish, binder membership, and the timestamps of `updated_at`. Selection mode and the deck routes call it. Its functions take a `Session` and never commit; wrap a multi-step write in `db.unit_of_work()`, which commits or rolls back as one.
 

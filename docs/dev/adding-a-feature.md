@@ -19,7 +19,7 @@ web/blueprints  ->  services  ->  repositories  ->  models
 | Layer | Settings example | Rule |
 |---|---|---|
 | `models/` | `Setting` (maps `schema.settings`) | ORM classes. One table definition: they map the Alembic metadata in `schema.py`. |
-| `repositories/` | `settings.get_value`, `set_value`, `database_counts` | All queries. Take a `Session`. Owned data takes an `owner` argument (ignored until ticket 29). No SQLite-only SQL: use the portable `select`, `session.get`, `func`. |
+| `repositories/` | `settings.get_value`, `set_value`, `database_counts` | All queries. Take a `Session`. Owned data takes a required `owner` argument and every query filters on it (`repositories/ownership.py`; see [database.md](database.md)). No SQLite-only SQL: use the portable `select`, `session.get`, `func`. |
 | `services/` | `preferences`, `database_stats` | Use cases. Take a `Session`, return plain values or schema objects, commit when they write. Never import Flask. |
 | `schemas/` | `requests.CurrencyChoice`, `responses.DatabaseStatsResponse` | Pydantic. Requests parse input. Responses build JSON. |
 | `web/blueprints/` | `settings.py` | Parse the request, call a service, build the response. No SQL. |

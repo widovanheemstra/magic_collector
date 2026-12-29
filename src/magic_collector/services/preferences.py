@@ -1,6 +1,7 @@
 """Display preferences: currency and theme.
 
-Stored in the ``settings`` table. ``owner`` is ignored until ticket 29.
+Stored per user in the ``settings`` table. An anonymous visitor (``owner=None``)
+gets the defaults (and the currency cookie).
 """
 
 from sqlalchemy.orm import Session

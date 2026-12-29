@@ -2,11 +2,22 @@
 
 What the app can do, page by page.
 
+Card, set and search pages are public. Everything else needs a login, unless the app runs in local single-user mode (see [accounts.md](accounts.md)).
+
 ## Sets and cards
 
-To be written.
+- **Sets** lists every set with its release date, card count and how many of its cards you own. **Sync with Scryfall** (also in Settings) loads the list from Scryfall.
+- A set page shows its cards; **Fetch cards** loads them from Scryfall. Sort by collector number, colour or rarity, or show only owned cards. **Add set to collection** adds one copy of every card you do not own yet.
+- A card page shows the image, text, prices in both finishes, legalities, other printings and the decks that use it.
+- Prices are in USD or EUR (the switch in the sidebar or in Settings).
 
 ## Collection and binders
+
+- **My Collection** holds every copy you own, split into foil and non-foil. The collection page shows your binders and the sets you cover, or every owned card (**Cards** view), with the total value.
+- A **binder** is a hand-picked view over My Collection: adding a card to a binder does not add a copy. Removing the last copy of a card removes it from every binder too.
+- **Add cards** (sidebar button) pastes a list of cards, previews the matches and adds them to a binder.
+- **Update prices** refreshes the prices of the cards you own; cards refreshed in the last 24 hours are skipped.
+- **Selection mode** on a set, search or binder page: pick cards, then add them to My Collection, a binder or a deck, remove them, or **Export** them as an Arena list.
 
 ### Tile images
 
@@ -18,11 +29,20 @@ A binder or deck tile can show:
 
 ## Decks
 
-To be written.
+- **Decks** lists your decks with their value, colours and how many cards you own.
+- The deck builder edits a deck in place: search and add cards, change quantities, move cards between main deck and sideboard. Group the list by type, colour, mana value or name.
+- The side panel shows the mana curve, the deck value, and warnings for the chosen format (deck size, banned cards, Commander colour identity). Warnings never block saving.
+- **Add to collection** makes My Collection hold the deck's cards (in a "Deck: <name>" binder) without counting cards you already own twice.
+- **Make a deck** on a binder page creates a deck from that binder's cards.
+- Paste a decklist (`4 Lightning Bolt`) to create a deck; unknown names are looked up on Scryfall, and names it does not know are reported.
 
 ## Search
 
-To be written.
+**Advanced search** looks through the local card database: free text over name, type and rules text, and filters for name, type, colours (with a Commander identity mode), rarity, set, mana value, price, abilities and "owned only" (needs a login). Results are paged. Quick find (⌘K / Ctrl+K in the sidebar) jumps to a card by name.
+
+## Settings
+
+Choose the theme (light, dark, or follow the system) and the display currency, and see database statistics. Your settings are your own; they do not change other users' settings.
 
 ## On a phone
 
