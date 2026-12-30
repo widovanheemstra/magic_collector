@@ -50,7 +50,15 @@ def test_binder_with_card_tile_credits_artist(client, db, art_card):
 UPLOADED = "/uploads/binders/binder-1-0123456789abcdef.png"
 
 
-def test_uploaded_or_external_image_has_no_card_and_no_credit(client, db, art_card):
+def _own_upload(db, seed):
+    """Give the test user a binder that already uses UPLOADED, so the URL is theirs."""
+    gid = seed.binder("Uploaded")
+    db.execute("UPDATE collection_groups SET image_url = ? WHERE id = ?", (UPLOADED, gid))
+    db.commit()
+
+
+def test_uploaded_or_external_image_has_no_card_and_no_credit(client, db, seed, art_card):
+    _own_upload(db, seed)
     client.post("/collection_groups", data={"name": "Mine", "image_url": UPLOADED})
     row = db.execute(
         "SELECT id, image_card_id FROM collection_groups WHERE name = 'Mine'"
@@ -60,7 +68,8 @@ def test_uploaded_or_external_image_has_no_card_and_no_credit(client, db, art_ca
     assert "Illustrated by" not in html
 
 
-def test_changing_a_binder_image_to_a_non_card_url_forgets_the_card(client, db, art_card):
+def test_changing_a_binder_image_to_a_non_card_url_forgets_the_card(client, db, seed, art_card):
+    _own_upload(db, seed)
     client.post("/collection_groups", data={"name": "Angels", "image_url": ART})
     gid = db.execute("SELECT id FROM collection_groups WHERE name = 'Angels'").fetchone()["id"]
     client.post(

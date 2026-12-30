@@ -29,7 +29,7 @@ from magic_collector.schemas.responses import (
     DeckSavedResponse,
     DraftSavedResponse,
 )
-from magic_collector.services import catalog_sync, collection
+from magic_collector.services import catalog_sync, collection, tile_images
 from magic_collector.services.deck_pages import DeckNotFound, require_deck, value_of
 from magic_collector.services.errors import ServiceError
 
@@ -93,14 +93,25 @@ def create_from_json(session: Session, request: AddDeckRequest, *, owner: int) -
     return deck_id
 
 
-def delete(session: Session, deck_id: int, *, owner: int) -> None:
-    """Delete a deck and its cards. A deck that is already gone (or is someone else's) is a no-op."""
+def delete(session: Session, deck_id: int, *, owner: int) -> list[str]:
+    """Delete a deck and its cards; returns the upload URLs it released.
+
+    A deck that is already gone (or is someone else's) is a no-op. The caller
+    deletes the released files after the commit (``web/uploads.discard``).
+    """
+    deck = repo.get_deck(session, deck_id, owner=owner)
+    if deck is None:
+        return []
+    image_url = deck.image_url
     repo.delete_deck(session, deck_id, owner=owner)
+    return tile_images.released_uploads(session, [image_url])
 
 
-def delete_all(session: Session, *, owner: int) -> int:
-    """Delete every deck; returns how many were deleted."""
-    return repo.delete_all_decks(session, owner=owner)
+def delete_all(session: Session, *, owner: int) -> tuple[int, list[str]]:
+    """Delete every deck; returns how many were deleted and the upload URLs they released."""
+    image_urls = repo.deck_image_urls(session, owner=owner)
+    count = repo.delete_all_decks(session, owner=owner)
+    return count, tile_images.released_uploads(session, image_urls)
 
 
 def clear(session: Session, deck_id: int, *, owner: int) -> None:

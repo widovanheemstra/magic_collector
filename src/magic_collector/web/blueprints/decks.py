@@ -20,7 +20,7 @@ from magic_collector.services.errors import ServiceError
 from magic_collector.web import limits
 from magic_collector.web.auth import current_owner_id
 from magic_collector.web.context import current_currency
-from magic_collector.web.uploads import UploadRejected, prepared_upload, store
+from magic_collector.web.uploads import UploadRejected, discard, prepared_upload, store
 from magic_collector.web.validation import json_body, json_errors, service_failure
 
 bp = Blueprint("decks", __name__)
@@ -56,9 +56,10 @@ def delete_deck() -> ResponseReturnValue:
         return json_errors(exc)
     try:
         with db.unit_of_work() as session:
-            decks.delete(session, body.deck_id, owner=current_owner_id())
+            released = decks.delete(session, body.deck_id, owner=current_owner_id())
     except ServiceError as error:
         return service_failure(error)
+    discard(released)
     return MessageResponse(success=True, message="Deck deleted successfully").model_dump()
 
 
@@ -66,7 +67,8 @@ def delete_deck() -> ResponseReturnValue:
 def delete_all_decks() -> ResponseReturnValue:
     """Delete every deck."""
     with db.unit_of_work() as session:
-        count = decks.delete_all(session, owner=current_owner_id())
+        count, released = decks.delete_all(session, owner=current_owner_id())
+    discard(released)
     return MessageResponse(
         success=True, message=f"Successfully deleted {count} decks from the database"
     ).model_dump()

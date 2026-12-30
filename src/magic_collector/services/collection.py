@@ -22,6 +22,7 @@ from magic_collector.domain.jsonfields import parse_json_or_none
 from magic_collector.domain.sorting import sort_binder_cards, sort_breakdown_rows
 from magic_collector.repositories import collection as repo
 from magic_collector.repositories import decks as decks_repo
+from magic_collector.services import tile_images
 from magic_collector.services.card_views import card_view
 from magic_collector.services.errors import ServiceError
 from magic_collector.services.pricing import rows_value
@@ -218,9 +219,13 @@ def require_group(session: Session, group_id: int, *, owner: int | None) -> None
 
 
 def create_binder(session: Session, name: str, image_url: str | None = None, *, owner: int) -> int:
-    """Create a custom binder with an optional tile image URL; returns its id."""
+    """Create a custom binder with an optional tile image URL; returns its id.
+
+    Raises :class:`TileImageRefused` for an upload URL that is not the owner's.
+    """
+    tile_images.check_tile_url(session, image_url, owner=owner)
     group_id = repo.create_group(session, name, owner=owner)
-    set_binder_image(session, group_id, image_url, owner=owner)
+    _write_binder_image(session, group_id, image_url, owner=owner)
     return group_id
 
 
@@ -232,42 +237,78 @@ def update_binder(
     *,
     owner: int,
 ) -> None:
-    """Rename a binder and set its tile image."""
+    """Rename a binder and set its tile image.
+
+    Raises :class:`TileImageRefused` for an upload URL that is not the owner's.
+    """
     require_group(session, group_id, owner=owner)
+    tile_images.check_tile_url(session, image_url, owner=owner)
     repo.rename_group(session, group_id, name, owner=owner)
-    set_binder_image(session, group_id, image_url, owner=owner)
+    _write_binder_image(session, group_id, image_url, owner=owner)
 
 
 def set_binder_image(session: Session, group_id: int, image_url: str | None, *, owner: int) -> None:
-    """Store a binder's tile image and, for a Scryfall image, the card it came from."""
+    """Store a binder's tile image and, for a Scryfall image, the card it came from.
+
+    Raises :class:`TileImageRefused` for an upload URL that is not the owner's.
+    """
+    tile_images.check_tile_url(session, image_url, owner=owner)
+    _write_binder_image(session, group_id, image_url, owner=owner)
+
+
+def set_uploaded_binder_image(
+    session: Session, group_id: int, image_url: str, *, owner: int
+) -> None:
+    """Store the URL the app has just made for this binder's upload (not checked).
+
+    Only for the URL ``web/uploads.store`` returned; user input goes through
+    :func:`set_binder_image`.
+    """
+    _write_binder_image(session, group_id, image_url, owner=owner)
+
+
+def _write_binder_image(
+    session: Session, group_id: int, image_url: str | None, *, owner: int
+) -> None:
     repo.set_group_image(
         session, group_id, image_url, card_id_from_image_url(image_url), owner=owner
     )
 
 
-def delete_binder(session: Session, group_id: int, *, owner: int) -> None:
-    """Delete a binder and its membership. Pool ownership is never changed.
+def delete_binder(session: Session, group_id: int, *, owner: int) -> list[str]:
+    """Delete a binder and its membership; returns the upload URLs it released.
 
-    Deleting a binder that is already gone (or is someone else's) changes nothing.
+    Pool ownership is never changed. Deleting a binder that is already gone (or
+    is someone else's) changes nothing. The caller deletes the released files
+    after the commit (``web/uploads.discard``).
     """
     if group_id == repo.default_group_id(session, owner=owner):
         raise BinderError('The default "My Collection" group cannot be deleted.')
+    group = repo.get_group(session, group_id, owner=owner)
+    if group is None:
+        return []
+    image_url = group.image_url
     repo.delete_group(session, group_id, owner=owner)
+    return tile_images.released_uploads(session, [image_url])
 
 
-def delete_binders(session: Session, group_ids: list[int], *, owner: int) -> int:
-    """Delete several binders and their membership; returns how many were deleted.
+def delete_binders(session: Session, group_ids: list[int], *, owner: int) -> tuple[int, list[str]]:
+    """Delete several binders and their membership.
 
-    My Collection, binders that are gone and other users' binders are skipped
-    without an error, as :func:`delete_binder` treats a missing binder. Pool
-    ownership is never changed.
+    Returns how many were deleted and the upload URLs they released (the caller
+    deletes those files after the commit). My Collection, binders that are gone
+    and other users' binders are skipped without an error, as
+    :func:`delete_binder` treats a missing binder. Pool ownership is never changed.
     """
     deleted = 0
+    image_urls: list[str | None] = []
     for group_id in group_ids:
         if repo.is_custom_binder(session, group_id, owner=owner):
+            group = repo.get_group(session, group_id, owner=owner)
+            image_urls.append(group.image_url if group else None)
             repo.delete_group(session, group_id, owner=owner)
             deleted += 1
-    return deleted
+    return deleted, tile_images.released_uploads(session, image_urls)
 
 
 # --- Views --------------------------------------------------------------------------
