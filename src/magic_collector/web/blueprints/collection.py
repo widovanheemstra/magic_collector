@@ -23,10 +23,11 @@ from magic_collector.schemas.requests import (
     BinderForm,
     BulkAddRequest,
     ResolveCardsRequest,
+    SearchQuery,
     UpdateQuantityRequest,
 )
 from magic_collector.schemas.responses import AddedResponse, MessageResponse, QuantityResponse
-from magic_collector.services import bulk_add, collection, price_refresh
+from magic_collector.services import bulk_add, collection, price_refresh, search
 from magic_collector.services.collection import SORT_MODES, VIEW_STYLES, BinderError
 from magic_collector.web import limits
 from magic_collector.web.auth import current_owner_id
@@ -149,9 +150,23 @@ def view_collection() -> ResponseReturnValue:
     )
 
 
+@bp.route("/collection/owned")
+def view_owned_cards() -> ResponseReturnValue:
+    """Every card in the pool: the advanced search over owned cards, paginated."""
+    context = search.owned_cards_page(
+        db.get_session(),
+        SearchQuery.from_args(request.args),
+        current_currency(),
+        owner=current_owner_id(),
+    )
+    return render_template("collection_owned.html", **context)
+
+
 @bp.route("/collection/<int:group_id>")
 def view_collection_group(group_id: int) -> ResponseReturnValue:
-    """All cards of one binder (My Collection is the whole pool)."""
+    """All cards of one binder; My Collection is the pool and lives at ``/collection/owned``."""
+    if collection.is_my_collection(db.get_session(), group_id, owner=current_owner_id()):
+        return redirect(url_for("collection.view_owned_cards"))
     sort_mode = request.args.get("sort", "collector_number")
     if sort_mode not in SORT_MODES:
         sort_mode = "collector_number"

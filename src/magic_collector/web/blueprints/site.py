@@ -18,6 +18,7 @@ NAV_ACTIVE_BY_ENDPOINT = {
     "catalog.index": "home",
     "collection.view_collection": "collection",
     "collection.view_collection_group": "collection",
+    "collection.view_owned_cards": "collection",
     "decks.view_decks": "decks",
     "decks.deck_view": "deck_builder",
     "decks.deck_edit": "deck_builder",

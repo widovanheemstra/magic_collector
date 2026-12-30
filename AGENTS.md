@@ -87,7 +87,9 @@ This is a Flask app in the `src/magic_collector/` package (app factory `create_a
 
 **Price refresh rule.** Scryfall updates prices once a day, so `domain/pricing.is_price_fresh` enforces a 24 h minimum per card using `cards.prices_updated_at` (UTC ISO, NULL = never refreshed). `upsert_card` sets it and keeps fresh prices; `/update_collection_prices` skips fresh cards and reports `skipped`; `/refresh_card/<id>` refreshes other data but keeps fresh prices. Users cannot force an earlier refresh.
 
-**Collection sorting.** `/collection/<group_id>?sort=` takes `collector_number` (default), `color`, `rarity` or `price`; the rules are in `domain/sorting.py` (`sort_binder_cards`).
+**My Collection page.** `/collection/owned` shows the pool: `services/search.owned_cards_page` is the search page with owned forced on, rendered with the reusable `_card_grid.html` and `_pagination.html` macros (`docs/dev/frontend.md`). `/collection/<My Collection id>` redirects there.
+
+**Binder sorting.** `/collection/<binder_id>?sort=` takes `collector_number` (default), `color`, `rarity` or `price`; the rules are in `domain/sorting.py` (`sort_binder_cards`).
 
 **Tile images.** Deck and binder tiles take a URL, an upload, or a picked card. Uploads go through `storage/uploads.py` only (Pillow-checked JPEG/PNG/WebP/GIF, re-encoded, stored in `UPLOAD_DIR`, served by `/uploads/...`; see `docs/dev/security.md`): the picker reuses `/api/card_search` and stores the card's Scryfall `art_crop` URL (`card_id_from_image_url` derives `image_card_id`). No card images are committed; a test fails if any image besides the app icons is tracked under `static/`.
 

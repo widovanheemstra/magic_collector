@@ -6,6 +6,14 @@ Templates, CSS, JavaScript and the SPA router. There is no build step and no JS 
 
 Server-rendered Jinja2 in `src/magic_collector/templates/`. Every page extends `base.html`. `base.html` holds the sidebar, the `#spaContent` main area, the footer with the Fan Content disclaimer (C7), the tab bar and the "Add cards" modal. Partials start with `_` (`_card_tile.html`, `_selection_mode.html`, `_advanced_search_form.html`, ...).
 
+Reusable macros (import with `{% from "<file>" import <macro> %}`):
+
+- `_card_grid.html`: `card_grid(cards, grid_id, link_from, cols=6, show_add=false, show_steppers=false, link_args={})`, a grid of `_card_tile.html` tiles. Import it `with context` so the tiles see `currency_symbol`. With `show_steppers` the page also loads `js/quantity-steppers.js` and calls `window.mcQuantitySteppers.bind({groupId, onChange})`.
+- `_pagination.html`: `pagination(page, total_pages, filters, label)`, the Prev / pages / Next bar; `filters(page=n)` returns the query string of the current filters.
+- `_stats.html`: `stat_box(num, label, href)`, `cards_stat(total, unique, href)` and `value_stat(value, currency_symbol)`, the stat boxes of Home and Collection.
+
+`/search` and `/collection/owned` both use the grid, the pagination and `_advanced_search_form.html` (`hide_owned` leaves out "My collection only" on a page that only shows owned cards).
+
 Rules:
 
 - Jinja escapes everything. Never use `|safe` on card data, names or user input.
@@ -35,8 +43,11 @@ static/
     spa-href.js, search-filters.js, advanced-search.js   shared widgets with pure helpers
     add-cards.js             the "Add cards" modal
     selection-mode.js        selection mode (partial _selection_mode.html)
+    quantity-steppers.js     pool quantity steppers on tiles (binder page, My Collection);
+                             loaded by the pages that use them
     pages/<page>.js          one module per page: sets, cards, card-detail, collection,
-                             group-detail, deck-view, search, settings, theme-demo
+                             collection-owned, group-detail, deck-view, search, settings,
+                             theme-demo
   vendor/                    Bootstrap 5.1.3, lucide 0.577.0, Barlow fonts (see security.md)
 ```
 

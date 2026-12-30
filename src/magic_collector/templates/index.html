@@ -18,7 +18,7 @@
 </div>
 
 <div class="mc-home-stats">
-    {{ cards_stat(total_cards, total_unique, url_for('collection.view_collection')) }}
+    {{ cards_stat(total_cards, total_unique, url_for('collection.view_owned_cards')) }}
     {{ value_stat(total_value, currency_symbol) }}
     {{ stat_box(deck_count, "Decks", url_for('decks.view_decks')) }}
     {{ stat_box("{:,}".format(db_cards), "Cards in database", url_for('search.search_cards')) }}

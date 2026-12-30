@@ -290,6 +290,11 @@ def sidebar_context(session: Session, *, owner: int | None) -> dict[str, Any]:
     }
 
 
+def is_my_collection(session: Session, group_id: int, *, owner: int | None) -> bool:
+    """Whether ``group_id`` is the owner's My Collection (the pool, not a binder)."""
+    return group_id == repo.default_group_id(session, owner=owner)
+
+
 def overview(
     session: Session, currency: str, view_mode: str, *, owner: int | None
 ) -> dict[str, Any]:

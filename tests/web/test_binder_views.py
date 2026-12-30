@@ -64,7 +64,7 @@ def test_remove_from_binder_removes_membership_only(client, db, sample_data):
     binder_html = client.get(f"/collection/{favorites}").get_data(as_text=True)
     assert "Tide Caller" not in binder_html
     my_collection = sample_data.my_collection_id
-    pool_html = client.get(f"/collection/{my_collection}").get_data(as_text=True)
+    pool_html = client.get("/collection/owned").get_data(as_text=True)
     assert "Tide Caller" in pool_html
     assert _qty_span(tide, 0, 2) in pool_html
 
@@ -114,7 +114,7 @@ def test_binder_foil_stepper_edits_pool_foil_split(client, db, sample_data):
 
     binder_html = client.get(f"/collection/{favorites}").get_data(as_text=True)
     assert _qty_span(tide, 1, 2) in binder_html
-    pool_html = client.get(f"/collection/{my_collection}").get_data(as_text=True)
+    pool_html = client.get("/collection/owned").get_data(as_text=True)
     assert _qty_span(tide, 1, 2) in pool_html
 
 
@@ -185,7 +185,7 @@ def test_binder_stepper_edits_pool_and_is_reflected_everywhere(client, db, sampl
     # Binder page, My Collection page, and the collection header all agree.
     binder_html = client.get(f"/collection/{favorites}").get_data(as_text=True)
     assert _qty_span(tide, 0, 5) in binder_html
-    pool_html = client.get(f"/collection/{my_collection}").get_data(as_text=True)
+    pool_html = client.get("/collection/owned").get_data(as_text=True)
     assert _qty_span(tide, 0, 5) in pool_html
 
     # Pool: Ember 3+1, Steel 1, Tide 5 = 10 copies, 3 unique.

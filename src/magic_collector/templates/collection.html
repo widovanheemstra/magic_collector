@@ -22,8 +22,7 @@
 <div id="updateStatus" class="mc-update-status" hidden></div>
 
 <div class="mc-home-stats mc-collection-stats">
-    {{ cards_stat(total_cards, total_unique,
-                  url_for('collection.view_collection_group', group_id=default_group_id) if default_group_id else none) }}
+    {{ cards_stat(total_cards, total_unique, url_for('collection.view_owned_cards')) }}
     {{ value_stat(total_collection_value, currency_symbol) }}
     {{ stat_box(binder_count, "Binders") }}
 </div>
