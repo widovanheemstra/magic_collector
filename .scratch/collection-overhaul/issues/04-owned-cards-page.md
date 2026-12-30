@@ -33,3 +33,8 @@ The old My Collection page (`/collection/<id>`) had quantity steppers, binder so
 - Docs: `docs/dev/frontend.md` (macros, steppers script), `docs/user/features.md`, AGENTS.md.
 - `uv run pytest --cov` → 602 passed, 92.6 %; ruff, mypy (baseline and strict) clean.
 - Browser check by the owner still to do (steppers next to selection mode, grid look).
+
+### 2026-12-30 — owner feedback round 1
+
+- Steppers and "Open card" sit at the bottom of the image instead of covering it, and are hidden in selection mode (they did not work there).
+- Selection mode gets **Remove from collection**: `/api/selection/collection/remove_one` takes one copy of each selected card, non-foil first, else foil (`services/selection.remove_one_from_collection`, via `set_quantity`, so the last copy also leaves binders). Owner's choice: keep **Delete from collection** next to it, on every page with selection mode. Add stays +1 non-foil.

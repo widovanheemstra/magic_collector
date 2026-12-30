@@ -42,8 +42,10 @@ from magic_collector.web.validation import (
 
 bp = Blueprint("collection", __name__)
 
-# Binders shown on /collection before "View all N binders".
-RECENT_BINDERS = 10
+# Binder tiles the /collection overview shows per screen width (two rows of
+# 6 / 5 / 4 columns, three tiles on a phone); the CSS hides the rest. Keep in
+# step with the .mc-binders-grid.is-overview rules in app.css.
+OVERVIEW_SIZES = (12, 10, 8, 3)
 
 
 # --- Quantities -------------------------------------------------------------------
@@ -148,7 +150,7 @@ def view_collection() -> ResponseReturnValue:
     return render_template(
         "collection.html",
         binders_all=request.args.get("binders") == "all",
-        recent_limit=RECENT_BINDERS,
+        overview_sizes=OVERVIEW_SIZES,
         **context,
     )
 

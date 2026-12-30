@@ -24,3 +24,8 @@
 - `pages/collection.js`: `filter-binders` filters `#bindersGrid` tiles only and shows "No binders match." when nothing matches.
 - Tests: `tests/web/test_collection.py` (layout, My Collection not a tile, 10-limit, View all, empty state, redirect); the ownership test reads `/collection/owned`.
 - `uv run pytest --cov` → 609 passed, 92.6 %; ruff, mypy clean. Browser check by the owner still to do.
+
+### 2026-12-30 — owner feedback round 1
+
+- The overview limit is no longer a fixed 10: every binder is rendered and CSS shows two rows (12 / 10 / 8 tiles at 6 / 5 / 4 columns) or three tiles under each other on a phone (1 column). `OVERVIEW_SIZES` in the blueprint feeds `has-more-N` classes so "View all" shows only at widths where tiles are hidden. Filtering adds `.is-filtering`, which lifts the limit.
+- The filter and New binder sit together in a tools row under the heading, with space before the tiles. Binders and By set are both `.mc-section` with the same heading markup and the same space above.

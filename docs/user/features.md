@@ -13,11 +13,11 @@ Card, set and search pages are public. Everything else needs a login, unless the
 
 ## Collection and binders
 
-- **My Collection** holds every copy you own, split into foil and non-foil. The collection page opens with boxes for your cards (total and unique), the collection value and the number of binders. Below them, the **Binders** section shows your ten most recent binders ("View all" shows the rest), a **New binder** button and a box to filter binders by name. The table of the sets you cover follows. Select the cards box to open **My Collection** (`/collection/owned`): every card you own in a grid, 60 per page, with the advanced search at the top, quantity steppers on each card and selection mode.
+- **My Collection** holds every copy you own, split into foil and non-foil. The collection page opens with boxes for your cards (total and unique), the collection value and the number of binders. Below them, the **Binders** section shows your most recent binders, two rows on a wide screen and three on a phone ("View all" shows the rest), a **New binder** button and a box to filter binders by name. The table of the sets you cover follows. Select the cards box to open **My Collection** (`/collection/owned`): every card you own in a grid, 60 per page, with the advanced search at the top, quantity steppers on each card (hover a card; they are off in selection mode) and selection mode.
 - A **binder** is a hand-picked view over My Collection: adding a card to a binder does not add a copy. Removing the last copy of a card removes it from every binder too.
 - **Add cards** (sidebar button) pastes a list of cards, previews the matches and adds them to a binder.
 - **Update prices** refreshes the prices of the cards you own; cards refreshed in the last 24 hours are skipped.
-- **Selection mode** on a set, search or binder page: pick cards, then add them to My Collection, a binder or a deck, remove them, or **Export** them as an Arena list.
+- **Selection mode** on a set, search or My Collection page: pick cards, then add one non-foil copy of each to My Collection, **Remove from collection** one copy of each (non-foil first, else foil; the last copy takes the card out of its binders too), add them to a binder or a deck, **Delete from collection** every copy, or **Export** them as an Arena list.
 
 ### Tile images
 

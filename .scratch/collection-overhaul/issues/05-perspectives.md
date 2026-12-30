@@ -1,6 +1,6 @@
 # 05: "By ⌄ <perspective>" table
 
-**What to build:** The table heading reads "By ⌄ Set" with a link-based dropdown styled as heading text: Set, Rarity, Card type, Color identity (`?by=set|rarity|type|color`, default/fallback `set`). Rules in `domain/`:
+**What to build:** The table heading (now `#setsHeading` in its own `.mc-section`) reads "By ⌄ Set" with a link-based dropdown styled as heading text: Set, Rarity, Card type, Color identity (`?by=set|rarity|type|color`, default/fallback `set`). Rules in `domain/`:
 
 - Rarity: Common, Uncommon, Rare, Mythic, Special, Bonus, Land (basic lands only, out of Common) last; colored rarity dot.
 - Card type: main types of the type line (Artifact, Battle, Creature, Enchantment, Instant, Kindred incl. Tribal, Land, Planeswalker, Sorcery) plus Other; a card counts in each of its types; note under the table.

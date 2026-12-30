@@ -644,24 +644,44 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 }
 @media (max-width: 1439.98px) { .mc-binders-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 1279.98px) { .mc-binders-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 767.98px)  { .mc-binders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767.98px)  { .mc-binders-grid { grid-template-columns: minmax(0, 1fr); } }
 
-/* Collection page sections: stats, then Binders, then the "By" table. */
-.mc-collection-stats { margin-bottom: 24px; }
-.mc-section { margin-bottom: 24px; }
-.mc-section-head {
+/* Collection page sections: stats, then Binders, then the "By" table.
+   Every section has the same space above it. */
+.mc-section { margin-top: 36px; }
+.mc-section-head { margin-bottom: 12px; }
+.mc-section-tools {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
-.mc-section-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 767.98px) {
-  .mc-section-actions { width: 100%; }
-  .mc-section-actions .mc-search { flex: 1 1 auto; width: auto; }
+  .mc-section-tools .mc-search { flex: 1 1 auto; width: auto; }
 }
+
+/* Binders overview: two full rows on wide screens (12 / 10 / 8 tiles at
+   6 / 5 / 4 columns), three tiles under each other on a phone. Filtering
+   or ?binders=all shows every tile. "View all" shows only when tiles are
+   hidden at the current width (the server adds .has-more-N when there
+   are more than N binders). */
+.mc-binders-grid.is-overview:not(.is-filtering) > .mc-binder-box:nth-child(n+13) { display: none; }
+.mc-binders-more { display: none; }
+.mc-binders-more.has-more-12 { display: block; }
+@media (max-width: 1439.98px) {
+  .mc-binders-grid.is-overview:not(.is-filtering) > .mc-binder-box:nth-child(n+11) { display: none; }
+  .mc-binders-more.has-more-10 { display: block; }
+}
+@media (max-width: 1279.98px) {
+  .mc-binders-grid.is-overview:not(.is-filtering) > .mc-binder-box:nth-child(n+9) { display: none; }
+  .mc-binders-more.has-more-8 { display: block; }
+}
+@media (max-width: 767.98px) {
+  .mc-binders-grid.is-overview:not(.is-filtering) > .mc-binder-box:nth-child(n+4) { display: none; }
+  .mc-binders-more.has-more-3 { display: block; }
+}
+.mc-binders-grid.is-filtering + .mc-binders-more { display: none; }
 
 .mc-binder-box {
   border: 1px solid var(--ln);
@@ -764,19 +784,24 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 
 .mc-steppers {
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 4px;
   padding: 8px;
-  background: color-mix(in srgb, #000 62%, transparent);
+  background: color-mix(in srgb, #000 72%, transparent);
   opacity: 0;
   transition: opacity .12s;
 }
 .mc-card-frame:hover .mc-steppers,
 .mc-card-frame:focus-within .mc-steppers { opacity: 1; }
 .mc-card-frame:hover .mc-qty-badges { opacity: 0; }
+/* Selection mode: a click selects the card, so the steppers are off. */
+.mc-selection-on .mc-steppers { display: none; }
+.mc-selection-on .mc-card-frame:hover .mc-qty-badges { opacity: 1; }
 
 .mc-stepper {
   display: grid;

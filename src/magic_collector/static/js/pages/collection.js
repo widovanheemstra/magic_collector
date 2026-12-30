@@ -3,13 +3,16 @@
     'use strict';
     initTileImagePicker('new');
 
-    /* Filter the binder tiles by name. While filtering, binders beyond the
-       recent overview count too; an empty filter restores the overview. */
+    /* Filter the binder tiles by name. While filtering, every binder counts,
+       also those the overview hides (.is-filtering lifts the CSS limit); an
+       empty filter restores the overview. */
     function filterBinders() {
         const q = document.getElementById('binderFilter').value.trim().toLowerCase();
+        const grid = document.getElementById('bindersGrid');
+        grid.classList.toggle('is-filtering', !!q);
         let shown = 0;
-        document.querySelectorAll('#bindersGrid [data-filter-name]').forEach(function(tile) {
-            const match = q ? tile.dataset.filterName.includes(q) : tile.dataset.beyond !== '1';
+        grid.querySelectorAll('[data-filter-name]').forEach(function(tile) {
+            const match = !q || tile.dataset.filterName.includes(q);
             tile.hidden = !match;
             if (match) shown++;
         });

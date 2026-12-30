@@ -31,7 +31,7 @@ def test_my_collection_is_not_a_binder_tile(client, sample_data):
 
 def test_binders_section_holds_the_heading_new_binder_and_name_filter(client, sample_data):
     html = client.get("/collection").get_data(as_text=True)
-    section = html.split('<section class="mc-section" aria-labelledby="bindersHeading">', 1)[1]
+    section = html.split('aria-labelledby="bindersHeading">', 1)[1]
     section = section.split("</section>", 1)[0]
 
     assert '<h2 class="mc-h2 mb-0" id="bindersHeading">Binders</h2>' in section
@@ -57,28 +57,65 @@ def test_old_all_cards_view_redirects_to_the_owned_page(client, sample_data):
     assert resp.headers["Location"].endswith("/collection/owned")
 
 
-def test_ten_recent_binders_then_view_all(client, seed, sample_data):
-    for n in range(11):
-        seed.binder(f"Extra {n:02}")  # 12 binders with Favorites
+def _more_link(html):
+    """The classes of the "View all" link, or None when it is not rendered."""
+    match = re.search(r'<div class="mc-binders-more([^"]*)">', html)
+    return match.group(1).split() if match else None
+
+
+def test_overview_renders_every_binder_and_lets_css_limit_the_rows(client, seed, sample_data):
+    for n in range(12):
+        seed.binder(f"Extra {n:02}")  # 13 binders with Favorites
 
     html = client.get("/collection").get_data(as_text=True)
+
+    assert 'class="mc-binders-grid is-overview"' in html
     tiles = _binder_tiles(html)
-    assert len(tiles) == 12
-    assert [hidden for _, hidden in tiles].count(False) == 10
-    assert all(hidden for _, hidden in tiles[10:])
-    assert "View all 12 binders" in html
-
-    every = _binder_tiles(client.get("/collection?binders=all").get_data(as_text=True))
-    assert not any(hidden for _, hidden in every)
+    assert len(tiles) == 13
+    assert not any(hidden for _, hidden in tiles)  # the CSS hides by width, not the server
+    assert "View all 13 binders" in html
+    # More than 12, 10, 8 and 3: the link shows at every width.
+    assert _more_link(html) == ["has-more-12", "has-more-10", "has-more-8", "has-more-3"]
 
 
-def test_ten_binders_need_no_view_all_link(client, seed, sample_data):
-    for n in range(9):
-        seed.binder(f"Extra {n:02}")  # 10 binders with Favorites
+def test_view_all_link_only_shows_where_tiles_are_hidden(client, seed, sample_data):
+    for n in range(8):
+        seed.binder(f"Extra {n:02}")  # 9 binders with Favorites
 
     html = client.get("/collection").get_data(as_text=True)
-    assert not any(hidden for _, hidden in _binder_tiles(html))
+
+    # 9 binders fit two rows of 6 or 5 columns, not of 4 columns or a phone.
+    assert _more_link(html) == ["has-more-8", "has-more-3"]
+
+
+def test_three_binders_need_no_view_all_link(client, seed, sample_data):
+    seed.binder("Second")
+    seed.binder("Third")
+
+    html = client.get("/collection").get_data(as_text=True)
+
+    assert _more_link(html) is None
     assert "View all" not in html
+
+
+def test_view_all_shows_every_binder_without_the_overview_limit(client, seed, sample_data):
+    for n in range(12):
+        seed.binder(f"Extra {n:02}")
+
+    html = client.get("/collection?binders=all").get_data(as_text=True)
+
+    assert 'class="mc-binders-grid"' in html
+    assert len(_binder_tiles(html)) == 13
+    assert _more_link(html) is None
+
+
+def test_binders_and_sets_are_sections_with_the_same_heading_markup(client, sample_data):
+    html = client.get("/collection").get_data(as_text=True)
+    assert '<section class="mc-section" aria-labelledby="bindersHeading">' in html
+    assert '<section class="mc-section" aria-labelledby="setsHeading">' in html
+    tools = html.split('<div class="mc-section-tools">', 1)[1].split("</div>\n</div>", 1)[0]
+    assert 'id="binderFilter"' in tools
+    assert 'data-bs-target="#newGroupModal"' in tools
 
 
 def test_no_binders_shows_the_empty_state_without_a_filter(client, sample_data, db):

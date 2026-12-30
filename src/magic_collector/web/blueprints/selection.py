@@ -69,6 +69,17 @@ def selection_collection_add() -> ResponseReturnValue:
     )
 
 
+@bp.route("/api/selection/collection/remove_one", methods=["POST"])
+def selection_collection_remove_one() -> ResponseReturnValue:
+    """Take one copy (non-foil first, else foil) of each selected card out of My Collection."""
+    return _run_write(
+        SelectionRequest,
+        lambda session, body: selection.remove_one_from_collection(
+            session, body.card_ids, owner=current_owner_id()
+        ),
+    )
+
+
 @bp.route("/api/selection/collection/delete", methods=["POST"])
 def selection_collection_delete() -> ResponseReturnValue:
     """Completely remove selected owned cards from My Collection and binders."""

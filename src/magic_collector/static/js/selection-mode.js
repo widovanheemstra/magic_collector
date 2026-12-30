@@ -176,6 +176,16 @@
         }).catch(function() { btn.disabled = false; alert('Failed to add cards'); });
     });
 
+    /* ── Remove one copy from collection ───────────────────────────── */
+    /* One copy of each selected card: non-foil first, else foil. */
+    function removeOneFromCollection() {
+        postJson('/api/selection/collection/remove_one', { card_ids: selectedIds() }).then(function(d) {
+            if (!d.success) { alert(d.message || 'Failed'); return; }
+            clearSelection();
+            window.location.reload();
+        }).catch(function() { alert('Failed to remove cards from collection'); });
+    }
+
     /* ── Delete from collection ────────────────────────────────────── */
     function deleteFromCollection() {
         if (!window.confirm('Delete all selected owned cards from your collection, including every copy and binder membership?')) return;
@@ -299,6 +309,7 @@
             if (!selected.size) return;
             const action = btn.dataset.selectionAction;
             if (action === 'collection') openCollectionConfirm();
+            else if (action === 'collection-remove') removeOneFromCollection();
             else if (action === 'collection-delete') deleteFromCollection();
             else if (action === 'binder') openBinderPicker();
             else if (action === 'deck') openDeckPicker();
