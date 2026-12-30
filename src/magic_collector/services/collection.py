@@ -254,6 +254,21 @@ def delete_binder(session: Session, group_id: int, *, owner: int) -> None:
     repo.delete_group(session, group_id, owner=owner)
 
 
+def delete_binders(session: Session, group_ids: list[int], *, owner: int) -> int:
+    """Delete several binders and their membership; returns how many were deleted.
+
+    My Collection, binders that are gone and other users' binders are skipped
+    without an error, as :func:`delete_binder` treats a missing binder. Pool
+    ownership is never changed.
+    """
+    deleted = 0
+    for group_id in group_ids:
+        if repo.is_custom_binder(session, group_id, owner=owner):
+            repo.delete_group(session, group_id, owner=owner)
+            deleted += 1
+    return deleted
+
+
 # --- Views --------------------------------------------------------------------------
 
 

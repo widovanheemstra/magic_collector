@@ -36,6 +36,7 @@ def _attacks(data):
         ("POST", f"/collection_groups/{binder}/cards/remove", {"json": {"card_id": card}}),
         ("POST", f"/collection_groups/{binder}/update", {"data": {"name": "pwned"}}),
         ("POST", f"/collection_groups/{binder}/delete", json_post),
+        ("POST", "/collection_groups/delete", {"json": {"group_ids": [binder, pool]}}),
         (
             "POST",
             "/add_to_collection",

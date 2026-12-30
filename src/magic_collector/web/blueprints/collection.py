@@ -22,11 +22,17 @@ from magic_collector.schemas.requests import (
     BinderCardRequest,
     BinderForm,
     BulkAddRequest,
+    DeleteBindersRequest,
     ResolveCardsRequest,
     SearchQuery,
     UpdateQuantityRequest,
 )
-from magic_collector.schemas.responses import AddedResponse, MessageResponse, QuantityResponse
+from magic_collector.schemas.responses import (
+    AddedResponse,
+    DeletedResponse,
+    MessageResponse,
+    QuantityResponse,
+)
 from magic_collector.services import bulk_add, collection, price_refresh, search
 from magic_collector.services.collection import SORT_MODES, VIEW_STYLES, BinderError
 from magic_collector.web import limits
@@ -306,6 +312,20 @@ def delete_collection_group(group_id: int) -> ResponseReturnValue:
     except BinderError as error:
         return service_failure(error)
     return MessageResponse(success=True, message="Group deleted").model_dump()
+
+
+@bp.route("/collection_groups/delete", methods=["POST"])
+def delete_collection_groups() -> ResponseReturnValue:
+    """Delete the selected binders in one go. Pool ownership is never changed."""
+    try:
+        body = DeleteBindersRequest.model_validate(json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    with db.unit_of_work() as session:
+        deleted = collection.delete_binders(session, body.group_ids, owner=current_owner_id())
+    return DeletedResponse(
+        deleted=deleted, message=f"Deleted {deleted} binder{'s' if deleted != 1 else ''}"
+    ).model_dump()
 
 
 # --- Bulk add ----------------------------------------------------------------------------

@@ -4,13 +4,20 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Select mode toggles on/off; tiles show a selected state
-- [ ] Confirmation modal with the count
-- [ ] New POST route deletes the listed binders; CSRF and login guard apply
-- [ ] My Collection, missing and foreign ids are skipped (ownership test)
-- [ ] Pool quantities are unchanged after delete
-- [ ] Page JS in `static/js/pages/collection.js`, no inline JS
+- [x] Select mode toggles on/off; tiles show a selected state
+- [x] Confirmation modal with the count
+- [x] New POST route deletes the listed binders; CSRF and login guard apply
+- [x] My Collection, missing and foreign ids are skipped (ownership test)
+- [x] Pool quantities are unchanged after delete
+- [x] Page JS in `static/js/pages/collection.js`, no inline JS
 
 ## Comments
+
+### 2026-12-30 — completed
+
+- `POST /collection_groups/delete` with JSON `{"group_ids": [...]}` (`DeleteBindersRequest`: ints only, 1–1000, repeats dropped) answers `DeletedResponse` `{success, message, deleted}`. `services/collection.delete_binders` deletes in one `unit_of_work()` and skips My Collection, missing and foreign ids (`repositories/collection.is_custom_binder`).
+- `/collection`: a **Select** button in the Binders tools row; in select mode a tile click selects instead of opening (capture listener in `pages/collection.js`), unselected tiles grey out, and every binder shows (`.is-selecting` lifts the overview limit). The bar's "Delete N binders" opens `#deleteBindersModal`; Delete posts and reloads.
+- Tests: `tests/web/test_binder_batch_delete.py` (7) and a new row in the `test_ownership.py` attack list.
+- Browser check by the owner still to do.

@@ -666,19 +666,19 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
    or ?binders=all shows every tile. "View all" shows only when tiles are
    hidden at the current width (the server adds .has-more-N when there
    are more than N binders). */
-.mc-binders-grid.is-overview:not(.is-filtering) > .mc-binder-box:nth-child(n+13) { display: none; }
+.mc-binders-grid.is-overview:not(.is-filtering):not(.is-selecting) > .mc-binder-box:nth-child(n+13) { display: none; }
 .mc-binders-more { display: none; }
 .mc-binders-more.has-more-12 { display: block; }
 @media (max-width: 1439.98px) {
-  .mc-binders-grid.is-overview:not(.is-filtering) > .mc-binder-box:nth-child(n+11) { display: none; }
+  .mc-binders-grid.is-overview:not(.is-filtering):not(.is-selecting) > .mc-binder-box:nth-child(n+11) { display: none; }
   .mc-binders-more.has-more-10 { display: block; }
 }
 @media (max-width: 1279.98px) {
-  .mc-binders-grid.is-overview:not(.is-filtering) > .mc-binder-box:nth-child(n+9) { display: none; }
+  .mc-binders-grid.is-overview:not(.is-filtering):not(.is-selecting) > .mc-binder-box:nth-child(n+9) { display: none; }
   .mc-binders-more.has-more-8 { display: block; }
 }
 @media (max-width: 767.98px) {
-  .mc-binders-grid.is-overview:not(.is-filtering) > .mc-binder-box:nth-child(n+4) { display: none; }
+  .mc-binders-grid.is-overview:not(.is-filtering):not(.is-selecting) > .mc-binder-box:nth-child(n+4) { display: none; }
   .mc-binders-more.has-more-3 { display: block; }
 }
 .mc-binders-grid.is-filtering + .mc-binders-more { display: none; }
@@ -691,6 +691,15 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   flex-direction: column;
 }
 .mc-binder-box:hover { border-color: var(--ac); color: var(--fg); }
+/* Select mode (batch delete): a click selects the binder instead of opening it.
+   Every binder shows, also those the overview hides. */
+.mc-binder-box { position: relative; }
+.mc-binders-grid.is-selecting .mc-binder-box { cursor: pointer; transition: filter .15s ease, opacity .15s ease; }
+.mc-binders-grid.is-selecting .mc-binder-box:not(.is-selected) { filter: grayscale(1); opacity: .45; }
+.mc-binders-grid.is-selecting .mc-binder-box.is-selected { outline: 3px solid var(--ac); outline-offset: 2px; }
+.mc-binders-grid.is-selecting .mc-binder-box.is-selected .mc-select-mark { display: flex; font-size: 48px; }
+.mc-binders-grid.is-selecting + .mc-binders-more { display: none; }
+.mc-section-tools .mc-selection-bar { flex-grow: 1; padding: 4px 12px; }
 .mc-binders-more { margin-top: 10px; }
 .mc-binders-more a {
   display: inline-flex;

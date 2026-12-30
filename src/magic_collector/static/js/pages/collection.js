@@ -1,4 +1,4 @@
-/* Collection overview: filter binders by name, the new-binder tile picker, streamed price refresh. */
+/* Collection overview: filter binders by name, select and delete binders, the new-binder tile picker, streamed price refresh. */
 (function () {
     'use strict';
     initTileImagePicker('new');
@@ -18,6 +18,71 @@
         });
         const empty = document.getElementById('binderFilterEmpty');
         if (empty) empty.hidden = shown > 0;
+    }
+
+    /* Select mode on the binder tiles, then delete the selected binders in
+       one POST. A click on a tile selects it instead of opening it. */
+    const binderGrid = document.getElementById('bindersGrid');
+    const selectedBinders = new Set();
+    let selectingBinders = false;
+
+    function syncBinderSelect() {
+        const toggle = document.getElementById('binderSelectToggle');
+        const bar = document.getElementById('binderSelectBar');
+        const count = selectedBinders.size;
+        binderGrid.classList.toggle('is-selecting', selectingBinders);
+        binderGrid.querySelectorAll('[data-binder-id]').forEach(function(tile) {
+            tile.classList.toggle('is-selected', selectedBinders.has(tile.dataset.binderId));
+        });
+        toggle.setAttribute('aria-pressed', selectingBinders ? 'true' : 'false');
+        toggle.classList.toggle('mc-btn-primary', selectingBinders);
+        toggle.querySelector('[data-binder-select-label]').textContent = selectingBinders ? 'Done selecting' : 'Select';
+        bar.hidden = !selectingBinders;
+        document.getElementById('binderSelectCount').textContent = count + ' selected';
+        const del = document.getElementById('binderDeleteButton');
+        del.disabled = count === 0;
+        del.textContent = 'Delete ' + count + ' binder' + (count === 1 ? '' : 's');
+    }
+
+    function toggleBinderSelect() {
+        selectingBinders = !selectingBinders;
+        selectedBinders.clear();
+        syncBinderSelect();
+    }
+
+    if (binderGrid) {
+        binderGrid.addEventListener('click', function(e) {
+            if (!selectingBinders) return;
+            const tile = e.target.closest('[data-binder-id]');
+            if (!tile) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const id = tile.dataset.binderId;
+            if (selectedBinders.has(id)) selectedBinders.delete(id);
+            else selectedBinders.add(id);
+            syncBinderSelect();
+        }, true);
+    }
+
+    function confirmDeleteBinders() {
+        const count = selectedBinders.size;
+        if (!count) return;
+        document.getElementById('deleteBindersSummary').textContent =
+            'Delete ' + count + ' binder' + (count === 1 ? '' : 's') + '?';
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('deleteBindersModal')).show();
+    }
+
+    function deleteBinders() {
+        const btn = document.getElementById('deleteBindersConfirm');
+        btn.disabled = true;
+        fetch('/collection_groups/delete', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ group_ids: Array.from(selectedBinders, Number) })
+        }).then(r => r.json()).then(function(d) {
+            btn.disabled = false;
+            if (!d.success) { alert(d.message || 'Could not delete the binders'); return; }
+            window.location.reload();
+        }).catch(function() { btn.disabled = false; alert('Could not delete the binders'); });
     }
 
     async function updateCollectionPrices() {
@@ -117,6 +182,9 @@
 
     const actions = window.mcActions;
     actions['filter-binders'] = () => filterBinders();
+    actions['toggle-binder-select'] = () => toggleBinderSelect();
+    actions['confirm-delete-binders'] = () => confirmDeleteBinders();
+    actions['delete-binders'] = () => deleteBinders();
     actions['update-prices'] = () => updateCollectionPrices();
     actions['go'] = el => (window.spaNavigate || (u => { location.href = u; }))(el.getAttribute('data-href'));
 })();

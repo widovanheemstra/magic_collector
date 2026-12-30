@@ -471,6 +471,22 @@ class SelectionRequest(BaseModel):
         return value
 
 
+class DeleteBindersRequest(BaseModel):
+    """``POST /collection_groups/delete``: the binders to delete in one go.
+
+    Repeated ids are dropped (order kept); at least one id, at most 1000.
+    """
+
+    model_config = ConfigDict(frozen=True, strict=True)
+
+    group_ids: list[int] = Field(min_length=1, max_length=MAX_SELECTION)
+
+    @field_validator("group_ids")
+    @classmethod
+    def _unique(cls, value: list[int]) -> list[int]:
+        return list(dict.fromkeys(value))
+
+
 class BinderSelectionRequest(SelectionRequest):
     """``POST /api/selection/binder``: an existing binder or the name of a new one."""
 

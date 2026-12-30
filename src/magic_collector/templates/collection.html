@@ -40,18 +40,33 @@
     <button class="mc-btn mc-btn-secondary" type="button" data-bs-toggle="modal" data-bs-target="#newGroupModal">
         <i data-lucide="plus" width="15" height="15"></i> New binder
     </button>
+    {% if binders %}
+    <button class="mc-btn mc-btn-secondary" type="button" data-action="toggle-binder-select" id="binderSelectToggle"
+            aria-pressed="false">
+        <i data-lucide="check-square" width="15" height="15"></i>
+        <span data-binder-select-label>Select</span>
+    </button>
+    <div class="mc-selection-bar" id="binderSelectBar" hidden>
+        <span class="mc-selection-count" id="binderSelectCount">0 selected</span>
+        <div class="mc-selection-actions">
+            <button type="button" class="mc-btn mc-btn-danger" data-action="confirm-delete-binders"
+                    id="binderDeleteButton" disabled>Delete binders</button>
+        </div>
+    </div>
+    {% endif %}
 </div>
 {% if binders %}
 {# Most recent first. Without ?binders=all, CSS shows two rows (three tiles on a phone). #}
 <div class="mc-binders-grid{% if not binders_all %} is-overview{% endif %}" id="bindersGrid">
     {% for g in binders %}
-    <a class="mc-binder-box" data-filter-name="{{ g.name|lower }}"
+    <a class="mc-binder-box" data-filter-name="{{ g.name|lower }}" data-binder-id="{{ g.id }}"
        href="{{ url_for('collection.view_collection_group', group_id=g.id) }}">
         {% if g.image_url and g.image_url.startswith(('/static/', 'http')) %}
         <span class="mc-binder-cover{% if g.image_url|full_card_image %} mc-cover-contain{% endif %}" data-bg="{{ g.image_url }}"></span>
         {% else %}
         <span class="mc-binder-cover mc-binder-cover-empty"></span>
         {% endif %}
+        <span class="mc-select-mark" aria-hidden="true">✓</span>
         <span class="mc-binder-name">{{ g.name }}</span>
         {{ image_credit(g) }}
         <span class="mc-binder-meta">{{ g.unique_count }} unique · {{ g.total_qty }} cards
@@ -118,6 +133,25 @@
 </table>
 </section>
 {% endif %}
+
+<div class="modal fade" id="deleteBindersModal" tabindex="-1" aria-labelledby="deleteBindersTitle">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-0">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title" id="deleteBindersTitle">Delete binders</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-2" id="deleteBindersSummary"></p>
+        <p class="mc-muted mb-0">This removes the binders and their membership. Your cards stay in My Collection.</p>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="mc-btn mc-btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="mc-btn mc-btn-danger" data-action="delete-binders" id="deleteBindersConfirm">Delete</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <div class="modal fade" id="newGroupModal" tabindex="-1">
   <div class="modal-dialog">

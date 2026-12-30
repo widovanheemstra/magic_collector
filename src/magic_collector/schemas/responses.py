@@ -248,6 +248,14 @@ class PreviewResponse(BaseModel):
     items: list[PreviewItem]
 
 
+class DeletedResponse(BaseModel):
+    """What a batch delete removed."""
+
+    success: bool = True
+    message: str
+    deleted: int
+
+
 class SelectionResultResponse(BaseModel):
     """What a selection action changed. Unused counts are left out of the JSON."""
 
