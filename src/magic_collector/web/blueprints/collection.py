@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from magic_collector import db
-from magic_collector.domain import perspectives
+from magic_collector.domain import perspectives, sorting
 from magic_collector.schemas.requests import (
     AddToCollectionRequest,
     BinderCardRequest,
@@ -154,16 +154,44 @@ def view_collection() -> ResponseReturnValue:
     if request.args.get("view") == "cards":
         return redirect(url_for("collection.view_owned_cards"))
     perspective = perspectives.perspective_or_default(request.args.get("by"))
+    sort, direction = sorting.parse_breakdown_sort(
+        request.args.get("sort"), request.args.get("dir"), perspective
+    )
+    binders_all = request.args.get("binders") == "all"
     context = collection.overview(
-        db.get_session(), current_currency(), perspective, owner=current_owner_id()
+        db.get_session(), current_currency(), perspective, sort, direction, owner=current_owner_id()
     )
     return render_template(
         "collection.html",
-        binders_all=request.args.get("binders") == "all",
+        binders_all=binders_all,
         overview_sizes=OVERVIEW_SIZES,
         perspective_labels=perspectives.PERSPECTIVE_LABELS,
+        sort_headers=_sort_headers(perspective, sort, direction, binders_all),
         **context,
     )
+
+
+def _sort_headers(
+    perspective: str, sort: str | None, direction: str, binders_all: bool
+) -> dict[str, dict[str, str]]:
+    """Per sortable column of the "By" table: its state and the link to the next one.
+
+    A header cycles ascending -> descending -> cleared (the default order).
+    """
+    headers = {}
+    for column in sorting.breakdown_columns(perspective):
+        next_sort, next_dir = sorting.next_breakdown_sort(column, sort, direction)
+        headers[column] = {
+            "state": direction if column == sort else "none",
+            "href": url_for(
+                "collection.view_collection",
+                by=None if perspective == "set" else perspective,
+                sort=next_sort,
+                dir=next_dir,
+                binders="all" if binders_all else None,
+            ),
+        }
+    return headers
 
 
 @bp.route("/collection/owned")

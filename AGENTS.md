@@ -89,7 +89,7 @@ This is a Flask app in the `src/magic_collector/` package (app factory `create_a
 
 **My Collection page.** `/collection/owned` shows the pool: `services/search.owned_cards_page` is the search page with owned forced on, rendered with the reusable `_card_grid.html` and `_pagination.html` macros (`docs/dev/frontend.md`). `/collection/<My Collection id>` redirects there.
 
-**Collection perspectives.** `/collection?by=set|rarity|type|color` splits the pool into rows (`services/collection.breakdown`); the bucketing, names and default order are pure rules in `domain/perspectives.py` (basic lands are a Land rarity tier; a card counts in each main type; one row per exact color identity). Rows link to `/collection/owned` with the matching search; the search's "Exact" color mode means the identity equals the selection.
+**Collection perspectives.** `/collection?by=set|rarity|type|color` splits the pool into rows (`services/collection.breakdown`); the bucketing, names and default order are pure rules in `domain/perspectives.py` (basic lands are a Land rarity tier; a card counts in each main type; one row per exact color identity). Rows link to `/collection/owned` with the matching search; the search's "Exact" color mode means the identity equals the selection. `?sort=<column>&dir=asc|desc` orders the rows (`domain/sorting.py`: `breakdown_columns`, `parse_breakdown_sort`, `next_breakdown_sort`, `sort_breakdown_rows`); each header links to the next state (asc → desc → cleared) and invalid values fall back to the default order.
 
 **Binder sorting.** `/collection/<binder_id>?sort=` takes `collector_number` (default), `color`, `rarity` or `price`; the rules are in `domain/sorting.py` (`sort_binder_cards`).
 

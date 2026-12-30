@@ -5,6 +5,19 @@
 
 {% block title %}Collection - Magic Collector{% endblock %}
 
+{# A sortable "By" table header: a link to the next state (asc -> desc -> cleared). #}
+{% macro sort_th(column, label, extra_class='') -%}
+{%- set h = sort_headers[column] -%}
+{%- set next_label = {'none': 'sort ascending', 'asc': 'sort descending', 'desc': 'clear sorting'}[h.state] -%}
+<th class="mc-sort-th {{ extra_class }}"{% if h.state == 'asc' %} aria-sort="ascending"{% elif h.state == 'desc' %} aria-sort="descending"{% endif %}>
+    <a class="mc-sort-link{% if h.state != 'none' %} is-sorted{% endif %}" href="{{ h.href }}"
+       title="{{ label }}: {{ next_label }}" aria-label="{{ label }}, {{ next_label }}" data-sort-column="{{ column }}" data-sort-state="{{ h.state }}">
+        {{- label -}}
+        <span class="mc-sort-icon" aria-hidden="true">{{ {'none': '⇅', 'asc': '▲', 'desc': '▼'}[h.state] }}</span>
+    </a>
+</th>
+{%- endmacro %}
+
 {% block content %}
 <div class="mc-page-head">
     <div>
@@ -110,14 +123,14 @@
         <tr>
             <th></th>
             {% if perspective == 'set' %}
-            <th>Set</th>
-            <th>Released</th>
-            <th>Owned <span class="mc-muted mc-normal">· most owned ▾</span></th>
+            {{ sort_th('name', 'Set') }}
+            {{ sort_th('released', 'Released') }}
+            {{ sort_th('owned', 'Owned') }}
             {% else %}
-            <th>{{ perspective_labels[perspective] }}</th>
-            <th>Cards</th>
+            {{ sort_th('name', perspective_labels[perspective]) }}
+            {{ sort_th('cards', 'Cards') }}
             {% endif %}
-            <th class="text-end">Value</th>
+            {{ sort_th('value', 'Value', 'text-end') }}
         </tr>
     </thead>
     <tbody>

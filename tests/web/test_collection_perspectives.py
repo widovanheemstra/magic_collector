@@ -67,7 +67,9 @@ def _rows(page):
 def _headers(page):
     thead = page.split('id="setsTable"', 1)[1].split("</thead>", 1)[0]
     return [
-        " ".join(re.sub(r"<[^>]+>", " ", h).split())
+        " ".join(
+            re.sub(r"<[^>]+>", " ", re.sub(r'<span class="mc-sort-icon".*?</span>', "", h)).split()
+        )
         for h in re.findall(r"<th[^>]*>(.*?)</th>", thead, re.S)
     ]
 
@@ -81,7 +83,7 @@ def _owned_names(client, href):
 def test_default_perspective_is_set_with_its_columns(client, world):
     page = client.get("/collection").get_data(as_text=True)
 
-    assert _headers(page)[1:4] == ["Set", "Released", "Owned · most owned ▾"]
+    assert _headers(page)[1:4] == ["Set", "Released", "Owned"]
     assert 'data-perspective="set"' in page
     # Most copies first: Test Set has 4 + 1 + 2, Other Set 2 + 1.
     assert [row[0] for row in _rows(page)] == ["tst", "xyz"]
@@ -215,3 +217,69 @@ def test_another_users_pool_does_not_show_in_any_perspective(client, seed, world
     for by in ("set", "rarity", "type", "color"):
         page = client.get(f"/collection?by={by}").get_data(as_text=True)
         assert 'id="setsTable"' not in page, by
+
+
+def _sort_links(page):
+    """``{column: (state, href)}`` of the sortable headers."""
+    thead = page.split('id="setsTable"', 1)[1].split("</thead>", 1)[0]
+    links = re.findall(
+        r'<a class="mc-sort-link[^"]*" href="([^"]+)"[^>]*'
+        r'data-sort-column="([^"]+)" data-sort-state="([^"]+)"',
+        thead,
+    )
+    return {col: (state, html_lib.unescape(href)) for href, col, state in links}
+
+
+def test_every_column_but_the_icon_is_sortable(client, world):
+    set_links = _sort_links(client.get("/collection").get_data(as_text=True))
+    assert list(set_links) == ["name", "released", "owned", "value"]
+    rarity_page = client.get("/collection?by=rarity").get_data(as_text=True)
+    assert list(_sort_links(rarity_page)) == ["name", "cards", "value"]
+    assert "<th></th>" in rarity_page  # the icon column header has no link
+
+
+def test_header_links_cycle_ascending_descending_cleared(client, world):
+    plain = _sort_links(client.get("/collection?by=rarity").get_data(as_text=True))
+    assert plain["value"] == ("none", "/collection?by=rarity&sort=value&dir=asc")
+
+    asc_page = client.get("/collection?by=rarity&sort=value&dir=asc").get_data(as_text=True)
+    asc = _sort_links(asc_page)
+    assert asc["value"] == ("asc", "/collection?by=rarity&sort=value&dir=desc")
+    assert asc["name"] == ("none", "/collection?by=rarity&sort=name&dir=asc")
+    assert 'aria-sort="ascending"' in asc_page
+
+    desc_page = client.get("/collection?by=rarity&sort=value&dir=desc").get_data(as_text=True)
+    assert _sort_links(desc_page)["value"] == ("desc", "/collection?by=rarity")
+    assert 'aria-sort="descending"' in desc_page
+
+
+def test_sorting_orders_the_rows(client, world):
+    def keys(qs):
+        return [row[0] for row in _rows(client.get(f"/collection?{qs}").get_data(as_text=True))]
+
+    # Values: common $1.75, uncommon $3.00, rare $3.00, mythic $1.00, land $2.00.
+    assert keys("by=rarity&sort=value&dir=asc") == ["mythic", "common", "land", "uncommon", "rare"]
+    assert keys("by=rarity&sort=value&dir=desc") == ["uncommon", "rare", "land", "common", "mythic"]
+    assert keys("by=rarity&sort=name&dir=asc") == ["common", "land", "mythic", "rare", "uncommon"]
+    assert keys("by=type&sort=cards&dir=desc")[0] == "Creature"
+    assert keys("by=rarity") == ["common", "uncommon", "rare", "mythic", "land"]  # cleared
+    # Sets by name, Z to A: "Test Set" before "Other Set".
+    assert keys("sort=name&dir=desc") == ["tst", "xyz"]
+    assert keys("sort=name&dir=asc") == ["xyz", "tst"]
+
+
+def test_invalid_sort_falls_back_to_the_default_order(client, world):
+    page = client.get("/collection?by=color&sort=released&dir=asc").get_data(as_text=True)
+    assert [row[0] for row in _rows(page)] == ["", "U", "R", "G", "UR"]
+    assert all(state == "none" for state, _ in _sort_links(page).values())
+
+
+def test_changing_perspective_resets_the_sort(client, world):
+    page = client.get("/collection?by=rarity&sort=value&dir=desc").get_data(as_text=True)
+    menu = page.split('aria-labelledby="perspectivePicker"', 1)[1].split("</ul>", 1)[0]
+    assert "sort=" not in menu and "dir=" not in menu
+
+
+def test_sort_links_keep_view_all_binders(client, world):
+    links = _sort_links(client.get("/collection?binders=all").get_data(as_text=True))
+    assert links["value"][1] == "/collection?sort=value&dir=asc&binders=all"

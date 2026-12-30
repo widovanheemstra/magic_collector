@@ -1981,3 +1981,11 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-rarity-special, .mc-rarity-bonus { background: linear-gradient(135deg, #c9a8e8, #6c3f99); }
 .mc-rarity-land { background: linear-gradient(135deg, #b8cf9a, #5e7a3a); }
 .mc-rarity-unknown { background: var(--sf); }
+
+/* Sortable "By" table headers: the whole label is the link; the icon shows
+   the state (⇅ default order, ▲ ascending, ▼ descending). */
+.mc-sort-link { color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.mc-sort-link:hover { color: var(--act); }
+.mc-sort-link:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.mc-sort-icon { font-size: .85em; color: var(--mu); opacity: .7; }
+.mc-sort-link.is-sorted .mc-sort-icon { color: var(--act); opacity: 1; }

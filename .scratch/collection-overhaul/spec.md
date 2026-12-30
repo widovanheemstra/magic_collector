@@ -1,6 +1,6 @@
 # Spec: Collection page overhaul — stats, binders section, perspectives, owned-cards page
 
-Status: ready-for-agent
+Status: done (tickets 01–06; owner browser checks pending)
 Branch: feature/collection-overhaul
 
 ## Problem Statement

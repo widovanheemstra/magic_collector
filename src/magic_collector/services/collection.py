@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from magic_collector.domain import perspectives
 from magic_collector.domain.card_images import card_id_from_image_url
 from magic_collector.domain.jsonfields import parse_json_or_none
-from magic_collector.domain.sorting import sort_binder_cards
+from magic_collector.domain.sorting import sort_binder_cards, sort_breakdown_rows
 from magic_collector.repositories import collection as repo
 from magic_collector.repositories import decks as decks_repo
 from magic_collector.services.card_views import card_view
@@ -311,13 +311,20 @@ def is_my_collection(session: Session, group_id: int, *, owner: int | None) -> b
 
 
 def overview(
-    session: Session, currency: str, perspective: str = "set", *, owner: int | None
+    session: Session,
+    currency: str,
+    perspective: str = "set",
+    sort: str | None = None,
+    direction: str = "asc",
+    *,
+    owner: int | None,
 ) -> dict[str, Any]:
     """Template context of ``/collection``: the stats, the binders and the "By" table.
 
     My Collection is the pool, not a binder: it feeds the stats and is left out
     of the binders. ``perspective`` picks the table rows (see
-    :func:`breakdown`). Counts and values come from the single pool only.
+    :func:`breakdown`); ``sort`` and ``direction`` order them (no sort: the
+    perspective's default order). Counts and values come from the single pool only.
     """
     default_id = repo.default_group_id(session, owner=owner)
     total_cards, _printings, total_unique = repo.pool_totals(session, owner=owner)
@@ -347,7 +354,9 @@ def overview(
     return {
         "binders": binders,
         "perspective": perspective,
-        "rows": breakdown(session, perspective, currency, owner=owner),
+        "rows": sort_breakdown_rows(
+            breakdown(session, perspective, currency, owner=owner), sort, direction
+        ),
         "total_cards": total_cards,
         "total_unique": total_unique,
         "total_collection_value": rows_value(
