@@ -40,7 +40,13 @@ from magic_collector.services.tile_images import TileImageRefused
 from magic_collector.web import limits
 from magic_collector.web.auth import current_owner_id
 from magic_collector.web.context import current_currency
-from magic_collector.web.uploads import UploadRejected, discard, prepared_upload, store
+from magic_collector.web.uploads import (
+    PreparedImage,
+    UploadRejected,
+    discard,
+    prepared_upload,
+    store,
+)
 from magic_collector.web.validation import (
     flash_invalid,
     flash_tile_refused,
@@ -277,9 +283,7 @@ def create_collection_group() -> ResponseReturnValue:
         flash_tile_refused(error)
         return redirect(url_for("collection.view_collection"))
     if image:
-        saved_url = store("binders", group_id, image)
-        with db.unit_of_work() as session:
-            collection.set_uploaded_binder_image(session, group_id, saved_url, owner=owner)
+        _store_binder_upload(group_id, image, owner=owner)
     return redirect(url_for("collection.view_collection_group", group_id=group_id))
 
 
@@ -332,17 +336,26 @@ def update_collection_group(group_id: int) -> ResponseReturnValue:
     owner = current_owner_id()
     try:
         with db.unit_of_work() as session:
-            collection.update_binder(session, group_id, form.name, form.image_url, owner=owner)
+            released = collection.update_binder(
+                session, group_id, form.name, form.image_url, owner=owner
+            )
     except BinderError:
         return _binder_missing()
     except TileImageRefused as error:
         flash_tile_refused(error)
         return redirect(back)
+    discard(released)
     if image:
-        saved_url = store("binders", group_id, image)
-        with db.unit_of_work() as session:
-            collection.set_uploaded_binder_image(session, group_id, saved_url, owner=owner)
+        _store_binder_upload(group_id, image, owner=owner)
     return redirect(back)
+
+
+def _store_binder_upload(group_id: int, image: PreparedImage, *, owner: int) -> None:
+    """Write a checked upload for a committed binder, then drop the image it replaced."""
+    saved_url = store("binders", group_id, image)
+    with db.unit_of_work() as session:
+        released = collection.set_uploaded_binder_image(session, group_id, saved_url, owner=owner)
+    discard(released)
 
 
 @bp.route("/collection_groups/<int:group_id>/delete", methods=["POST"])

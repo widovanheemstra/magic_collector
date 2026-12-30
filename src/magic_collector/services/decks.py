@@ -177,7 +177,11 @@ def set_card(
 
 
 def save_draft(session: Session, request: DraftDeckRequest, *, owner: int) -> DraftSavedResponse:
-    """Persist the unsaved template deck. Cards Scryfall does not know are dropped and reported."""
+    """Persist the unsaved template deck. Cards Scryfall does not know are dropped and reported.
+
+    Raises :class:`TileImageRefused` for an upload URL that is not the owner's.
+    """
+    tile_images.check_tile_url(session, request.image_url, owner=owner)
     merged: dict[tuple[str, bool], int] = {}
     for line in request.cards:
         name = normalize_card_name(line.name)
@@ -204,15 +208,20 @@ def save_draft(session: Session, request: DraftDeckRequest, *, owner: int) -> Dr
     )
 
 
-def save_form(session: Session, form: UpdateDeckForm, *, owner: int) -> DeckSavedResponse:
-    """Create or update a deck from the editor form.
+def save_form(
+    session: Session, form: UpdateDeckForm, *, owner: int
+) -> tuple[DeckSavedResponse, list[str]]:
+    """Create or update a deck from the editor form; also returns the upload URLs released.
 
     A header-only form updates name, description, format and image and leaves
     the cards. A form with card lists replaces the cards (or creates the deck);
     names Scryfall does not know are dropped and reported in ``missing_cards``.
+    Raises :class:`TileImageRefused` for an upload URL that is not the owner's.
+    The caller deletes the released files after the commit (``web/uploads.discard``).
     """
     if form.deck_id:
         require_deck(session, form.deck_id, owner)
+    tile_images.check_tile_url(session, form.image_url, owner=owner)
     if form.header_only:
         if form.deck_id is None:
             raise ServiceError("Deck ID is required")
@@ -224,8 +233,8 @@ def save_form(session: Session, form: UpdateDeckForm, *, owner: int) -> DeckSave
             format_name=form.format,
             owner=owner,
         )
-        repo.set_cover_from_url(session, form.deck_id, form.image_url, owner=owner)
-        return DeckSavedResponse(message="Deck updated", deck_id=form.deck_id)
+        released = _set_cover(session, form.deck_id, form.image_url, owner=owner)
+        return DeckSavedResponse(message="Deck updated", deck_id=form.deck_id), released
 
     main = parse_decklist_text(form.main_deck_text or "")
     side = parse_decklist_text(form.sideboard_text or "")
@@ -254,7 +263,7 @@ def save_form(session: Session, form: UpdateDeckForm, *, owner: int) -> DeckSave
             format_name=form.format,
             owner=owner,
         )
-    repo.set_cover_from_url(session, deck_id, form.image_url, owner=owner)
+    released = _set_cover(session, deck_id, form.image_url, owner=owner)
     repo.add_cards(
         session,
         deck_id,
@@ -263,15 +272,28 @@ def save_form(session: Session, form: UpdateDeckForm, *, owner: int) -> DeckSave
         owner=owner,
     )
     action = "updated" if form.deck_id else "created"
-    return DeckSavedResponse(
+    saved = DeckSavedResponse(
         message=f"Deck {action} successfully", deck_id=deck_id, missing_cards=missing
     )
+    return saved, released
 
 
-def set_uploaded_cover(session: Session, deck_id: int, image_url: str, *, owner: int) -> None:
-    """Use an uploaded image as the deck cover."""
+def set_uploaded_cover(session: Session, deck_id: int, image_url: str, *, owner: int) -> list[str]:
+    """Use the URL the app has just made for this deck's upload as its cover (not checked).
+
+    Only for the URL ``web/uploads.store`` returned; user input goes through
+    :func:`save_form` or :func:`save_draft`. Returns the upload URLs released.
+    """
     require_deck(session, deck_id, owner)
+    return _set_cover(session, deck_id, image_url, owner=owner)
+
+
+def _set_cover(session: Session, deck_id: int, image_url: str | None, *, owner: int) -> list[str]:
+    """Set a deck's cover from a URL; returns the upload URLs released by the change."""
+    deck = repo.get_deck(session, deck_id, owner=owner)
+    old_url = deck.image_url if deck else None
     repo.set_cover_from_url(session, deck_id, image_url, owner=owner)
+    return tile_images.released_uploads(session, [old_url] if old_url != image_url else [])
 
 
 def add_to_collection(session: Session, deck_id: int, *, owner: int) -> DeckCollectionResponse:

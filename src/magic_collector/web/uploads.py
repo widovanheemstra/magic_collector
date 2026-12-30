@@ -8,7 +8,7 @@ from flask import current_app, request
 from magic_collector.storage import uploads
 from magic_collector.storage.uploads import Kind, PreparedImage, UploadRejected
 
-__all__ = ["UploadRejected", "discard", "prepared_upload", "store"]
+__all__ = ["PreparedImage", "UploadRejected", "discard", "prepared_upload", "store"]
 
 log = logging.getLogger(__name__)
 

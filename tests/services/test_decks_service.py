@@ -32,7 +32,7 @@ def test_unknown_deck_is_a_service_error(session):
 def test_header_only_form_leaves_the_cards(session, sample_data):
     before = deck_pages.card_rows(session, sample_data.deck_id, owner=OWNER)
     form = UpdateDeckForm(deck_id=sample_data.deck_id, name="New name", description="d")
-    saved = decks.save_form(session, form, owner=OWNER)
+    saved, _released = decks.save_form(session, form, owner=OWNER)
     assert saved.deck_id == sample_data.deck_id
     assert len(deck_pages.card_rows(session, sample_data.deck_id, owner=OWNER)) == len(before)
 
@@ -44,7 +44,7 @@ def test_form_with_card_lists_creates_a_deck_and_reports_missing(session, sample
         main_deck_text="2 Ember Bolt\n1 Not A Real Card",
         sideboard_text="1 Tide Caller",
     )
-    saved = decks.save_form(session, form, owner=OWNER)
+    saved, _released = decks.save_form(session, form, owner=OWNER)
     assert saved.missing_cards == ["Not A Real Card"]
     names = {row["name"] for row in deck_pages.card_rows(session, saved.deck_id, owner=OWNER)}
     assert {"Ember Bolt", "Tide Caller"} <= names

@@ -236,43 +236,40 @@ def update_binder(
     image_url: str | None,
     *,
     owner: int,
-) -> None:
-    """Rename a binder and set its tile image.
+) -> list[str]:
+    """Rename a binder and set its tile image; returns the upload URLs it released.
 
     Raises :class:`TileImageRefused` for an upload URL that is not the owner's.
+    The caller deletes the released files after the commit (``web/uploads.discard``).
     """
     require_group(session, group_id, owner=owner)
     tile_images.check_tile_url(session, image_url, owner=owner)
     repo.rename_group(session, group_id, name, owner=owner)
-    _write_binder_image(session, group_id, image_url, owner=owner)
-
-
-def set_binder_image(session: Session, group_id: int, image_url: str | None, *, owner: int) -> None:
-    """Store a binder's tile image and, for a Scryfall image, the card it came from.
-
-    Raises :class:`TileImageRefused` for an upload URL that is not the owner's.
-    """
-    tile_images.check_tile_url(session, image_url, owner=owner)
-    _write_binder_image(session, group_id, image_url, owner=owner)
+    return _write_binder_image(session, group_id, image_url, owner=owner)
 
 
 def set_uploaded_binder_image(
     session: Session, group_id: int, image_url: str, *, owner: int
-) -> None:
+) -> list[str]:
     """Store the URL the app has just made for this binder's upload (not checked).
 
     Only for the URL ``web/uploads.store`` returned; user input goes through
-    :func:`set_binder_image`.
+    :func:`create_binder` or :func:`update_binder`. Returns the upload URLs it
+    released (the image it replaced, when no row uses that any more).
     """
-    _write_binder_image(session, group_id, image_url, owner=owner)
+    return _write_binder_image(session, group_id, image_url, owner=owner)
 
 
 def _write_binder_image(
     session: Session, group_id: int, image_url: str | None, *, owner: int
-) -> None:
+) -> list[str]:
+    """Set a binder's tile image (and its card); returns the upload URLs released."""
+    group = repo.get_group(session, group_id, owner=owner)
+    old_url = group.image_url if group else None
     repo.set_group_image(
         session, group_id, image_url, card_id_from_image_url(image_url), owner=owner
     )
+    return tile_images.released_uploads(session, [old_url] if old_url != image_url else [])
 
 
 def delete_binder(session: Session, group_id: int, *, owner: int) -> list[str]:

@@ -242,3 +242,205 @@ def test_a_file_that_cannot_be_removed_does_not_change_the_answer(
         == 0
     )
     assert "Could not delete released upload" in caplog.text
+
+
+# --- Ticket 02: decks refuse another user's upload -----------------------------------
+
+REFUSED_JSON = {
+    "field": "image_url",
+    "message": (
+        "must be a Scryfall card image (https://cards.scryfall.io/...) or an image you "
+        "uploaded: pick a card or upload an image instead"
+    ),
+}
+
+
+def deck_image(db, deck_id):
+    return db.execute("SELECT image_url FROM decks WHERE id=?", (deck_id,)).fetchone()[0]
+
+
+def other_user_id(db):
+    return db.execute("SELECT id FROM users WHERE username=?", (OTHER_USER,)).fetchone()[0]
+
+
+def test_another_users_upload_is_refused_on_a_deck_header_save(client, db, seed, stolen_url):
+    deck_id = seed.deck("Theirs", owner=other_user_id(db))
+    resp = client.post(
+        "/update_deck",
+        data={"deck_id": deck_id, "name": "Renamed", "header_only": "1", "image_url": stolen_url},
+    )
+    assert resp.status_code == 400
+    assert resp.get_json()["errors"] == [REFUSED_JSON]
+    assert db.execute("SELECT name FROM decks WHERE id=?", (deck_id,)).fetchone()[0] == "Theirs"
+    assert deck_image(db, deck_id) is None
+    assert client.get(stolen_url).status_code == 404
+
+
+def test_another_users_upload_is_refused_on_a_full_deck_save(client, db, seed, stolen_url):
+    deck_id = seed.deck("Theirs", owner=other_user_id(db))
+    resp = client.post(
+        "/update_deck",
+        data={"deck_id": deck_id, "name": "Renamed", "main_deck_text": "", "image_url": stolen_url},
+    )
+    assert resp.status_code == 400 and resp.get_json()["errors"] == [REFUSED_JSON]
+    assert deck_image(db, deck_id) is None
+    created = client.post(
+        "/update_deck", data={"name": "New", "main_deck_text": "", "image_url": stolen_url}
+    )
+    assert created.status_code == 400 and created.get_json()["errors"] == [REFUSED_JSON]
+    assert db.execute("SELECT COUNT(*) FROM decks WHERE name='New'").fetchone()[0] == 0
+
+
+def test_another_users_upload_is_refused_on_a_draft_save(client, db, stolen_url):
+    resp = client.post("/api/deck/save_draft", json={"name": "Draft", "image_url": stolen_url})
+    assert resp.status_code == 400 and resp.get_json()["errors"] == [REFUSED_JSON]
+    assert db.execute("SELECT COUNT(*) FROM decks").fetchone()[0] == 0
+    assert client.get(stolen_url).status_code == 404
+
+
+def test_a_made_up_upload_url_gets_the_same_deck_error(client, db, stolen_url):
+    missing = stolen_url.rsplit("-", 1)[0] + "-0123456789abcdef.png"
+    for url in (stolen_url, missing):
+        resp = client.post("/api/deck/save_draft", json={"name": "Draft", "image_url": url})
+        assert resp.status_code == 400 and resp.get_json()["errors"] == [REFUSED_JSON]
+
+
+def test_resaving_your_deck_with_its_upload_url_keeps_the_cover(client, db):
+    deck_id, url = upload_deck(client, db)
+    header = client.post(
+        "/update_deck",
+        data={"deck_id": deck_id, "name": "Renamed", "header_only": "1", "image_url": url},
+    )
+    full = client.post(
+        "/update_deck",
+        data={"deck_id": deck_id, "name": "Renamed", "main_deck_text": "", "image_url": url},
+    )
+    assert header.status_code == 200 and full.status_code == 200
+    assert deck_image(db, deck_id) == url
+    assert client.get(url).status_code == 200
+
+
+def test_your_uploads_can_move_between_binders_and_decks(client, db, seed):
+    _group_id, binder_url = upload_binder(client, db)
+    _deck_id, deck_url = upload_deck(client, db)
+    draft = client.post("/api/deck/save_draft", json={"name": "Draft", "image_url": binder_url})
+    assert draft.status_code == 200
+    assert deck_image(db, draft.get_json()["deck_id"]) == binder_url
+    other_binder = seed.binder("Second")
+    client.post(
+        f"/collection_groups/{other_binder}/update", data={"name": "Second", "image_url": deck_url}
+    )
+    assert binder_image(db, other_binder) == deck_url
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://cards.scryfall.io/art_crop/front/1/2/12345678-1234-1234-1234-123456789abc.jpg", ""],
+)
+def test_scryfall_and_empty_deck_covers_are_still_accepted(client, db, seed, url):
+    deck_id = seed.deck("Plain")
+    resp = client.post(
+        "/update_deck",
+        data={"deck_id": deck_id, "name": "Plain", "header_only": "1", "image_url": url},
+    )
+    assert resp.status_code == 200
+    assert deck_image(db, deck_id) == (url or None)
+
+
+# --- Ticket 04: a replaced upload goes when no row uses it ---------------------------
+
+SCRYFALL_ART = (
+    "https://cards.scryfall.io/art_crop/front/1/2/12345678-1234-1234-1234-123456789abc.jpg"
+)
+
+
+@pytest.mark.parametrize("new_url", [SCRYFALL_ART, ""])
+def test_replacing_a_binder_upload_removes_the_file(client, db, upload_dir, new_url):
+    group_id, _url = upload_binder(client, db)
+    client.post(
+        f"/collection_groups/{group_id}/update", data={"name": "Mine", "image_url": new_url}
+    )
+    assert binder_image(db, group_id) == (new_url or None)
+    assert stored_names(upload_dir) == []
+
+
+@pytest.mark.parametrize("header_only", [True, False])
+@pytest.mark.parametrize("new_url", [SCRYFALL_ART, ""])
+def test_replacing_a_deck_cover_upload_removes_the_file(
+    client, db, upload_dir, new_url, header_only
+):
+    deck_id, _url = upload_deck(client, db)
+    data = {"deck_id": deck_id, "name": "Deck", "image_url": new_url}
+    data.update({"header_only": "1"} if header_only else {"main_deck_text": ""})
+    assert client.post("/update_deck", data=data).status_code == 200
+    assert deck_image(db, deck_id) == (new_url or None)
+    assert stored_names(upload_dir) == []
+
+
+def test_a_new_deck_upload_replaces_the_old_file(client, db, upload_dir):
+    deck_id, old_url = upload_deck(client, db)
+    resp = client.post(
+        "/update_deck",
+        data={
+            "deck_id": deck_id,
+            "name": "Deck",
+            "header_only": "1",
+            "image_url": old_url,
+            "image_file": (io.BytesIO(image_bytes()), "t.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 200
+    new_url = deck_image(db, deck_id)
+    assert new_url != old_url
+    assert only_file_is(upload_dir, new_url)
+
+
+def test_a_new_upload_keeps_a_file_another_row_still_shares(client, db, seed, upload_dir):
+    group_id, shared_url = upload_binder(client, db)  # binder-<group_id>-....png
+    second = seed.binder("Second")
+    client.post(
+        f"/collection_groups/{second}/update", data={"name": "Second", "image_url": shared_url}
+    )
+    client.post(
+        f"/collection_groups/{group_id}/update",
+        data={"name": "Mine", "image_file": (io.BytesIO(image_bytes()), "t.png")},
+        content_type="multipart/form-data",
+    )
+    assert binder_image(db, second) == shared_url
+    assert client.get(shared_url).status_code == 200
+    assert len(stored_names(upload_dir)) == 2
+
+
+def test_a_file_shared_with_another_row_stays_when_one_row_replaces_it(
+    client, db, seed, upload_dir
+):
+    deck_id, url = upload_deck(client, db)
+    group_id = seed.binder("Shares")
+    client.post(f"/collection_groups/{group_id}/update", data={"name": "Shares", "image_url": url})
+    client.post(
+        "/update_deck",
+        data={"deck_id": deck_id, "name": "Deck", "header_only": "1", "image_url": SCRYFALL_ART},
+    )
+    assert only_file_is(upload_dir, url)
+    client.post(f"/collection_groups/{group_id}/update", data={"name": "Shares", "image_url": ""})
+    assert stored_names(upload_dir) == []
+
+
+def test_a_failed_replace_keeps_the_old_file(client, db, upload_dir, monkeypatch):
+    from magic_collector.repositories import collection as collection_repo
+
+    group_id, url = upload_binder(client, db)
+    set_group_image = collection_repo.set_group_image
+
+    def write_then_fail(*args, **kwargs):
+        set_group_image(*args, **kwargs)
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(collection_repo, "set_group_image", write_then_fail)
+    resp = client.post(
+        f"/collection_groups/{group_id}/update", data={"name": "Mine", "image_url": SCRYFALL_ART}
+    )
+    assert resp.status_code == 500
+    assert binder_image(db, group_id) == url
+    assert only_file_is(upload_dir, url)

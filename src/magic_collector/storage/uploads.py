@@ -110,18 +110,15 @@ def _prefix(kind: Kind, entity_id: int) -> str:
 def save_image(root: str, kind: Kind, entity_id: int, image: PreparedImage) -> str:
     """Store ``image`` for a binder or deck and return its URL (``/uploads/...``).
 
-    Earlier uploads of the same binder or deck are removed. The name is
-    generated, never taken from the upload, so a browser cache never shows the
-    old image.
+    The name is generated, never taken from the upload, so a browser cache
+    never shows the old image. Earlier files are left alone: another row may
+    still use one. The service releases the replaced URL and the blueprint
+    deletes it after the commit (``services/tile_images``, ``web/uploads.discard``).
     """
     folder = Path(root) / kind
     folder.mkdir(parents=True, exist_ok=True)
-    prefix = _prefix(kind, entity_id)
-    name = f"{prefix}{secrets.token_hex(8)}.{image.extension}"
+    name = f"{_prefix(kind, entity_id)}{secrets.token_hex(8)}.{image.extension}"
     (folder / name).write_bytes(image.data)
-    for old in folder.iterdir():
-        if old.name.startswith(prefix) and old.name != name:
-            old.unlink(missing_ok=True)
     return f"{URL_PREFIX}{kind}/{name}"
 
 
