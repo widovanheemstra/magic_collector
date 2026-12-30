@@ -225,7 +225,7 @@ class BulkAddRequest(BaseModel):
 # --- Search ------------------------------------------------------------------------------
 
 _TOKEN_SPLIT = re.compile(r"[,\s]+")
-RARITIES = ("common", "uncommon", "rare", "mythic")
+RARITIES = ("common", "uncommon", "rare", "mythic", "special", "bonus")
 COLOR_CODES = ("W", "U", "B", "R", "G", "C")
 SEARCH_PAGE_SIZE = 60
 

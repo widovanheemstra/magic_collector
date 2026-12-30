@@ -29,15 +29,18 @@ def like_pattern(text: str) -> str:
 def color_filter_parts(colors: Sequence[str], color_mode: str) -> tuple[list[str], list[str], bool]:
     """Describe a colour-identity filter as ``(included, excluded, colorless_only)``.
 
-    Exact mode is AND: every selected WUBRG colour must be in the identity, and
-    selecting C adds the requirement that the identity is empty. Commander mode
-    is subset: every colour NOT selected is excluded, so colourless cards fit
-    any selection.
+    Exact mode: the identity is exactly the selection, so every selected WUBRG
+    colour is required and every other colour excluded; C alone means an empty
+    identity. Commander mode is subset: every colour NOT selected is excluded,
+    so colourless cards fit any selection. No selection filters nothing.
     """
+    if not colors:
+        return [], [], False
     wubrg = [color for color in colors if color != "C"]
+    excluded = [color for color in COLOR_ORDER if color not in wubrg]
     if color_mode == "commander":
-        return [], [color for color in COLOR_ORDER if color not in wubrg], False
-    return wubrg, [], "C" in colors
+        return [], excluded, False
+    return wubrg, excluded, "C" in colors
 
 
 def _qty(is_foil: bool) -> ColumnElement[int]:

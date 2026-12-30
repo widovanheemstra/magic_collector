@@ -83,7 +83,7 @@
                 {% endfor %}
             </div>
 
-            <label class="mc-switch" title="Exact: card must have every selected color. Any: card identity fits within the selection.">
+            <label class="mc-switch" title="Exact: the card has exactly the selected colors. Any: the card&#39;s colors fit within the selection.">
                 <span class="mc-switch-opt">Exact</span>
                 <input type="checkbox" name="color_mode" value="commander" {% if _color_mode == 'commander' %}checked{% endif %}
                        role="switch" aria-label="Color mode: Exact or Any">

@@ -107,7 +107,8 @@ def test_colour_modes(session, seed):
     seed.card("Red", color_identity=["R"])
     seed.card("Gold", color_identity=["R", "G"])
     seed.card("Clear", color_identity=[])
-    assert _names(session, colors="R") == ["Gold", "Red"]
+    assert _names(session, colors="R") == ["Red"]  # exact: identity is just R
+    assert _names(session, colors="R,G") == ["Gold"]
     assert sorted(_names(session, colors="R", color_mode="commander")) == ["Clear", "Red"]
     assert _names(session, colors="C") == ["Clear"]
 

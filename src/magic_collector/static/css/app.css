@@ -1955,3 +1955,30 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 /* Log out in the phone tab bar: the form must not add its own box. */
 .mc-tab-form { display: contents; }
 .mc-tab-form .mc-tab { width: 100%; font: inherit; font-size: 9px; }
+
+/* ── Collection "By ⌄ <perspective>" table ───────────────────────────── */
+/* The perspective word is a dropdown that reads as part of the heading. */
+.mc-by-heading { display: flex; align-items: baseline; gap: .3em; }
+.mc-by-toggle {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 1px dashed var(--ln);
+  padding: 0;
+  cursor: pointer;
+}
+.mc-by-toggle:hover, .mc-by-toggle[aria-expanded="true"] { color: var(--act); border-bottom-color: var(--act); }
+.mc-by-toggle:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.mc-by-toggle.dropdown-toggle::after { vertical-align: .2em; margin-left: .3em; border-top-width: .28em; border-right-width: .28em; border-left-width: .28em; }
+.mc-by-picker .dropdown-menu { font-family: var(--font-body); font-size: 14px; font-weight: 400; }
+.mc-by-picker .dropdown-item.active, .mc-by-picker .dropdown-item:active { background: var(--ac); color: var(--onac); }
+
+.mc-rarity-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--ln); vertical-align: middle; }
+.mc-rarity-common { background: #2b2b2b; }
+.mc-rarity-uncommon { background: linear-gradient(135deg, #e6eef2, #8ea4b0); }
+.mc-rarity-rare { background: linear-gradient(135deg, #f3dc92, #b5912f); }
+.mc-rarity-mythic { background: linear-gradient(135deg, #f7a35a, #c3401c); }
+.mc-rarity-special, .mc-rarity-bonus { background: linear-gradient(135deg, #c9a8e8, #6c3f99); }
+.mc-rarity-land { background: linear-gradient(135deg, #b8cf9a, #5e7a3a); }
+.mc-rarity-unknown { background: var(--sf); }

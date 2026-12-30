@@ -91,46 +91,82 @@
 <p class="mc-muted mt-2 mb-0" id="binderFilterEmpty" hidden>No binders match.</p>
 </section>
 
-{% if set_rows %}
+{% if rows %}
 <section class="mc-section" aria-labelledby="setsHeading">
 <div class="mc-section-head">
-    <h2 class="mc-h2 mb-0" id="setsHeading">By set</h2>
+    <h2 class="mc-h2 mb-0 mc-by-heading" id="setsHeading">
+        By
+        <span class="dropdown mc-by-picker">
+            <button type="button" class="mc-by-toggle dropdown-toggle" id="perspectivePicker"
+                    data-bs-toggle="dropdown" aria-expanded="false"
+                    aria-label="Perspective: {{ perspective_labels[perspective] }}">{{ perspective_labels[perspective] }}</button>
+            <ul class="dropdown-menu rounded-0" aria-labelledby="perspectivePicker">
+                {% for key, label in perspective_labels.items() %}
+                <li><a class="dropdown-item{% if key == perspective %} active{% endif %}"
+                       {% if key == perspective %}aria-current="true"{% endif %}
+                       href="{{ url_for('collection.view_collection', by=None if key == 'set' else key, binders='all' if binders_all else None) }}">{{ label }}</a></li>
+                {% endfor %}
+            </ul>
+        </span>
+    </h2>
 </div>
-<table class="mc-table mc-set-table" id="setsTable">
+<table class="mc-table mc-set-table" id="setsTable" data-perspective="{{ perspective }}">
     <thead>
         <tr>
             <th></th>
+            {% if perspective == 'set' %}
             <th>Set</th>
             <th>Released</th>
             <th>Owned <span class="mc-muted mc-normal">· most owned ▾</span></th>
+            {% else %}
+            <th>{{ perspective_labels[perspective] }}</th>
+            <th>Cards</th>
+            {% endif %}
             <th class="text-end">Value</th>
         </tr>
     </thead>
     <tbody>
-        {% for s in set_rows %}
-        {% set pct = (s.owned_unique / s.card_count * 100)|round|int if s.card_count else 100 %}
-        <tr data-action="go" data-href="{{ url_for('catalog.view_cards_by_set', set_code=s.code) }}?owned=1" class="mc-row-click">
+        {% for row in rows %}
+        <tr{% if row.params %} data-action="go" data-href="{{ url_for('collection.view_owned_cards', **row.params) }}" class="mc-row-click"{% endif %}
+            data-row-key="{{ row.key }}">
             <td>
-                {% if s.icon_svg_uri %}
-                <img src="{{ s.icon_svg_uri }}" alt="" class="mc-set-icon" width="18" height="18">
+                {% if perspective == 'set' %}
+                    {% if row.icon_svg_uri %}
+                    <img src="{{ row.icon_svg_uri }}" alt="" class="mc-set-icon" width="18" height="18">
+                    {% endif %}
+                {% elif perspective == 'rarity' %}
+                <span class="mc-rarity-dot mc-rarity-{{ row.key or 'unknown' }}" aria-hidden="true"></span>
+                {% elif perspective == 'color' %}
+                <span class="mc-mana mc-nowrap">{{ row.symbols|mana_symbols }}</span>
                 {% endif %}
             </td>
+            {% if perspective == 'set' %}
+            {% set pct = (row.owned_unique / row.card_count * 100)|round|int if row.card_count else 100 %}
             <td>
-                <strong>{{ s.name }}</strong>
-                <span class="mc-muted ms-2">{{ s.code }}</span>
+                <strong>{{ row.name }}</strong>
+                <span class="mc-muted ms-2">{{ row.code }}</span>
             </td>
-            <td class="mc-muted">{{ (s.released_at or '')[:10] }}</td>
+            <td class="mc-muted">{{ (row.released_at or '')[:10] }}</td>
             <td>
                 <div class="d-flex align-items-center gap-2">
                     <div class="mc-progress flex-grow-1"><span data-pct-width="{{ pct }}"></span></div>
-                    <span class="mc-muted mc-nowrap">{{ s.owned_unique }} / {{ s.card_count }}</span>
+                    <span class="mc-muted mc-nowrap">{{ row.owned_unique }} / {{ row.card_count }}</span>
                 </div>
             </td>
-            <td class="text-end">{% if s.value %}{{ currency_symbol }}{{ "%.2f"|format(s.value) }}{% endif %}</td>
+            {% else %}
+            <td><strong>{{ row.name }}</strong></td>
+            <td class="mc-muted mc-nowrap">{{ "{:,}".format(row.unique) }} unique · {{ "{:,}".format(row.total) }} cards</td>
+            {% endif %}
+            <td class="text-end">{% if row.value %}{{ currency_symbol }}{{ "%.2f"|format(row.value) }}{% endif %}</td>
         </tr>
         {% endfor %}
     </tbody>
 </table>
+{% if perspective == 'type' %}
+<p class="mc-muted mt-2 mb-0">A card with more than one card type counts in each of its types.</p>
+{% elif perspective == 'rarity' %}
+<p class="mc-muted mt-2 mb-0">Basic lands count as Land, not as Common.</p>
+{% endif %}
 </section>
 {% endif %}
 

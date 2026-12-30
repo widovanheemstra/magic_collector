@@ -10,12 +10,24 @@ Set keeps its columns; the others show icon, Name, Cards (unique · total), Valu
 
 **Blocked by:** 02, 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Dropdown of links, selected word looks like heading text
-- [ ] Domain functions for type extraction, Land tier, color naming/order, with `tests/domain/` tests
-- [ ] Each perspective's rows, columns and default order (web tests)
-- [ ] Row links open `/collection/owned` with the right filters, Set rows included
-- [ ] Glossary terms used consistently (Perspective, Sets covered)
+- [x] Dropdown of links, selected word looks like heading text
+- [x] Domain functions for type extraction, Land tier, color naming/order, with `tests/domain/` tests
+- [x] Each perspective's rows, columns and default order (web tests)
+- [x] Row links open `/collection/owned` with the right filters, Set rows included
+- [x] Glossary terms used consistently (Perspective, Sets covered)
 
 ## Comments
+
+### 2026-12-30 — decision: Exact colors means exact
+
+The search's Exact color mode was "has at least these colors", so a W+U link also listed Esper and five-color cards. Owner's choice: Exact now means the identity equals the selection, on `/search` and `/collection/owned` (`repositories/search.color_filter_parts`); Any (Commander subset) is unchanged. `RARITIES` in the search also accepts `special` and `bonus` so those rows can link.
+
+### 2026-12-30 — completed
+
+- `domain/perspectives.py`: perspectives and labels, `rarity_tier` (basic land → land), `main_types` (every face, Tribal → Kindred, else Other), `color_key` / `color_name` (all 32 combinations) / `color_order` / `color_symbols`, and the default orders. Tests: `tests/domain/test_perspectives.py`.
+- `services/collection.breakdown(session, perspective, currency, owner=)` returns rows with `key`, `name`, `unique`, `total`, `value` and `params` (the owned-page search; None for Other). `overview()` takes the perspective and returns `rows`.
+- `/collection?by=`: heading "By ⌄ <label>" as a Bootstrap dropdown of plain links (keeps `binders=all`); Set keeps its columns; the others show icon (rarity dot or mana symbols), name, "N unique · M cards" and value, with a note for Rarity and Card type. Set rows now open `/collection/owned?set=<code>`.
+- Tests: `tests/web/test_collection_perspectives.py` (13), search color tests updated to exact semantics.
+- `uv run pytest --cov` → 670 passed, 92.9 %; ruff, mypy clean. Browser check by the owner still to do (dropdown look, dots, symbols).

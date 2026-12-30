@@ -187,10 +187,10 @@ def test_color_pips_are_multiselect_with_a_selected_state_and_colorless(client, 
     assert 'name="colors" value="W" checked' not in html
 
 
-def test_exact_color_mode_ands_all_selected_colors(client, seed, sample_data):
+def test_exact_color_mode_matches_the_identity_exactly(client, seed, sample_data):
     _seed_storm_captain(seed)
 
-    both = client.get(
+    izzet = client.get(
         "/search",
         query_string=[
             ("colors", "R"),
@@ -198,22 +198,22 @@ def test_exact_color_mode_ands_all_selected_colors(client, seed, sample_data):
             ("color_mode", "exact"),
         ],
     ).get_data(as_text=True)
-    assert "Storm Captain" in both
-    assert "Ember Bolt" not in both
-    assert "Tide Caller" not in both
-    assert "Steel Guardian" not in both
-    assert "1 result · via SQLite" in both
+    assert "Storm Captain" in izzet
+    assert "Ember Bolt" not in izzet
+    assert "Tide Caller" not in izzet
+    assert "Steel Guardian" not in izzet
+    assert "1 result · via SQLite" in izzet
 
     red = client.get("/search", query_string={"colors": "R", "color_mode": "exact"}).get_data(
         as_text=True
     )
-    # Exact/AND means "has every selected color": multicolor identities that
-    # include R still match a single R selection.
+    # Exact means the identity is exactly the selection: the U/R Storm
+    # Captain is not a mono-red card.
     assert "Ember Bolt" in red
-    assert "Storm Captain" in red
+    assert "Storm Captain" not in red
     assert "Tide Caller" not in red
     assert "Steel Guardian" not in red
-    assert "2 results · via SQLite" in red
+    assert "1 result · via SQLite" in red
 
 
 def test_commander_color_mode_accepts_identity_subset_of_selection(client, seed, sample_data):

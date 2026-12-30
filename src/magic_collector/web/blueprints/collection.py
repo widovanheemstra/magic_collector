@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from magic_collector import db
+from magic_collector.domain import perspectives
 from magic_collector.schemas.requests import (
     AddToCollectionRequest,
     BinderCardRequest,
@@ -152,11 +153,15 @@ def view_collection() -> ResponseReturnValue:
     """
     if request.args.get("view") == "cards":
         return redirect(url_for("collection.view_owned_cards"))
-    context = collection.overview(db.get_session(), current_currency(), owner=current_owner_id())
+    perspective = perspectives.perspective_or_default(request.args.get("by"))
+    context = collection.overview(
+        db.get_session(), current_currency(), perspective, owner=current_owner_id()
+    )
     return render_template(
         "collection.html",
         binders_all=request.args.get("binders") == "all",
         overview_sizes=OVERVIEW_SIZES,
+        perspective_labels=perspectives.PERSPECTIVE_LABELS,
         **context,
     )
 

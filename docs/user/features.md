@@ -13,7 +13,7 @@ Card, set and search pages are public. Everything else needs a login, unless the
 
 ## Collection and binders
 
-- **My Collection** holds every copy you own, split into foil and non-foil. The collection page opens with boxes for your cards (total and unique), the collection value and the number of binders. Below them, the **Binders** section shows your most recent binders, two rows on a wide screen and three on a phone ("View all" shows the rest), a **New binder** button, a box to filter binders by name, and **Select**: pick binders, then **Delete N binders** removes them in one go (your cards stay in My Collection). The table of the sets you cover follows. Select the cards box to open **My Collection** (`/collection/owned`): every card you own in a grid, 60 per page, with the advanced search at the top, quantity steppers on each card (hover a card; they are off in selection mode) and selection mode.
+- **My Collection** holds every copy you own, split into foil and non-foil. The collection page opens with boxes for your cards (total and unique), the collection value and the number of binders. Below them, the **Binders** section shows your most recent binders, two rows on a wide screen and three on a phone ("View all" shows the rest), a **New binder** button, a box to filter binders by name, and **Select**: pick binders, then **Delete N binders** removes them in one go (your cards stay in My Collection). The **By ⌄** table follows: choose the perspective in its heading. **Set** (the default) lists the sets you cover with how much of each you own; **Rarity** (basic lands count as their own Land tier), **Card type** (a card with several types counts in each) and **Color identity** (one row per exact color combination, e.g. Azorius) show unique cards, copies and value. Select a row to open those cards in My Collection. Select the cards box to open **My Collection** (`/collection/owned`): every card you own in a grid, 60 per page, with the advanced search at the top, quantity steppers on each card (hover a card; they are off in selection mode) and selection mode.
 - A **binder** is a hand-picked view over My Collection: adding a card to a binder does not add a copy. Removing the last copy of a card removes it from every binder too.
 - **Add cards** (sidebar button) pastes a list of cards, previews the matches and adds them to a binder.
 - **Update prices** refreshes the prices of the cards you own; cards refreshed in the last 24 hours are skipped.
@@ -38,7 +38,7 @@ A binder or deck tile can show:
 
 ## Search
 
-**Advanced search** looks through the local card database: free text over name, type and rules text, and filters for name, type, colours (with a Commander identity mode), rarity, set, mana value, price, abilities and "owned only" (needs a login). Results are paged. Quick find (⌘K / Ctrl+K in the sidebar) jumps to a card by name.
+**Advanced search** looks through the local card database: free text over name, type and rules text, and filters for name, type, colours (**Exact**: the card has exactly the selected colours; **Any**: its colours fit within the selection, as for a Commander deck), rarity, set, mana value, price, abilities and "owned only" (needs a login). Results are paged. Quick find (⌘K / Ctrl+K in the sidebar) jumps to a card by name.
 
 ## Settings
 
