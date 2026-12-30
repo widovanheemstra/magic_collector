@@ -21,7 +21,13 @@ from magic_collector.services.tile_images import TileImageRefused
 from magic_collector.web import limits
 from magic_collector.web.auth import current_owner_id
 from magic_collector.web.context import current_currency
-from magic_collector.web.uploads import UploadRejected, discard, prepared_upload, store
+from magic_collector.web.uploads import (
+    PreparedImage,
+    UploadRejected,
+    discard,
+    prepared_upload,
+    store,
+)
 from magic_collector.web.validation import (
     json_body,
     json_errors,
@@ -221,9 +227,10 @@ def update_deck() -> ResponseReturnValue:
         image = prepared_upload()
     except UploadRejected as exc:
         return service_failure(ServiceError(f"Image not saved: {exc}"))
+    owner = current_owner_id()
     try:
         with db.unit_of_work() as session:
-            result, released = decks.save_form(session, form, owner=current_owner_id())
+            result, released = decks.save_form(session, form, owner=owner)
     except TileImageRefused as error:
         return json_tile_refused(error)
     except ServiceError as error:
@@ -232,10 +239,13 @@ def update_deck() -> ResponseReturnValue:
     if image and result.deck_id is not None:
         # The image was checked before the save and is written only after the
         # deck is committed, so a failed save never leaves an orphan file.
-        saved_url = store("decks", result.deck_id, image)
-        with db.unit_of_work() as session:
-            released = decks.set_uploaded_cover(
-                session, result.deck_id, saved_url, owner=current_owner_id()
-            )
-        discard(released)
+        _store_deck_upload(result.deck_id, image, owner=owner)
     return result.model_dump()
+
+
+def _store_deck_upload(deck_id: int, image: PreparedImage, *, owner: int) -> None:
+    """Write a checked upload for a committed deck, then drop the cover it replaced."""
+    saved_url = store("decks", deck_id, image)
+    with db.unit_of_work() as session:
+        released = decks.set_uploaded_cover(session, deck_id, saved_url, owner=owner)
+    discard(released)

@@ -293,7 +293,7 @@ def _set_cover(session: Session, deck_id: int, image_url: str | None, *, owner: 
     deck = repo.get_deck(session, deck_id, owner=owner)
     old_url = deck.image_url if deck else None
     repo.set_cover_from_url(session, deck_id, image_url, owner=owner)
-    return tile_images.released_uploads(session, [old_url] if old_url != image_url else [])
+    return tile_images.released_by_replacing(session, old_url, image_url)
 
 
 def add_to_collection(session: Session, deck_id: int, *, owner: int) -> DeckCollectionResponse:

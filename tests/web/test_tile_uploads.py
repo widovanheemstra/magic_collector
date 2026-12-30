@@ -444,3 +444,37 @@ def test_a_failed_replace_keeps_the_old_file(client, db, upload_dir, monkeypatch
     assert resp.status_code == 500
     assert binder_image(db, group_id) == url
     assert only_file_is(upload_dir, url)
+
+
+def test_a_new_binder_with_a_reused_id_keeps_the_shared_file(client, db, seed, upload_dir):
+    shares = seed.binder("Shares")
+    group_id, shared_url = upload_binder(client, db, "Gone")  # binder-<group_id>-....png
+    client.post(
+        f"/collection_groups/{shares}/update", data={"name": "Shares", "image_url": shared_url}
+    )
+    client.post(f"/collection_groups/{group_id}/delete")
+    new_id, _new_url = upload_binder(client, db, "New")
+    assert new_id == group_id  # SQLite hands out the freed id again: same file name prefix
+    assert binder_image(db, shares) == shared_url
+    assert client.get(shared_url).status_code == 200
+    assert len(stored_names(upload_dir)) == 2
+
+
+def test_a_failed_deck_cover_change_keeps_the_old_file(client, db, upload_dir, monkeypatch):
+    from magic_collector.repositories import decks as decks_repo
+
+    deck_id, url = upload_deck(client, db)
+    set_deck_image = decks_repo.set_deck_image
+
+    def write_then_fail(*args, **kwargs):
+        set_deck_image(*args, **kwargs)
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(decks_repo, "set_deck_image", write_then_fail)
+    resp = client.post(
+        "/update_deck",
+        data={"deck_id": deck_id, "name": "Deck", "header_only": "1", "image_url": SCRYFALL_ART},
+    )
+    assert resp.status_code == 500
+    assert deck_image(db, deck_id) == url
+    assert only_file_is(upload_dir, url)

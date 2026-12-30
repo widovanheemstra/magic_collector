@@ -269,7 +269,7 @@ def _write_binder_image(
     repo.set_group_image(
         session, group_id, image_url, card_id_from_image_url(image_url), owner=owner
     )
-    return tile_images.released_uploads(session, [old_url] if old_url != image_url else [])
+    return tile_images.released_by_replacing(session, old_url, image_url)
 
 
 def delete_binder(session: Session, group_id: int, *, owner: int) -> list[str]:

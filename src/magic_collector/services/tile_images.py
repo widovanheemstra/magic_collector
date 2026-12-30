@@ -44,6 +44,11 @@ def check_tile_url(session: Session, url: str | None, *, owner: int | None) -> N
         raise TileImageRefused
 
 
+def released_by_replacing(session: Session, old_url: str | None, new_url: str | None) -> list[str]:
+    """The upload URLs released by replacing ``old_url`` with ``new_url`` (none when unchanged)."""
+    return released_uploads(session, [old_url] if old_url != new_url else [])
+
+
 def released_uploads(session: Session, urls: Iterable[str | None]) -> list[str]:
     """The upload URLs from ``urls`` that no binder or deck of any user uses any more.
 
