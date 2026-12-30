@@ -38,6 +38,15 @@ self.addEventListener('activate', function (event) {
     );
 });
 
+function dropOtherVersions(cache, url) {
+    return cache.keys().then(function (keys) {
+        return Promise.all(keys.filter(function (key) {
+            var other = new URL(key.url);
+            return other.pathname === url.pathname && other.search !== url.search;
+        }).map(function (key) { return cache.delete(key); }));
+    });
+}
+
 function isStatic(url) {
     return url.origin === self.location.origin && url.pathname.indexOf('/static/') === 0;
 }
@@ -58,17 +67,25 @@ self.addEventListener('fetch', function (event) {
     if (!isStatic(url)) return;                      // /api/, /uploads/ ...: network only
 
     // Static files: answer from the cache, refresh it in the background.
+    // Pages link static files with ?v=<version>, so a changed file has a new
+    // URL and is fetched; its older versions are dropped from the cache.
+    // Offline, any cached version of the file will do.
     event.respondWith(caches.open(CACHE).then(function (cache) {
         return cache.match(request).then(function (cached) {
             var network = fetch(request).then(function (response) {
-                if (response.ok) cache.put(request, response.clone());
+                if (response.ok) {
+                    cache.put(request, response.clone());
+                    dropOtherVersions(cache, url);
+                }
                 return response;
             });
             if (cached) {
                 event.waitUntil(network.catch(function () {}));
                 return cached;
             }
-            return network;
+            return network.catch(function () {
+                return cache.match(request, { ignoreSearch: true });
+            });
         });
     }));
 });

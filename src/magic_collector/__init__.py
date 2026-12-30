@@ -14,7 +14,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     import logging
 
     from magic_collector import db, migrate
-    from magic_collector.web import auth, errors, headers, limits, security
+    from magic_collector.web import auth, errors, headers, limits, security, static_versions
 
     settings = settings or Settings()
     configure_logging(settings.log_level)
@@ -27,6 +27,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     limits.init_app(app, settings)
     errors.init_app(app)
     auth.init_app(app)
+    static_versions.init_app(app)
 
     db.init_app(app, settings)
     if not migrate.is_current(settings.database_url):

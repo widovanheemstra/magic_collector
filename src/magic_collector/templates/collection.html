@@ -46,13 +46,8 @@
         <i data-lucide="check-square" width="15" height="15"></i>
         <span data-binder-select-label>Select</span>
     </button>
-    <div class="mc-selection-bar" id="binderSelectBar" hidden>
-        <span class="mc-selection-count" id="binderSelectCount">0 selected</span>
-        <div class="mc-selection-actions">
-            <button type="button" class="mc-btn mc-btn-danger" data-action="confirm-delete-binders"
-                    id="binderDeleteButton" disabled>Delete binders</button>
-        </div>
-    </div>
+    <button type="button" class="mc-btn mc-btn-danger" data-action="confirm-delete-binders"
+            id="binderDeleteButton" hidden disabled>Delete 0 binders</button>
     {% endif %}
 </div>
 {% if binders %}

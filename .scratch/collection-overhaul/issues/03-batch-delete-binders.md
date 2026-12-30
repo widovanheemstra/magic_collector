@@ -21,3 +21,8 @@
 - `/collection`: a **Select** button in the Binders tools row; in select mode a tile click selects instead of opening (capture listener in `pages/collection.js`), unselected tiles grey out, and every binder shows (`.is-selecting` lifts the overview limit). The bar's "Delete N binders" opens `#deleteBindersModal`; Delete posts and reloads.
 - Tests: `tests/web/test_binder_batch_delete.py` (7) and a new row in the `test_ownership.py` attack list.
 - Browser check by the owner still to do.
+
+### 2026-12-30 — owner feedback: greying and checkmark missing, bar box
+
+- Root cause of the missing grey / checkmark: not the CSS rules, but a stale `app.css`. The service worker answers `/static/` cache-first, and SPA navigation keeps the stylesheet of the first full load, so the browser ran the new JS with the old CSS. Fix: `web/static_versions.py` adds `?v=<mtime>` to every `url_for('static', ...)`; `sw.js` drops older versions of a file and falls back to any cached version offline. Tests in `test_static_assets.py`; `conftest.script_tag` / `_LOCAL_SCRIPT` accept the version.
+- The selection bar box is gone: select mode shows only a "Delete N binders" button (hidden outside select mode, disabled at 0).

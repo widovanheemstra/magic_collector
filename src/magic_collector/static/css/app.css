@@ -699,7 +699,6 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 .mc-binders-grid.is-selecting .mc-binder-box.is-selected { outline: 3px solid var(--ac); outline-offset: 2px; }
 .mc-binders-grid.is-selecting .mc-binder-box.is-selected .mc-select-mark { display: flex; font-size: 48px; }
 .mc-binders-grid.is-selecting + .mc-binders-more { display: none; }
-.mc-section-tools .mc-selection-bar { flex-grow: 1; padding: 4px 12px; }
 .mc-binders-more { margin-top: 10px; }
 .mc-binders-more a {
   display: inline-flex;

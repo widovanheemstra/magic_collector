@@ -28,7 +28,6 @@
 
     function syncBinderSelect() {
         const toggle = document.getElementById('binderSelectToggle');
-        const bar = document.getElementById('binderSelectBar');
         const count = selectedBinders.size;
         binderGrid.classList.toggle('is-selecting', selectingBinders);
         binderGrid.querySelectorAll('[data-binder-id]').forEach(function(tile) {
@@ -37,9 +36,8 @@
         toggle.setAttribute('aria-pressed', selectingBinders ? 'true' : 'false');
         toggle.classList.toggle('mc-btn-primary', selectingBinders);
         toggle.querySelector('[data-binder-select-label]').textContent = selectingBinders ? 'Done selecting' : 'Select';
-        bar.hidden = !selectingBinders;
-        document.getElementById('binderSelectCount').textContent = count + ' selected';
         const del = document.getElementById('binderDeleteButton');
+        del.hidden = !selectingBinders;
         del.disabled = count === 0;
         del.textContent = 'Delete ' + count + ' binder' + (count === 1 ? '' : 's');
     }

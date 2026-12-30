@@ -85,3 +85,24 @@ def test_advanced_search_tiles_form_a_grid_and_keep_card_aspect_ratio(app_css):
     image = _css_rule(app_css, ".mc-adv-card-img")
     assert "aspect-ratio: 488 / 680" in image
     assert "width: 200px" in image
+
+
+def test_static_urls_carry_the_file_version(client):
+    """A changed CSS or JS file gets a new URL, so no cache serves the old one."""
+    import os
+    import re
+
+    from conftest import _APP
+
+    html = client.get("/").get_data(as_text=True)
+    match = re.search(r'href="/static/css/app\.css\?v=(\d+)"', html)
+    assert match
+    css = os.path.join(_APP.static_folder, "css", "app.css")
+    assert int(match.group(1)) == int(os.stat(css).st_mtime)
+    assert re.search(r'src="/static/js/core\.js\?v=\d+"', html)
+
+
+def test_service_worker_drops_old_versions_and_falls_back_offline(anon_client):
+    source = anon_client.get("/sw.js").get_data(as_text=True)
+    assert "dropOtherVersions(cache, url)" in source
+    assert "ignoreSearch: true" in source

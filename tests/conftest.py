@@ -216,7 +216,7 @@ def db():
     conn.close()
 
 
-_LOCAL_SCRIPT = re.compile(r'<script\b[^>]*\bsrc="(/static/[^"]+\.js)"')
+_LOCAL_SCRIPT = re.compile(r'<script\b[^>]*\bsrc="(/static/[^"]+\.js)(?:\?v=\d+)?"')
 
 
 def with_scripts(client, url):
@@ -231,8 +231,8 @@ def with_scripts(client, url):
 
 
 def script_tag(name):
-    """The deferred <script> tag base.html renders for static/js/<name>."""
-    return f'<script defer src="/static/js/{name}"></script>'
+    """The start of the deferred <script> tag rendered for static/js/<name> (``?v=`` follows)."""
+    return f'<script defer src="/static/js/{name}?v='
 
 
 _STAT_BOX = re.compile(

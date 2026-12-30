@@ -86,7 +86,9 @@ def test_collection_page_offers_select_mode_and_confirmation(client, sample_data
     favorites = sample_data.binder_ids["favorites"]
 
     assert 'data-action="toggle-binder-select"' in html
-    assert 'id="binderSelectBar" hidden' in html
+    # Only the delete button, hidden until select mode, with the count in its text.
+    assert 'id="binderSelectBar"' not in html
+    assert 'id="binderDeleteButton" hidden disabled>Delete 0 binders<' in html
     assert 'data-action="confirm-delete-binders"' in html
     assert f'data-binder-id="{favorites}"' in html
     assert 'id="deleteBindersModal"' in html
