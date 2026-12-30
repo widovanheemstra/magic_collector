@@ -4,6 +4,19 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Collection overhaul
+
+- **Collection page** opens with stat boxes (cards · unique, value, binders), then a **Binders** section, then a **By ⌄** table. The page subtitle and the "Binders & sets / All cards" toggle are gone.
+- **Binders**: My Collection is no longer shown as a binder. The overview shows two rows of binders (three under each other on a phone), with "View all" when more exist. The filter box matches binder names only and sits with **New binder** in the section. **Select** mode deletes several binders at once; cards stay in My Collection.
+- **By ⌄ table**: choose the perspective (Set, Rarity, Card type, Color identity) from the heading. Basic lands are their own Land rarity; a card with several types counts in each; colour identity has one row per exact combination. Every column but the icon sorts ascending, descending, then back to the default order. Rows open the matching cards in My Collection.
+- **My Collection** (`/collection/owned`): every owned card in a 60-per-page grid with the advanced search on top, quantity steppers on each tile (off in selection mode) and selection mode. The old My Collection binder URL and `?view=cards` redirect here; its binder sort, list view and "Make deck" are not on the new page.
+- **Selection mode**: new **Remove from collection** takes one copy of each selected card (non-foil first, else foil). **Delete from collection** still removes every copy.
+- **Search**: the **Exact** colour mode now means the card has exactly the selected colours (it used to mean "at least these colours"). Special and bonus rarities are accepted as filters.
+- **Static files** are linked with `?v=<version>`, so a changed stylesheet or script is never served stale by the service worker or the in-app navigation.
+- Home combines total and unique cards in one stat box.
+
+### Restructure and harden
+
 The "restructure and harden" release: the app moved from one large `app.py` to a layered package, follows the Scryfall and Wizards rules, and is safe to run for more than one person.
 
 ### Upgrade notes

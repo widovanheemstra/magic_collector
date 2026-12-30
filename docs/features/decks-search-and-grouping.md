@@ -80,7 +80,7 @@ drives the layout of the page.
 **Design.**
 
 - Replace the static `List` label with a List / Cards toggle
-  (`mc-seg`, same pattern as the Collection page's Binders/All-cards toggle).
+  (`mc-seg`, the segmented-control pattern of the binder page's Grid/List toggle).
 - `?view=list` (default) keeps the current table, including the per-row actions
   (+ / −, move to main/sideboard, remove).
 - `?view=cards` renders the same groups as a grid of card images

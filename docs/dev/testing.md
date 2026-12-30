@@ -22,7 +22,7 @@ Run everything with `uv run pytest`; one file with `uv run pytest tests/web/test
 - `seed`: `seed.set`, `card`, `user`, `binder`, `my_collection`, `quantity`, `deck`. Owned rows belong to the test user unless you pass `owner=`.
 - `sample_data`: two sets, three cards, My Collection and a "Favorites" binder with foil and non-foil copies, and one deck.
 - `db`: a sqlite3 connection for asserting rows. `session`: an SQLAlchemy session for service tests. `upload_dir`: an empty upload folder.
-- Helpers: `with_scripts(client, url)` returns a page with the source of its scripts; `script_tag(name)`.
+- Helpers: `with_scripts(client, url)` returns a page with the source of its scripts; `script_tag(name)` is the start of a page's `<script>` tag (static URLs end in `?v=<mtime>`, so test with `in`); `stat_boxes(html)` returns the Home and Collection stat boxes as `{label: number}`, e.g. `stat_boxes(html)["cards · 3 unique"] == "7"`.
 
 `tests/web/test_accounts.py` requests every route anonymously, and `tests/web/test_ownership.py` aims every owned route at another user's ids: add a new route to `PUBLIC_ENDPOINTS` only when it must be public.
 
