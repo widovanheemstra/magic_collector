@@ -17,16 +17,24 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from magic_collector import db
+from magic_collector.domain import perspectives, sorting
 from magic_collector.schemas.requests import (
     AddToCollectionRequest,
     BinderCardRequest,
     BinderForm,
     BulkAddRequest,
+    DeleteBindersRequest,
     ResolveCardsRequest,
+    SearchQuery,
     UpdateQuantityRequest,
 )
-from magic_collector.schemas.responses import AddedResponse, MessageResponse, QuantityResponse
-from magic_collector.services import bulk_add, collection, price_refresh
+from magic_collector.schemas.responses import (
+    AddedResponse,
+    DeletedResponse,
+    MessageResponse,
+    QuantityResponse,
+)
+from magic_collector.services import bulk_add, collection, price_refresh, search
 from magic_collector.services.collection import SORT_MODES, VIEW_STYLES, BinderError
 from magic_collector.web import limits
 from magic_collector.web.auth import current_owner_id
@@ -40,6 +48,11 @@ from magic_collector.web.validation import (
 )
 
 bp = Blueprint("collection", __name__)
+
+# Binder tiles the /collection overview shows per screen width (two rows of
+# 6 / 5 / 4 columns, three tiles on a phone); the CSS hides the rest. Keep in
+# step with the .mc-binders-grid.is-overview rules in app.css.
+OVERVIEW_SIZES = (12, 10, 8, 3)
 
 
 # --- Quantities -------------------------------------------------------------------
@@ -134,24 +147,70 @@ def update_collection_prices() -> ResponseReturnValue:
 
 @bp.route("/collection")
 def view_collection() -> ResponseReturnValue:
-    """Collection overview: binders and the by-set table, or every owned card (``?view=cards``)."""
-    view_mode = request.args.get("view", "groups")
-    if view_mode not in ("groups", "cards"):
-        view_mode = "groups"
+    """Collection overview: the stats, the binders and the by-set table.
+
+    The old "All cards" view (``?view=cards``) is now ``/collection/owned``.
+    """
+    if request.args.get("view") == "cards":
+        return redirect(url_for("collection.view_owned_cards"))
+    perspective = perspectives.perspective_or_default(request.args.get("by"))
+    sort, direction = sorting.parse_breakdown_sort(
+        request.args.get("sort"), request.args.get("dir"), perspective
+    )
+    binders_all = request.args.get("binders") == "all"
     context = collection.overview(
-        db.get_session(), current_currency(), view_mode, owner=current_owner_id()
+        db.get_session(), current_currency(), perspective, sort, direction, owner=current_owner_id()
     )
     return render_template(
         "collection.html",
-        view_mode=view_mode,
-        binders_all=request.args.get("binders") == "all",
+        binders_all=binders_all,
+        overview_sizes=OVERVIEW_SIZES,
+        perspective_labels=perspectives.PERSPECTIVE_LABELS,
+        sort_headers=_sort_headers(perspective, sort, direction, binders_all),
         **context,
     )
 
 
+def _sort_headers(
+    perspective: str, sort: str | None, direction: str, binders_all: bool
+) -> dict[str, dict[str, str]]:
+    """Per sortable column of the "By" table: its state and the link to the next one.
+
+    A header cycles ascending -> descending -> cleared (the default order).
+    """
+    headers = {}
+    for column in sorting.breakdown_columns(perspective):
+        next_sort, next_dir = sorting.next_breakdown_sort(column, sort, direction)
+        headers[column] = {
+            "state": direction if column == sort else "none",
+            "href": url_for(
+                "collection.view_collection",
+                by=None if perspective == "set" else perspective,
+                sort=next_sort,
+                dir=next_dir,
+                binders="all" if binders_all else None,
+            ),
+        }
+    return headers
+
+
+@bp.route("/collection/owned")
+def view_owned_cards() -> ResponseReturnValue:
+    """Every card in the pool: the advanced search over owned cards, paginated."""
+    context = search.owned_cards_page(
+        db.get_session(),
+        SearchQuery.from_args(request.args),
+        current_currency(),
+        owner=current_owner_id(),
+    )
+    return render_template("collection_owned.html", **context)
+
+
 @bp.route("/collection/<int:group_id>")
 def view_collection_group(group_id: int) -> ResponseReturnValue:
-    """All cards of one binder (My Collection is the whole pool)."""
+    """All cards of one binder; My Collection is the pool and lives at ``/collection/owned``."""
+    if collection.is_my_collection(db.get_session(), group_id, owner=current_owner_id()):
+        return redirect(url_for("collection.view_owned_cards"))
     sort_mode = request.args.get("sort", "collector_number")
     if sort_mode not in SORT_MODES:
         sort_mode = "collector_number"
@@ -286,6 +345,20 @@ def delete_collection_group(group_id: int) -> ResponseReturnValue:
     except BinderError as error:
         return service_failure(error)
     return MessageResponse(success=True, message="Group deleted").model_dump()
+
+
+@bp.route("/collection_groups/delete", methods=["POST"])
+def delete_collection_groups() -> ResponseReturnValue:
+    """Delete the selected binders in one go. Pool ownership is never changed."""
+    try:
+        body = DeleteBindersRequest.model_validate(json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    with db.unit_of_work() as session:
+        deleted = collection.delete_binders(session, body.group_ids, owner=current_owner_id())
+    return DeletedResponse(
+        deleted=deleted, message=f"Deleted {deleted} binder{'s' if deleted != 1 else ''}"
+    ).model_dump()
 
 
 # --- Bulk add ----------------------------------------------------------------------------

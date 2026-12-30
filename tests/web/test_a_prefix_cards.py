@@ -263,7 +263,7 @@ def test_collection_value_and_tiles_use_twin_price_for_null_price_a_card(
     collection_html = client.get("/collection").get_data(as_text=True)
     assert "$9.78" in collection_html
 
-    group_html = client.get(f"/collection/{seed.my_collection()}").get_data(as_text=True)
+    group_html = client.get("/collection/owned").get_data(as_text=True)
     assert "$4.89" in group_html  # unit price on the card row
     assert "$9.78" in group_html  # line/total value
 

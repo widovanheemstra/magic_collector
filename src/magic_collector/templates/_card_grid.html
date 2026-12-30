@@ -1,0 +1,22 @@
+{#
+  Reusable grid of card tiles (`_card_tile.html`).
+
+  Import it with context, so the tiles see `currency_symbol`:
+    {% from "_card_grid.html" import card_grid with context %}
+
+  cards      the CardView dicts to show
+  grid_id    the element id (selection mode looks the grid up by it)
+  link_from  the `from` parameter of the card detail link (sets its back link)
+  cols       the data-cols value (columns on wide screens)
+  show_add   show the quick add button on each tile
+  show_steppers  show the pool quantity steppers (bind static/js/quantity-steppers.js)
+  link_args  extra parameters for the card detail link
+#}
+{% macro card_grid(cards, grid_id, link_from, cols=6, show_add=false, show_steppers=false, link_args={}) -%}
+<div class="mc-grid mc-grid-cards" id="{{ grid_id }}" data-cols="{{ cols }}">
+    {% for card in cards %}
+    {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from=link_from, **link_args) %}
+    {% include "_card_tile.html" %}
+    {% endfor %}
+</div>
+{%- endmacro %}

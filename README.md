@@ -5,10 +5,10 @@ A web app to collect, value, organise and build decks with Magic: The Gathering 
 ## What it does
 
 - **Sets and cards**: browse every set, its cards, prices and legalities; refresh data from Scryfall.
-- **Collection**: one pool of owned cards with foil and non-foil quantities and a collection value in USD or EUR. Binders are hand-picked views over that pool, so a card is never counted twice.
+- **Collection**: one pool of owned cards with foil and non-foil quantities and a collection value in USD or EUR. Binders are hand-picked views over that pool, so a card is never counted twice. Split the pool by set, rarity, card type or colour identity, and browse or search every owned card on the My Collection page.
 - **Decks**: a deck builder with main deck and sideboard, grouping by type, colour, mana value or name, a mana curve, format warnings and "what do I still need".
 - **Search**: free text and structured filters (colours, rarity, mana value, price, abilities, owned only).
-- **Selection mode**: pick cards on a set, search or binder page and add them to the collection, a binder or a deck in one go.
+- **Selection mode**: pick cards on a set, search or My Collection page and add them to (or remove them from) the collection, a binder or a deck in one go.
 - **Accounts**: each user has their own collection, binders, decks and settings. For use on your own computer there is a no-login single-user mode.
 
 More in [docs/user/features.md](docs/user/features.md).

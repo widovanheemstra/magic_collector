@@ -16,10 +16,10 @@ from typing import Any, Literal
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from magic_collector.domain import perspectives
 from magic_collector.domain.card_images import card_id_from_image_url
 from magic_collector.domain.jsonfields import parse_json_or_none
-from magic_collector.domain.sorting import sort_binder_cards
-from magic_collector.domain.views import CardView
+from magic_collector.domain.sorting import sort_binder_cards, sort_breakdown_rows
 from magic_collector.repositories import collection as repo
 from magic_collector.repositories import decks as decks_repo
 from magic_collector.services.card_views import card_view
@@ -255,6 +255,21 @@ def delete_binder(session: Session, group_id: int, *, owner: int) -> None:
     repo.delete_group(session, group_id, owner=owner)
 
 
+def delete_binders(session: Session, group_ids: list[int], *, owner: int) -> int:
+    """Delete several binders and their membership; returns how many were deleted.
+
+    My Collection, binders that are gone and other users' binders are skipped
+    without an error, as :func:`delete_binder` treats a missing binder. Pool
+    ownership is never changed.
+    """
+    deleted = 0
+    for group_id in group_ids:
+        if repo.is_custom_binder(session, group_id, owner=owner):
+            repo.delete_group(session, group_id, owner=owner)
+            deleted += 1
+    return deleted
+
+
 # --- Views --------------------------------------------------------------------------
 
 
@@ -290,80 +305,152 @@ def sidebar_context(session: Session, *, owner: int | None) -> dict[str, Any]:
     }
 
 
-def overview(
-    session: Session, currency: str, view_mode: str, *, owner: int | None
-) -> dict[str, Any]:
-    """Template context of ``/collection``: binders and the by-set table, or every owned card.
+def is_my_collection(session: Session, group_id: int, *, owner: int | None) -> bool:
+    """Whether ``group_id`` is the owner's My Collection (the pool, not a binder)."""
+    return group_id == repo.default_group_id(session, owner=owner)
 
-    Counts and values come from the single pool only.
+
+def overview(
+    session: Session,
+    currency: str,
+    perspective: str = "set",
+    sort: str | None = None,
+    direction: str = "asc",
+    *,
+    owner: int | None,
+) -> dict[str, Any]:
+    """Template context of ``/collection``: the stats, the binders and the "By" table.
+
+    My Collection is the pool, not a binder: it feeds the stats and is left out
+    of the binders. ``perspective`` picks the table rows (see
+    :func:`breakdown`); ``sort`` and ``direction`` order them (no sort: the
+    perspective's default order). Counts and values come from the single pool only.
     """
     default_id = repo.default_group_id(session, owner=owner)
     total_cards, _printings, total_unique = repo.pool_totals(session, owner=owner)
-    pool_value = rows_value(session, repo.pool_value_rows(session, owner=owner), currency)
 
     binders: list[dict[str, Any]] = []
-    set_rows: list[dict[str, Any]] = []
-    all_cards: list[CardView] = []
-    total_collection_value = pool_value
-
-    if view_mode == "groups":
-        for group_id, name, image_url, image_card_id, image_artist in repo.list_binders(
-            session, recent_first=True, owner=owner
-        ):
-            if group_id == default_id:
-                total_qty, unique_count, value = total_cards, total_unique, pool_value
-            else:
-                total_qty, unique_count = repo.binder_stats(session, group_id, owner=owner)
-                value = rows_value(
+    for group_id, name, image_url, image_card_id, image_artist in repo.list_binders(
+        session, recent_first=True, owner=owner
+    ):
+        if group_id == default_id:
+            continue
+        total_qty, unique_count = repo.binder_stats(session, group_id, owner=owner)
+        binders.append(
+            {
+                "id": group_id,
+                "name": name,
+                "image_url": image_url,
+                "image_card_id": image_card_id,
+                "image_artist": image_artist,
+                "unique_count": unique_count,
+                "total_qty": total_qty,
+                "value": rows_value(
                     session, repo.binder_value_rows(session, group_id, owner=owner), currency
-                )
-            binders.append(
-                {
-                    "id": group_id,
-                    "name": name,
-                    "image_url": image_url,
-                    "image_card_id": image_card_id,
-                    "image_artist": image_artist,
-                    "unique_count": unique_count,
-                    "total_qty": total_qty,
-                    "value": value,
-                }
-            )
-        for code, name, icon, released, card_count, owned_unique, owned_qty in repo.sets_covered(
-            session, owner=owner
-        ):
-            set_rows.append(
-                {
-                    "code": code,
-                    "name": name,
-                    "icon_svg_uri": icon,
-                    "released_at": released,
-                    "card_count": card_count,
-                    "owned_unique": owned_unique,
-                    "owned_qty": owned_qty,
-                    "value": rows_value(
-                        session,
-                        repo.pool_value_rows(session, set_code=code, owner=owner),
-                        currency,
-                    ),
-                }
-            )
-    else:
-        all_cards = [
-            card_view(session, card, regular, foil, currency)
-            for card, regular, foil in repo.pool_cards(session, owner=owner)
-        ]
-        total_collection_value = sum(c["line_total"] for c in all_cards)
+                ),
+            }
+        )
 
     return {
         "binders": binders,
-        "set_rows": set_rows,
-        "all_cards": all_cards,
+        "perspective": perspective,
+        "rows": sort_breakdown_rows(
+            breakdown(session, perspective, currency, owner=owner), sort, direction
+        ),
         "total_cards": total_cards,
         "total_unique": total_unique,
-        "total_collection_value": total_collection_value,
-        "default_group_id": default_id,
+        "total_collection_value": rows_value(
+            session, repo.pool_value_rows(session, owner=owner), currency
+        ),
+        "binder_count": len(binders),
     }
+
+
+def breakdown(
+    session: Session, perspective: str, currency: str, *, owner: int | None
+) -> list[dict[str, Any]]:
+    """The rows of the "By" table, in the perspective's default order.
+
+    Every row has ``key``, ``name``, ``unique`` (cards), ``total`` (copies),
+    ``value`` and ``params``: the ``/collection/owned`` search that lists the
+    row's cards, or None when no search can (the Other card type). Set rows
+    add ``code``, ``icon_svg_uri``, ``released_at``, ``card_count`` and
+    ``owned_unique``. Only rows with owned cards appear.
+    """
+    if perspective == "set":
+        return _set_rows(session, currency, owner=owner)
+
+    rows: dict[str, dict[str, Any]] = {}
+    for card, regular, foil in repo.pool_cards(session, owner=owner):
+        value = rows_value(
+            session,
+            [(card.name, card.prices, regular, False), (card.name, card.prices, foil, True)],
+            currency,
+        )
+        if perspective == "rarity":
+            keys = [perspectives.rarity_tier(card.rarity, card.type_line)]
+        elif perspective == "type":
+            keys = perspectives.main_types(card.type_line)
+        else:
+            identity = parse_json_or_none(card.color_identity) or []
+            keys = [perspectives.color_key(identity)]
+        for key in keys:
+            row = rows.setdefault(key, _bucket_row(perspective, key))
+            row["unique"] += 1
+            row["total"] += regular + foil
+            row["value"] += value
+    if perspective == "rarity":
+        return sorted(rows.values(), key=lambda row: perspectives.rarity_order(row["key"]))
+    if perspective == "type":
+        return sorted(rows.values(), key=lambda row: perspectives.type_order(row["key"]))
+    return sorted(rows.values(), key=lambda row: perspectives.color_order(row["key"]))
+
+
+def _bucket_row(perspective: str, key: str) -> dict[str, Any]:
+    """An empty rarity, type or color row with its name and owned-cards search."""
+    params: dict[str, str] | None
+    if perspective == "rarity":
+        name = perspectives.rarity_label(key)
+        params = {"type": "Basic Land"} if key == "land" else ({"rarity": key} if key else None)
+    elif perspective == "type":
+        name = key
+        params = None if key == perspectives.OTHER_TYPE else {"type": key}
+    else:
+        name = perspectives.color_name(key)
+        params = {"colors": ",".join(key) or "C", "color_mode": "exact"}
+    row: dict[str, Any] = {"key": key, "name": name, "unique": 0, "total": 0, "value": 0.0}
+    row["params"] = params
+    if perspective == "color":
+        row["symbols"] = perspectives.color_symbols(key)
+    return row
+
+
+def _set_rows(session: Session, currency: str, *, owner: int | None) -> list[dict[str, Any]]:
+    """The set perspective: every set in the pool, most copies first."""
+    rows: list[dict[str, Any]] = []
+    for code, name, icon, released, card_count, owned_unique, owned_qty in repo.sets_covered(
+        session, owner=owner
+    ):
+        rows.append(
+            {
+                "key": code,
+                "name": name,
+                "code": code,
+                "icon_svg_uri": icon,
+                "released_at": released,
+                "card_count": card_count,
+                "owned_unique": owned_unique,
+                "unique": owned_unique,
+                "total": owned_qty,
+                "value": rows_value(
+                    session,
+                    repo.pool_value_rows(session, set_code=code, owner=owner),
+                    currency,
+                ),
+                "params": {"set": code},
+            }
+        )
+    return rows
 
 
 def binder_detail(

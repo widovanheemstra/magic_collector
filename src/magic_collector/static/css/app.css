@@ -644,11 +644,44 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 }
 @media (max-width: 1439.98px) { .mc-binders-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 1279.98px) { .mc-binders-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 767.98px)  { .mc-binders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767.98px)  { .mc-binders-grid { grid-template-columns: minmax(0, 1fr); } }
 
-/* The 5-recent overview always fits one row and scales with the screen;
-   higher specificity than the responsive rules above, by design. */
-.mc-binders-grid.is-recent { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+/* Collection page sections: stats, then Binders, then the "By" table.
+   Every section has the same space above it. */
+.mc-section { margin-top: 36px; }
+.mc-section-head { margin-bottom: 12px; }
+.mc-section-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+@media (max-width: 767.98px) {
+  .mc-section-tools .mc-search { flex: 1 1 auto; width: auto; }
+}
+
+/* Binders overview: two full rows on wide screens (12 / 10 / 8 tiles at
+   6 / 5 / 4 columns), three tiles under each other on a phone. Filtering
+   or ?binders=all shows every tile. "View all" shows only when tiles are
+   hidden at the current width (the server adds .has-more-N when there
+   are more than N binders). */
+.mc-binders-grid.is-overview:not(.is-filtering):not(.is-selecting) > .mc-binder-box:nth-child(n+13) { display: none; }
+.mc-binders-more { display: none; }
+.mc-binders-more.has-more-12 { display: block; }
+@media (max-width: 1439.98px) {
+  .mc-binders-grid.is-overview:not(.is-filtering):not(.is-selecting) > .mc-binder-box:nth-child(n+11) { display: none; }
+  .mc-binders-more.has-more-10 { display: block; }
+}
+@media (max-width: 1279.98px) {
+  .mc-binders-grid.is-overview:not(.is-filtering):not(.is-selecting) > .mc-binder-box:nth-child(n+9) { display: none; }
+  .mc-binders-more.has-more-8 { display: block; }
+}
+@media (max-width: 767.98px) {
+  .mc-binders-grid.is-overview:not(.is-filtering):not(.is-selecting) > .mc-binder-box:nth-child(n+4) { display: none; }
+  .mc-binders-more.has-more-3 { display: block; }
+}
+.mc-binders-grid.is-filtering + .mc-binders-more { display: none; }
 
 .mc-binder-box {
   border: 1px solid var(--ln);
@@ -658,6 +691,14 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   flex-direction: column;
 }
 .mc-binder-box:hover { border-color: var(--ac); color: var(--fg); }
+/* Select mode (batch delete): a click selects the binder instead of opening it.
+   Every binder shows, also those the overview hides. */
+.mc-binder-box { position: relative; }
+.mc-binders-grid.is-selecting .mc-binder-box { cursor: pointer; transition: filter .15s ease, opacity .15s ease; }
+.mc-binders-grid.is-selecting .mc-binder-box:not(.is-selected) { filter: grayscale(1); opacity: .45; }
+.mc-binders-grid.is-selecting .mc-binder-box.is-selected { outline: 3px solid var(--ac); outline-offset: 2px; }
+.mc-binders-grid.is-selecting .mc-binder-box.is-selected .mc-select-mark { display: flex; font-size: 48px; }
+.mc-binders-grid.is-selecting + .mc-binders-more { display: none; }
 .mc-binders-more { margin-top: 10px; }
 .mc-binders-more a {
   display: inline-flex;
@@ -751,19 +792,24 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 
 .mc-steppers {
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 4px;
   padding: 8px;
-  background: color-mix(in srgb, #000 62%, transparent);
+  background: color-mix(in srgb, #000 72%, transparent);
   opacity: 0;
   transition: opacity .12s;
 }
 .mc-card-frame:hover .mc-steppers,
 .mc-card-frame:focus-within .mc-steppers { opacity: 1; }
 .mc-card-frame:hover .mc-qty-badges { opacity: 0; }
+/* Selection mode: a click selects the card, so the steppers are off. */
+.mc-selection-on .mc-steppers { display: none; }
+.mc-selection-on .mc-card-frame:hover .mc-qty-badges { opacity: 1; }
 
 .mc-stepper {
   display: grid;
@@ -1908,3 +1954,38 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 /* Log out in the phone tab bar: the form must not add its own box. */
 .mc-tab-form { display: contents; }
 .mc-tab-form .mc-tab { width: 100%; font: inherit; font-size: 9px; }
+
+/* ── Collection "By ⌄ <perspective>" table ───────────────────────────── */
+/* The perspective word is a dropdown that reads as part of the heading. */
+.mc-by-heading { display: flex; align-items: baseline; gap: .3em; }
+.mc-by-toggle {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 1px dashed var(--ln);
+  padding: 0;
+  cursor: pointer;
+}
+.mc-by-toggle:hover, .mc-by-toggle[aria-expanded="true"] { color: var(--act); border-bottom-color: var(--act); }
+.mc-by-toggle:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.mc-by-toggle.dropdown-toggle::after { vertical-align: .2em; margin-left: .3em; border-top-width: .28em; border-right-width: .28em; border-left-width: .28em; }
+.mc-by-picker .dropdown-menu { font-family: var(--font-body); font-size: 14px; font-weight: 400; }
+.mc-by-picker .dropdown-item.active, .mc-by-picker .dropdown-item:active { background: var(--ac); color: var(--onac); }
+
+.mc-rarity-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--ln); vertical-align: middle; }
+.mc-rarity-common { background: #2b2b2b; }
+.mc-rarity-uncommon { background: linear-gradient(135deg, #e6eef2, #8ea4b0); }
+.mc-rarity-rare { background: linear-gradient(135deg, #f3dc92, #b5912f); }
+.mc-rarity-mythic { background: linear-gradient(135deg, #f7a35a, #c3401c); }
+.mc-rarity-special, .mc-rarity-bonus { background: linear-gradient(135deg, #c9a8e8, #6c3f99); }
+.mc-rarity-land { background: linear-gradient(135deg, #b8cf9a, #5e7a3a); }
+.mc-rarity-unknown { background: var(--sf); }
+
+/* Sortable "By" table headers: the whole label is the link; the icon shows
+   the state (⇅ default order, ▲ ascending, ▼ descending). */
+.mc-sort-link { color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.mc-sort-link:hover { color: var(--act); }
+.mc-sort-link:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.mc-sort-icon { font-size: .85em; color: var(--mu); opacity: .7; }
+.mc-sort-link.is-sorted .mc-sort-icon { color: var(--act); opacity: 1; }

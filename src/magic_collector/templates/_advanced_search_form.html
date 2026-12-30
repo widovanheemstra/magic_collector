@@ -1,4 +1,5 @@
-{# Reusable advanced search form. Context variables are optional except all_sets. #}
+{# Reusable advanced search form. Context variables are optional except all_sets.
+   hide_owned: leave out "My collection only" (a page that only shows owned cards). #}
 {% set _action = search_action|default(url_for('search.search_cards')) %}
 {% set _reset_url = reset_url|default(none) %}
 {% set _card_name = card_name|default('') %}
@@ -25,10 +26,12 @@
 
     <div class="mc-search-filters">
         <div class="mc-set-owned-group">
+            {% if not hide_owned|default(false) %}
             <label class="mc-check">
                 <input type="checkbox" name="owned" value="1" {% if _owned %}checked{% endif %}>
                 My collection only
             </label>
+            {% endif %}
 
             <div class="mc-set-picker">
                 <div class="mc-set-tags" data-set-tags aria-label="Selected sets">
@@ -80,7 +83,7 @@
                 {% endfor %}
             </div>
 
-            <label class="mc-switch" title="Exact: card must have every selected color. Any: card identity fits within the selection.">
+            <label class="mc-switch" title="Exact: the card has exactly the selected colors. Any: the card&#39;s colors fit within the selection.">
                 <span class="mc-switch-opt">Exact</span>
                 <input type="checkbox" name="color_mode" value="commander" {% if _color_mode == 'commander' %}checked{% endif %}
                        role="switch" aria-label="Color mode: Exact or Any">

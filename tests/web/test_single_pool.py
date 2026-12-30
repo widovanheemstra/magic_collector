@@ -5,10 +5,9 @@ grouped schema was dropped with init_db(); see ticket 12). Assertions are extern
 resulting database rows, rendered page content, and JSON payloads.
 """
 
-import re
 from contextlib import closing
 
-from conftest import connect
+from conftest import connect, stat_boxes
 
 
 def _pool_rows(card_id):
@@ -96,7 +95,9 @@ def test_collection_totals_and_value_come_from_the_pool_only(client, sample_data
     html = client.get("/collection").get_data(as_text=True)
     # Pool: Ember 3 non-foil ($0.25) + 1 foil ($1.00), Steel 1 ($3.00),
     # Tide 2 ($1.50) = 7 copies, 3 unique, $7.75 total.
-    assert re.search(r"7 cards · 3 unique\s+· \$7\.75", html)
+    stats = stat_boxes(html)
+    assert stats["cards · 3 unique"] == "7"
+    assert stats["Collection value"] == "$7.75"
 
 
 def test_binder_page_shows_pool_quantity(client, seed, sample_data):

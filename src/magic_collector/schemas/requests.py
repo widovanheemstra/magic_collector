@@ -225,7 +225,7 @@ class BulkAddRequest(BaseModel):
 # --- Search ------------------------------------------------------------------------------
 
 _TOKEN_SPLIT = re.compile(r"[,\s]+")
-RARITIES = ("common", "uncommon", "rare", "mythic")
+RARITIES = ("common", "uncommon", "rare", "mythic", "special", "bonus")
 COLOR_CODES = ("W", "U", "B", "R", "G", "C")
 SEARCH_PAGE_SIZE = 60
 
@@ -469,6 +469,22 @@ class SelectionRequest(BaseModel):
             if not _CARD_ID.match(card_id):
                 raise ValueError(f"not a card id: {card_id[:20]!r}")
         return value
+
+
+class DeleteBindersRequest(BaseModel):
+    """``POST /collection_groups/delete``: the binders to delete in one go.
+
+    Repeated ids are dropped (order kept); at least one id, at most 1000.
+    """
+
+    model_config = ConfigDict(frozen=True, strict=True)
+
+    group_ids: list[int] = Field(min_length=1, max_length=MAX_SELECTION)
+
+    @field_validator("group_ids")
+    @classmethod
+    def _unique(cls, value: list[int]) -> list[int]:
+        return list(dict.fromkeys(value))
 
 
 class BinderSelectionRequest(SelectionRequest):

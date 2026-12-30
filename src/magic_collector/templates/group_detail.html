@@ -227,5 +227,6 @@
 {% endif %}
 
 <script type="application/json" id="group-data">{{ {"group_id": group.id, "collection_url": url_for("collection.view_collection")}|tojson }}</script>
+<script defer src="{{ url_for('static', filename='js/quantity-steppers.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/pages/group-detail.js') }}"></script>
 {% endblock %}

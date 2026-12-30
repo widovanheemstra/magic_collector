@@ -259,6 +259,7 @@ def test_selection_duplicate_ids_are_deduped_and_unknown_ids_rejected(client, sa
     for url in (
         "/api/selection/collection/preview",
         "/api/selection/collection/add",
+        "/api/selection/collection/remove_one",
         "/api/selection/collection/delete",
         "/api/selection/binder",
         "/api/selection/deck",
@@ -266,6 +267,56 @@ def test_selection_duplicate_ids_are_deduped_and_unknown_ids_rejected(client, sa
     ):
         resp = client.post(url, json={"card_ids": ["missing-card"]})
         assert resp.status_code == 400, url
+
+
+def test_selection_remove_one_takes_a_non_foil_copy_first_then_foil(client, db, seed, sample_data):
+    ember = sample_data.card_ids["ember"]  # 3 non-foil + 1 foil
+    tide = sample_data.card_ids["tide"]  # 2 non-foil
+    foil_only = seed.card("Shiny Thing", set_code="tst", collector_number="40")
+    seed.quantity(foil_only, 2, is_foil=True)
+    unowned = seed.card("Unowned Card", set_code="tst", collector_number="99")
+
+    resp = client.post(
+        "/api/selection/collection/remove_one",
+        json={"card_ids": [ember, tide, foil_only, unowned]},
+    )
+
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["success"] is True
+    assert data["removed"] == 3
+    assert _pool_rows(ember) == {False: 2, True: 1}
+    assert _pool_rows(tide) == {False: 1}
+    assert _pool_rows(foil_only) == {True: 1}
+    assert _pool_rows(unowned) == {}
+
+
+def test_selection_remove_one_of_the_last_copy_leaves_binders_too(client, db, seed, sample_data):
+    steel = sample_data.card_ids["steel"]  # 1 non-foil copy
+    favorites = sample_data.binder_ids["favorites"]
+    client.post(f"/collection_groups/{favorites}/cards/add", json={"card_id": steel})
+
+    client.post("/api/selection/collection/remove_one", json={"card_ids": [steel]})
+
+    assert _pool_rows(steel) == {}
+    members = db.execute("SELECT COUNT(*) FROM binder_cards WHERE card_id = ?", (steel,))
+    assert members.fetchone()[0] == 0
+
+
+def test_selection_remove_one_rejects_selection_without_owned_cards(client, seed, sample_data):
+    unowned = seed.card("Unowned Card", set_code="tst", collector_number="99")
+
+    resp = client.post("/api/selection/collection/remove_one", json={"card_ids": [unowned]})
+
+    assert resp.status_code == 400
+    assert resp.get_json()["success"] is False
+
+
+def test_selection_bar_offers_add_remove_and_delete(client, sample_data):
+    html = client.get("/collection/owned").get_data(as_text=True)
+    for action in ("collection", "collection-remove", "collection-delete"):
+        assert f'data-selection-action="{action}"' in html
+    assert ">Remove from collection<" in html
 
 
 def test_selection_delete_removes_owned_cards_completely(client, db, seed, sample_data):
@@ -394,7 +445,7 @@ def test_search_selection_persists_across_pages_and_resets_when_query_changes(
     # is restored on page 2 and included in the action payloads.
     assert _search_scope(page1) == _search_scope(page2)
     script = client.get("/static/js/selection-mode.js").get_data(as_text=True)
-    assert 'src="/static/js/selection-mode.js"' in page2
+    assert 'src="/static/js/selection-mode.js?v=' in page2
     assert "mc-selection:" in script and "sessionStorage.getItem(STORAGE_KEY)" in script
     # A different search starts with a fresh selection scope.
     assert _search_scope(page1) != _search_scope(other)
@@ -454,3 +505,13 @@ def test_full_action_flow_from_search_results(client, db, sample_data):
     assert export.status_code == 200
     assert "selection.txt" in export.headers["Content-Disposition"]
     assert export.get_data(as_text=True) == "1 Steel Guardian\n"
+
+
+def test_selection_remove_one_never_touches_another_users_pool(client, seed, sample_data):
+    ember = sample_data.card_ids["ember"]
+    client.login_as(seed.user("intruder"))
+
+    resp = client.post("/api/selection/collection/remove_one", json={"card_ids": [ember]})
+
+    assert resp.status_code == 400
+    assert _pool_rows(ember) == {False: 3, True: 1}

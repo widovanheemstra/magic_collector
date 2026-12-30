@@ -135,6 +135,19 @@ def search_page(
     }
 
 
+def owned_cards_page(
+    session: Session, query: SearchQuery, currency: str, *, owner: int | None
+) -> dict[str, Any]:
+    """Template context of ``/collection/owned``: the search page limited to the pool.
+
+    Owned is forced whatever the query says, and the selection scope differs
+    from ``/search`` so a selection made here does not leak into a search.
+    """
+    context = search_page(session, query.model_copy(update={"owned": True}), currency, owner=owner)
+    context["selection_scope"] = "owned-" + context["selection_scope"].removeprefix("search-")
+    return context
+
+
 def _first_image(view: CardView) -> str | None:
     images = view.get("image_uris")
     if isinstance(images, dict) and (images.get("small") or images.get("normal")):

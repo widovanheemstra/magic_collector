@@ -66,6 +66,33 @@ def add_to_collection(
     )
 
 
+def remove_one_from_collection(
+    session: Session, card_ids: list[str], *, owner: int
+) -> SelectionResultResponse:
+    """Take one copy of each selected owned card out of My Collection.
+
+    The copy is non-foil while the card has non-foil copies, else foil. A card
+    whose last copy goes leaves the collection completely, binders included
+    (the rule of :func:`collection.set_quantity`). Unowned cards are skipped.
+    """
+    cards = _selected_cards(session, card_ids)
+    removed = 0
+    for card_id, _name in cards:
+        non_foil, foil = collection.get_quantities(session, card_id, owner=owner)
+        if non_foil:
+            collection.set_quantity(session, card_id, non_foil - 1, False, owner=owner)
+        elif foil:
+            collection.set_quantity(session, card_id, foil - 1, True, owner=owner)
+        else:
+            continue
+        removed += 1
+    if not removed:
+        raise ServiceError("Selected cards are not in My Collection")
+    return SelectionResultResponse(
+        removed=removed, message=f"Removed one copy of {removed} card(s) from My Collection"
+    )
+
+
 def delete_from_collection(
     session: Session, card_ids: list[str], *, owner: int
 ) -> SelectionResultResponse:

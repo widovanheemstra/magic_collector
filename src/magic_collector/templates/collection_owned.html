@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_card_grid.html" import card_grid with context %}
+{% from "_pagination.html" import pagination %}
+
+{% block title %}My Collection - Magic Collector{% endblock %}
+
+{% block content %}
+<div class="mc-page-head">
+    <div>
+        <a class="mc-back" href="{{ url_for('collection.view_collection') }}">← Back to Collection</a>
+        <h1 class="mc-h1 mb-1">My Collection</h1>
+        <p class="mc-sub mb-0">{{ "{:,}".format(total_results) }} card{{ 's' if total_results != 1 else '' }}</p>
+    </div>
+</div>
+
+{% set search_action = url_for('collection.view_owned_cards') %}
+{% set reset_url = url_for('collection.view_owned_cards') %}
+{% set hide_owned = true %}
+{% include "_advanced_search_form.html" %}
+
+{% if results %}
+{% set selection_container = '#ownedCards' %}
+<div class="mc-toolbar mt-2">
+    <div class="mc-toolbar-left">
+        {% include "_selection_mode.html" %}
+    </div>
+</div>
+
+{{ card_grid(results, 'ownedCards', 'owned', show_steppers=true) }}
+
+{{ pagination(page, total_pages, filters, label="Collection pages") }}
+{% else %}
+<div class="mc-empty mt-3">
+    <p class="mb-0">No owned cards match. Reset the filters, or use “Add cards” to grow your collection.</p>
+</div>
+{% endif %}
+
+<script defer src="{{ url_for('static', filename='js/quantity-steppers.js') }}"></script>
+<script defer src="{{ url_for('static', filename='js/pages/collection-owned.js') }}"></script>
+{% endblock %}

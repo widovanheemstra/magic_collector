@@ -18,7 +18,8 @@ src/magic_collector/
 ├── web/                 blueprints/ (one per surface, plus site and uploads), validation.py (input parsing helpers),
 │                        context.py (current_currency), security.py (secret key, CSRF, safe redirects),
 │                        uploads.py (request file -> storage), auth.py (Flask-Login, login guard,
-│                        PUBLIC_ENDPOINTS), errors.py, headers.py, limits.py
+│                        PUBLIC_ENDPOINTS), errors.py, headers.py, limits.py,
+│                        static_versions.py (?v=<mtime> on static URLs)
 ├── storage/             uploads.py: the only code that checks and stores uploaded files (UPLOAD_DIR)
 ├── domain/              pure code: no Flask, no database, no network (see below)
 ├── schemas/             Pydantic models: scryfall, requests, responses
@@ -43,7 +44,8 @@ Layers point one way: web -> services -> repositories -> database, and everythin
 | `jsonfields.py` | `parse_json_or_none` for JSON columns |
 | `mana.py` | colour order and names, mana-symbol splitting |
 | `pricing.py` | `price_from_json`, `resolve_card_price`, `price_from_twins`, the 24 h refresh rule |
-| `sorting.py` | `sort_binder_cards`, collector-number key |
+| `sorting.py` | `sort_binder_cards`, collector-number key, the Collection "By" table sort (`breakdown_columns`, `parse_breakdown_sort`, `next_breakdown_sort`, `sort_breakdown_rows`) |
+| `perspectives.py` | the Collection page perspectives: rarity tier (basic land = Land), main card types, colour combinations, their names and default order |
 | `decklist.py` | `parse_decklist_text`, `parse_bulk_add_line` |
 | `deck_rules.py` | format expectations, `deck_warnings`, deck rows and value, grouping, mana curve |
 
@@ -74,6 +76,7 @@ Owned data is scoped in the repositories: see "Ownership in queries" in [databas
 | Settings | `settings` | `preferences`, `database_stats` | `settings` |
 | Sets, set cards, card detail, home | `catalog` | `catalog`, `catalog_sync` | `cards` |
 | Collection, binders, bulk add, price refresh | `collection` | `collection`, `bulk_add`, `price_refresh` | `collection`, `decks` (deck from binder) |
+| My Collection (`/collection/owned`) | `collection` | `search` (`owned_cards_page`) | `search` |
 | Selection mode | `selection` | `selection` | `collection`, `decks` |
 | Decks and the deck builder | `decks` | `deck_pages` (reads), `decks` (changes) | `decks`, `cards` |
 | Search | `search` | `search` | `search` |
@@ -81,6 +84,8 @@ Owned data is scoped in the repositories: see "Ownership in queries" in [databas
 | Uploads, favicon, service worker, offline page | `uploads`, `site` | — | `tile_images` |
 
 Endpoint names carry the blueprint prefix (`url_for('catalog.view_sets')`, `url_for('collection.view_collection_group', group_id=...)`).
+
+**The Collection page.** `/collection` (`collection.view_collection`) shows the stat boxes, the Binders section (My Collection is never a tile; `POST /collection_groups/delete` deletes several binders) and the "By" table: `?by=set|rarity|type|color` picks the perspective (`services/collection.breakdown`, rules in `domain/perspectives.py`) and `?sort=&dir=` the order. Its rows link to `/collection/owned`, the pool as the advanced search with owned forced on (`services/search.owned_cards_page`); `/collection/<My Collection id>` and `?view=cards` redirect there.
 
 **The collection rules (ADR 0001).** `services/collection.py` is the one place that knows the pool: quantities per finish, binder membership, and the timestamps of `updated_at`. Selection mode and the deck routes call it. Its functions take a `Session` and never commit; wrap a multi-step write in `db.unit_of_work()`, which commits or rolls back as one.
 

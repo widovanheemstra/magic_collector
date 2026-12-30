@@ -17,7 +17,7 @@
   unselected items are grayed out and clicking an item toggles it (selected
   items keep full color and show a centered check mark). The partial restores
   and tracks selection per scope and uses the
-  shared JSON endpoints: /api/selection/options, /api/selection/collection/{preview,add},
+  shared JSON endpoints: /api/selection/options, /api/selection/collection/{preview,add,remove_one,delete},
   /api/selection/binder, /api/selection/deck, /api/selection/export.
 #}
 {% set sel_scope = selection_scope|default('page') %}
@@ -37,6 +37,7 @@
         <span class="mc-selection-count" data-selection-count>0 selected</span>
         <div class="mc-selection-actions">
             <button type="button" class="mc-btn mc-btn-primary" data-selection-action="collection">Add to collection</button>
+            <button type="button" class="mc-btn mc-btn-secondary" data-selection-action="collection-remove">Remove from collection</button>
             <button type="button" class="mc-btn mc-btn-secondary" data-selection-action="binder">Add to binder</button>
             <button type="button" class="mc-btn mc-btn-secondary" data-selection-action="deck">Add to deck</button>
             <button type="button" class="mc-btn mc-btn-danger" data-selection-action="collection-delete">Delete from collection</button>

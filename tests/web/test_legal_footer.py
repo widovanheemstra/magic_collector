@@ -29,7 +29,7 @@ def _page_urls(sample_data):
         "/cards/tst",
         f"/card/{d.card_ids['ember']}",
         "/collection",
-        f"/collection/{d.my_collection_id}",
+        "/collection/owned",
         f"/collection/{d.binder_ids['favorites']}",
         "/search",
         "/search?q=ember",

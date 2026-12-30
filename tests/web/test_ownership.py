@@ -36,6 +36,7 @@ def _attacks(data):
         ("POST", f"/collection_groups/{binder}/cards/remove", {"json": {"card_id": card}}),
         ("POST", f"/collection_groups/{binder}/update", {"data": {"name": "pwned"}}),
         ("POST", f"/collection_groups/{binder}/delete", json_post),
+        ("POST", "/collection_groups/delete", {"json": {"group_ids": [binder, pool]}}),
         (
             "POST",
             "/add_to_collection",
@@ -110,7 +111,7 @@ def test_pages_and_totals_show_only_your_own_data(intruder, client, sample_data)
     collection = intruder.get("/collection").get_data(as_text=True)
     assert "Favorites" not in collection
     assert "Test Burn" not in intruder.get("/decks").get_data(as_text=True)
-    cards = intruder.get("/collection?view=cards").get_data(as_text=True)
+    cards = intruder.get("/collection/owned").get_data(as_text=True)
     assert "Ember Bolt" not in cards
     detail = intruder.get(f"/card/{sample_data.card_ids['ember']}").get_data(as_text=True)
     assert "Test Burn" not in detail
