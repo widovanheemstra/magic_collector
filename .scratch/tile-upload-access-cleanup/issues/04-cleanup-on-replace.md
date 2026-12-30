@@ -18,6 +18,7 @@ Spec: `../spec.md` (Cleanup, problem 2).
 - [ ] Same for a deck cover (`/update_deck`, `/api/deck/save_draft` where it changes the cover)
 - [ ] Replacing an upload with a new upload removes the old file and keeps the new one (`test_a_new_upload_replaces_the_old_file` keeps passing)
 - [ ] A file shared with another of your rows stays when one row replaces its image
+- [ ] A new upload on binder N never removes a file that another row shares, even when N reuses the id of a deleted binder that had the same prefix (found in the review of 01/03)
 - [ ] A failing database change removes no file
 - [ ] `save_image` no longer deletes by prefix; `move-uploads` tests keep passing
 - [ ] `docs/dev/security.md` Uploads: `save_image` no longer deletes by prefix; `docs/user/features.md` / `troubleshooting.md` (if they describe tile uploads): a deleted or replaced upload is removed

@@ -284,11 +284,7 @@ def delete_binder(session: Session, group_id: int, *, owner: int) -> list[str]:
     """
     if group_id == repo.default_group_id(session, owner=owner):
         raise BinderError('The default "My Collection" group cannot be deleted.')
-    group = repo.get_group(session, group_id, owner=owner)
-    if group is None:
-        return []
-    image_url = group.image_url
-    repo.delete_group(session, group_id, owner=owner)
+    image_url = _delete_group_keeping_image_url(session, group_id, owner=owner)
     return tile_images.released_uploads(session, [image_url])
 
 
@@ -304,11 +300,17 @@ def delete_binders(session: Session, group_ids: list[int], *, owner: int) -> tup
     image_urls: list[str | None] = []
     for group_id in group_ids:
         if repo.is_custom_binder(session, group_id, owner=owner):
-            group = repo.get_group(session, group_id, owner=owner)
-            image_urls.append(group.image_url if group else None)
-            repo.delete_group(session, group_id, owner=owner)
+            image_urls.append(_delete_group_keeping_image_url(session, group_id, owner=owner))
             deleted += 1
     return deleted, tile_images.released_uploads(session, image_urls)
+
+
+def _delete_group_keeping_image_url(session: Session, group_id: int, *, owner: int) -> str | None:
+    """Delete one of the owner's binders (no-op when missing); returns its tile URL."""
+    group = repo.get_group(session, group_id, owner=owner)
+    image_url = group.image_url if group else None
+    repo.delete_group(session, group_id, owner=owner)
+    return image_url
 
 
 # --- Views --------------------------------------------------------------------------

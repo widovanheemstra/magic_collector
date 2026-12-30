@@ -17,12 +17,18 @@ def image_bytes():
 
 
 @pytest.fixture(autouse=True)
-def _upload_root(upload_dir):
+def _empty_upload_dir(upload_dir):
+    """Start every test with an empty upload folder (the fixture empties it)."""
     return upload_dir
 
 
 def stored_names(upload_dir):
     return sorted(name for _root, _dirs, files in os.walk(upload_dir) for name in files)
+
+
+def only_file_is(upload_dir, url):
+    """True when the file behind ``url`` is the only stored upload."""
+    return stored_names(upload_dir) == [url.rsplit("/", 1)[1]]
 
 
 def upload_binder(client, db, name="Mine"):
@@ -33,10 +39,7 @@ def upload_binder(client, db, name="Mine"):
         content_type="multipart/form-data",
     )
     group_id = int(resp.headers["Location"].rsplit("/", 1)[1])
-    url = db.execute("SELECT image_url FROM collection_groups WHERE id=?", (group_id,)).fetchone()[
-        0
-    ]
-    return group_id, url
+    return group_id, binder_image(db, group_id)
 
 
 def binder_image(db, group_id):
@@ -193,7 +196,7 @@ def test_another_users_row_from_before_the_fix_keeps_the_file(client, db, seed, 
     db.commit()
 
     client.post(f"/collection_groups/{group_id}/delete")
-    assert stored_names(upload_dir) == [url.rsplit("/", 1)[1]]
+    assert only_file_is(upload_dir, url)
 
 
 def test_deleting_someone_elses_binder_keeps_its_file(client, db, seed, upload_dir):
@@ -202,7 +205,7 @@ def test_deleting_someone_elses_binder_keeps_its_file(client, db, seed, upload_d
     client.post(f"/collection_groups/{group_id}/delete")
     client.post("/collection_groups/delete", json={"group_ids": [group_id]})
     assert binder_image(db, group_id) == url
-    assert stored_names(upload_dir) == [url.rsplit("/", 1)[1]]
+    assert only_file_is(upload_dir, url)
 
 
 def test_a_failed_delete_keeps_the_file(client, db, upload_dir, monkeypatch):
@@ -218,7 +221,7 @@ def test_a_failed_delete_keeps_the_file(client, db, upload_dir, monkeypatch):
     monkeypatch.setattr(collection_repo, "delete_group", delete_then_fail)
     assert client.post(f"/collection_groups/{group_id}/delete").status_code == 500
     assert binder_image(db, group_id) == url
-    assert stored_names(upload_dir) == [url.rsplit("/", 1)[1]]
+    assert only_file_is(upload_dir, url)
 
 
 def test_a_file_that_cannot_be_removed_does_not_change_the_answer(

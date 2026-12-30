@@ -4,7 +4,7 @@ How input is checked at the edges of the app (pydantic, forms).
 
 ## Request input
 
-Every POST or JSON route parses its input into a model from `schemas/requests.py` with `Model.model_validate(...)`. Quantities and lists have upper bounds. A body that is not a JSON object parses as empty, so it fails on the missing fields instead of crashing. The shared helpers live in `web/validation.py`: `json_body()` and `parse_json(Model)` read the body, `json_errors(exc)` and `flash_invalid(exc)` answer a validation failure, and `service_failure(error)` answers a `ServiceError`.
+Every POST or JSON route parses its input into a model from `schemas/requests.py` with `Model.model_validate(...)`. Quantities and lists have upper bounds. A body that is not a JSON object parses as empty, so it fails on the missing fields instead of crashing. The shared helpers live in `web/validation.py`: `json_body()` and `parse_json(Model)` read the body, `json_errors(exc)` and `flash_invalid(exc)` answer a validation failure, and `service_failure(error)` answers a `ServiceError`. A refused tile URL (`services/tile_images.TileImageRefused`) is a field error the schema cannot see, because it needs the owner and the database: `json_tile_refused(error)` and `flash_tile_refused(error)` answer it in the same two shapes as a schema field error.
 
 Search filters come from the query string through `SearchQuery.from_args(args, strict=...)`. The `/search` HTML page is lenient: a bad number, page or rarity is ignored, so an old or hand-edited link still shows results. The JSON route `/api/deck_advanced_search` uses `strict=True` and answers 400 with one field error per bad filter.
 
