@@ -4,13 +4,23 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] My Collection is not shown as a binder tile
-- [ ] "Binders" heading with New binder and the filter box inside the section
-- [ ] Filter matches binder names only, including binders beyond the first 10
-- [ ] Up to 10 recent binders, wrapping grid, "View all N binders" beyond that
-- [ ] View toggle and `view=cards` removed
-- [ ] Docs updated (user collection guide)
+- [x] My Collection is not shown as a binder tile
+- [x] "Binders" heading with New binder and the filter box inside the section
+- [x] Filter matches binder names only, including binders beyond the first 10
+- [x] Up to 10 recent binders, wrapping grid, "View all N binders" beyond that
+- [x] View toggle and `view=cards` removed
+- [x] Docs updated (user collection guide)
 
 ## Comments
+
+### 2026-12-30 — completed
+
+- `/collection`: header with only "Update prices"; stats; a `Binders` section (heading, name filter, New binder, tiles); then "By set". The view toggle, the subtitle and the old filter are gone.
+- `services/collection.overview()` lost its `view_mode`: it skips My Collection, and the Binders stat is `len(binders)` (the `repositories/collection.binder_count` from ticket 01 is removed again).
+- `RECENT_BINDERS = 10` in the blueprint; the `.is-recent` one-row CSS rule is gone, so the grid wraps at 6/5/4/2 columns.
+- `?view=cards` redirects to `/collection/owned` (ticket 04 had landed).
+- `pages/collection.js`: `filter-binders` filters `#bindersGrid` tiles only and shows "No binders match." when nothing matches.
+- Tests: `tests/web/test_collection.py` (layout, My Collection not a tile, 10-limit, View all, empty state, redirect); the ownership test reads `/collection/owned`.
+- `uv run pytest --cov` → 609 passed, 92.6 %; ruff, mypy clean. Browser check by the owner still to do.

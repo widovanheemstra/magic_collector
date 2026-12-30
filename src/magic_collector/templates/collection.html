@@ -11,9 +11,6 @@
         <h1 class="mc-h1 mb-1">Collection</h1>
     </div>
     <div class="mc-page-actions">
-        <button class="mc-btn mc-btn-secondary" type="button" data-bs-toggle="modal" data-bs-target="#newGroupModal">
-            <i data-lucide="plus" width="15" height="15"></i> New binder
-        </button>
         <button class="mc-btn mc-btn-primary" type="button" data-action="update-prices" id="updateButton">
             <i data-lucide="refresh-cw" width="15" height="15"></i> Update prices
         </button>
@@ -27,105 +24,95 @@
     {{ stat_box(binder_count, "Binders") }}
 </div>
 
-<div class="mc-toolbar">
-    <div class="mc-search">
-        <i data-lucide="search" width="15" height="15"></i>
-        <input type="search" id="collectionFilter" placeholder="Filter owned cards, binders or sets…"
-               data-input-action="filter-collection" autocomplete="off">
-    </div>
-    <div class="mc-seg" role="group" aria-label="Collection view">
-        <a class="mc-seg-opt {% if view_mode == 'groups' %}is-active{% endif %}"
-           href="{{ url_for('collection.view_collection') }}">Binders &amp; sets</a>
-        <a class="mc-seg-opt {% if view_mode == 'cards' %}is-active{% endif %}"
-           href="{{ url_for('collection.view_collection', view='cards') }}">All cards</a>
+<section class="mc-section" aria-labelledby="bindersHeading">
+<div class="mc-section-head">
+    <h2 class="mc-h2 mb-0" id="bindersHeading">Binders</h2>
+    <div class="mc-section-actions">
+        {% if binders %}
+        <div class="mc-search">
+            <i data-lucide="search" width="15" height="15"></i>
+            <input type="search" id="binderFilter" placeholder="Filter binders by name…"
+                   aria-label="Filter binders by name"
+                   data-input-action="filter-binders" autocomplete="off">
+        </div>
+        {% endif %}
+        <button class="mc-btn mc-btn-secondary" type="button" data-bs-toggle="modal" data-bs-target="#newGroupModal">
+            <i data-lucide="plus" width="15" height="15"></i> New binder
+        </button>
     </div>
 </div>
-
-{% if view_mode == 'groups' %}
-    {% if binders %}
-    <div class="mc-binders-grid{% if not binders_all %} is-recent{% endif %}" id="bindersGrid">
-        {% for g in binders %}
-        <a class="mc-binder-box" data-filter-name="{{ g.name|lower }}"
-           {% if not binders_all and loop.index0 >= 5 %}data-beyond="1" hidden{% endif %}
-           href="{{ url_for('collection.view_collection_group', group_id=g.id) }}">
-            {% if g.image_url and g.image_url.startswith(('/static/', 'http')) %}
-            <span class="mc-binder-cover{% if g.image_url|full_card_image %} mc-cover-contain{% endif %}" data-bg="{{ g.image_url }}"></span>
-            {% else %}
-            <span class="mc-binder-cover mc-binder-cover-empty"></span>
-            {% endif %}
-            <span class="mc-binder-name">{{ g.name }}</span>
-            {{ image_credit(g) }}
-            <span class="mc-binder-meta">{{ g.unique_count }} unique · {{ g.total_qty }} cards
-                {% if g.value %}<span class="mc-binder-value">{{ currency_symbol }}{{ "%.2f"|format(g.value) }}</span>{% endif %}
-            </span>
-        </a>
-        {% endfor %}
-    </div>
-    {% if not binders_all and binders|length > 5 %}
-    <div class="mc-binders-more">
-        <a href="{{ url_for('collection.view_collection', binders='all') }}">
-            View all {{ binders|length }} binders
-            <i data-lucide="arrow-right" width="13" height="13"></i>
-        </a>
-    </div>
-    {% endif %}
-    {% else %}
-    <div class="mc-empty">
-        No binders yet. Create one with “New binder”, or add cards from a set.
-        <button class="mc-btn mc-btn-secondary mt-2" type="button" data-bs-toggle="modal" data-bs-target="#newGroupModal">New binder</button>
-    </div>
-    {% endif %}
-
-    {% if set_rows %}
-    <h2 class="mc-h2 mt-4">By set</h2>
-    <table class="mc-table mc-set-table" id="setsTable">
-        <thead>
-            <tr>
-                <th></th>
-                <th>Set</th>
-                <th>Released</th>
-                <th>Owned <span class="mc-muted mc-normal">· most owned ▾</span></th>
-                <th class="text-end">Value</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for s in set_rows %}
-            {% set pct = (s.owned_unique / s.card_count * 100)|round|int if s.card_count else 100 %}
-            <tr data-filter-name="{{ s.name|lower }} {{ s.code|lower }}"
-                data-action="go" data-href="{{ url_for('catalog.view_cards_by_set', set_code=s.code) }}?owned=1" class="mc-row-click">
-                <td>
-                    {% if s.icon_svg_uri %}
-                    <img src="{{ s.icon_svg_uri }}" alt="" class="mc-set-icon" width="18" height="18">
-                    {% endif %}
-                </td>
-                <td>
-                    <strong>{{ s.name }}</strong>
-                    <span class="mc-muted ms-2">{{ s.code }}</span>
-                </td>
-                <td class="mc-muted">{{ (s.released_at or '')[:10] }}</td>
-                <td>
-                    <div class="d-flex align-items-center gap-2">
-                        <div class="mc-progress flex-grow-1"><span data-pct-width="{{ pct }}"></span></div>
-                        <span class="mc-muted mc-nowrap">{{ s.owned_unique }} / {{ s.card_count }}</span>
-                    </div>
-                </td>
-                <td class="text-end">{% if s.value %}{{ currency_symbol }}{{ "%.2f"|format(s.value) }}{% endif %}</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    {% endif %}
+{% if binders %}
+<div class="mc-binders-grid" id="bindersGrid">
+    {% for g in binders %}
+    <a class="mc-binder-box" data-filter-name="{{ g.name|lower }}"
+       {% if not binders_all and loop.index0 >= recent_limit %}data-beyond="1" hidden{% endif %}
+       href="{{ url_for('collection.view_collection_group', group_id=g.id) }}">
+        {% if g.image_url and g.image_url.startswith(('/static/', 'http')) %}
+        <span class="mc-binder-cover{% if g.image_url|full_card_image %} mc-cover-contain{% endif %}" data-bg="{{ g.image_url }}"></span>
+        {% else %}
+        <span class="mc-binder-cover mc-binder-cover-empty"></span>
+        {% endif %}
+        <span class="mc-binder-name">{{ g.name }}</span>
+        {{ image_credit(g) }}
+        <span class="mc-binder-meta">{{ g.unique_count }} unique · {{ g.total_qty }} cards
+            {% if g.value %}<span class="mc-binder-value">{{ currency_symbol }}{{ "%.2f"|format(g.value) }}</span>{% endif %}
+        </span>
+    </a>
+    {% endfor %}
+</div>
+{% if not binders_all and binders|length > recent_limit %}
+<div class="mc-binders-more">
+    <a href="{{ url_for('collection.view_collection', binders='all') }}">
+        View all {{ binders|length }} binders
+        <i data-lucide="arrow-right" width="13" height="13"></i>
+    </a>
+</div>
+{% endif %}
 {% else %}
-    {% if all_cards %}
-    <div class="mc-grid mc-grid-cards" id="cardsGrid" data-cols="7">
-        {% for card in all_cards %}
-            {% set link_url = url_for('catalog.view_card_detail', card_id=card.id, from='collection') %}
-            {% include "_card_tile.html" %}
+<div class="mc-empty">
+    No binders yet. A binder is a hand-picked selection of the cards you own; create one with “New binder”.
+</div>
+{% endif %}
+<p class="mc-muted mt-2 mb-0" id="binderFilterEmpty" hidden>No binders match.</p>
+</section>
+
+{% if set_rows %}
+<h2 class="mc-h2 mt-4">By set</h2>
+<table class="mc-table mc-set-table" id="setsTable">
+    <thead>
+        <tr>
+            <th></th>
+            <th>Set</th>
+            <th>Released</th>
+            <th>Owned <span class="mc-muted mc-normal">· most owned ▾</span></th>
+            <th class="text-end">Value</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for s in set_rows %}
+        {% set pct = (s.owned_unique / s.card_count * 100)|round|int if s.card_count else 100 %}
+        <tr data-action="go" data-href="{{ url_for('catalog.view_cards_by_set', set_code=s.code) }}?owned=1" class="mc-row-click">
+            <td>
+                {% if s.icon_svg_uri %}
+                <img src="{{ s.icon_svg_uri }}" alt="" class="mc-set-icon" width="18" height="18">
+                {% endif %}
+            </td>
+            <td>
+                <strong>{{ s.name }}</strong>
+                <span class="mc-muted ms-2">{{ s.code }}</span>
+            </td>
+            <td class="mc-muted">{{ (s.released_at or '')[:10] }}</td>
+            <td>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="mc-progress flex-grow-1"><span data-pct-width="{{ pct }}"></span></div>
+                    <span class="mc-muted mc-nowrap">{{ s.owned_unique }} / {{ s.card_count }}</span>
+                </div>
+            </td>
+            <td class="text-end">{% if s.value %}{{ currency_symbol }}{{ "%.2f"|format(s.value) }}{% endif %}</td>
+        </tr>
         {% endfor %}
-    </div>
-    {% else %}
-    <div class="mc-empty">No cards owned yet. Use “Add cards” to start your collection.</div>
-    {% endif %}
+    </tbody>
+</table>
 {% endif %}
 
 <div class="modal fade" id="newGroupModal" tabindex="-1">

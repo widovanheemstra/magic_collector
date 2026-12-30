@@ -42,6 +42,9 @@ from magic_collector.web.validation import (
 
 bp = Blueprint("collection", __name__)
 
+# Binders shown on /collection before "View all N binders".
+RECENT_BINDERS = 10
+
 
 # --- Quantities -------------------------------------------------------------------
 
@@ -135,17 +138,17 @@ def update_collection_prices() -> ResponseReturnValue:
 
 @bp.route("/collection")
 def view_collection() -> ResponseReturnValue:
-    """Collection overview: binders and the by-set table, or every owned card (``?view=cards``)."""
-    view_mode = request.args.get("view", "groups")
-    if view_mode not in ("groups", "cards"):
-        view_mode = "groups"
-    context = collection.overview(
-        db.get_session(), current_currency(), view_mode, owner=current_owner_id()
-    )
+    """Collection overview: the stats, the binders and the by-set table.
+
+    The old "All cards" view (``?view=cards``) is now ``/collection/owned``.
+    """
+    if request.args.get("view") == "cards":
+        return redirect(url_for("collection.view_owned_cards"))
+    context = collection.overview(db.get_session(), current_currency(), owner=current_owner_id())
     return render_template(
         "collection.html",
-        view_mode=view_mode,
         binders_all=request.args.get("binders") == "all",
+        recent_limit=RECENT_BINDERS,
         **context,
     )
 

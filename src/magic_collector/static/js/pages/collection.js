@@ -1,23 +1,20 @@
-/* Collection overview: filter binders, the new-binder tile picker, streamed price refresh. */
+/* Collection overview: filter binders by name, the new-binder tile picker, streamed price refresh. */
 (function () {
     'use strict';
     initTileImagePicker('new');
 
-    function filterCollection() {
-        const q = document.getElementById('collectionFilter').value.trim().toLowerCase();
+    /* Filter the binder tiles by name. While filtering, binders beyond the
+       recent overview count too; an empty filter restores the overview. */
+    function filterBinders() {
+        const q = document.getElementById('binderFilter').value.trim().toLowerCase();
         let shown = 0;
-        document.querySelectorAll('[data-filter-name]').forEach(function(tile) {
-            const beyond = tile.dataset.beyond === '1';
-            if (q) {
-                // While searching, also consider binders beyond the 5-recent overview.
-                const match = tile.dataset.filterName.includes(q);
-                tile.hidden = !match;
-                if (match) shown++;
-            } else {
-                tile.hidden = beyond;
-                shown++;
-            }
+        document.querySelectorAll('#bindersGrid [data-filter-name]').forEach(function(tile) {
+            const match = q ? tile.dataset.filterName.includes(q) : tile.dataset.beyond !== '1';
+            tile.hidden = !match;
+            if (match) shown++;
         });
+        const empty = document.getElementById('binderFilterEmpty');
+        if (empty) empty.hidden = shown > 0;
     }
 
     async function updateCollectionPrices() {
@@ -116,7 +113,7 @@
     }
 
     const actions = window.mcActions;
-    actions['filter-collection'] = () => filterCollection();
+    actions['filter-binders'] = () => filterBinders();
     actions['update-prices'] = () => updateCollectionPrices();
     actions['go'] = el => (window.spaNavigate || (u => { location.href = u; }))(el.getAttribute('data-href'));
 })();

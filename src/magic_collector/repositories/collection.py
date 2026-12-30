@@ -304,23 +304,6 @@ def binders_with_membership(
     return [(g_id, name, bool(is_in)) for g_id, name, is_in in rows]
 
 
-def binder_count(session: Session, *, owner: int | None) -> int:
-    """How many custom binders the owner has (My Collection not counted)."""
-    default_id = default_group_id(session, owner=owner)
-    return (
-        session.scalar(
-            select(func.count())
-            .select_from(CollectionGroup)
-            .where(
-                CollectionGroup.set_code.is_(None),
-                CollectionGroup.id != default_id,
-                _my_groups(owner),
-            )
-        )
-        or 0
-    )
-
-
 def clear_pool(session: Session, *, owner: int | None) -> int:
     """Delete every owned copy and every binder membership; returns the entry count removed."""
     count = (

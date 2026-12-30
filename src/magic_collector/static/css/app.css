@@ -646,9 +646,22 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
 @media (max-width: 1279.98px) { .mc-binders-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 767.98px)  { .mc-binders-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* The 5-recent overview always fits one row and scales with the screen;
-   higher specificity than the responsive rules above, by design. */
-.mc-binders-grid.is-recent { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+/* Collection page sections: stats, then Binders, then the "By" table. */
+.mc-collection-stats { margin-bottom: 24px; }
+.mc-section { margin-bottom: 24px; }
+.mc-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.mc-section-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 767.98px) {
+  .mc-section-actions { width: 100%; }
+  .mc-section-actions .mc-search { flex: 1 1 auto; width: auto; }
+}
 
 .mc-binder-box {
   border: 1px solid var(--ln);

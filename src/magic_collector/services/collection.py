@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from magic_collector.domain.card_images import card_id_from_image_url
 from magic_collector.domain.jsonfields import parse_json_or_none
 from magic_collector.domain.sorting import sort_binder_cards
-from magic_collector.domain.views import CardView
 from magic_collector.repositories import collection as repo
 from magic_collector.repositories import decks as decks_repo
 from magic_collector.services.card_views import card_view
@@ -295,80 +294,67 @@ def is_my_collection(session: Session, group_id: int, *, owner: int | None) -> b
     return group_id == repo.default_group_id(session, owner=owner)
 
 
-def overview(
-    session: Session, currency: str, view_mode: str, *, owner: int | None
-) -> dict[str, Any]:
-    """Template context of ``/collection``: binders and the by-set table, or every owned card.
+def overview(session: Session, currency: str, *, owner: int | None) -> dict[str, Any]:
+    """Template context of ``/collection``: the stats, the binders and the by-set table.
 
-    Counts and values come from the single pool only.
+    My Collection is the pool, not a binder: it feeds the stats and is left out
+    of the binders. Counts and values come from the single pool only.
     """
     default_id = repo.default_group_id(session, owner=owner)
     total_cards, _printings, total_unique = repo.pool_totals(session, owner=owner)
-    pool_value = rows_value(session, repo.pool_value_rows(session, owner=owner), currency)
 
     binders: list[dict[str, Any]] = []
-    set_rows: list[dict[str, Any]] = []
-    all_cards: list[CardView] = []
-    total_collection_value = pool_value
-
-    if view_mode == "groups":
-        for group_id, name, image_url, image_card_id, image_artist in repo.list_binders(
-            session, recent_first=True, owner=owner
-        ):
-            if group_id == default_id:
-                total_qty, unique_count, value = total_cards, total_unique, pool_value
-            else:
-                total_qty, unique_count = repo.binder_stats(session, group_id, owner=owner)
-                value = rows_value(
+    for group_id, name, image_url, image_card_id, image_artist in repo.list_binders(
+        session, recent_first=True, owner=owner
+    ):
+        if group_id == default_id:
+            continue
+        total_qty, unique_count = repo.binder_stats(session, group_id, owner=owner)
+        binders.append(
+            {
+                "id": group_id,
+                "name": name,
+                "image_url": image_url,
+                "image_card_id": image_card_id,
+                "image_artist": image_artist,
+                "unique_count": unique_count,
+                "total_qty": total_qty,
+                "value": rows_value(
                     session, repo.binder_value_rows(session, group_id, owner=owner), currency
-                )
-            binders.append(
-                {
-                    "id": group_id,
-                    "name": name,
-                    "image_url": image_url,
-                    "image_card_id": image_card_id,
-                    "image_artist": image_artist,
-                    "unique_count": unique_count,
-                    "total_qty": total_qty,
-                    "value": value,
-                }
-            )
-        for code, name, icon, released, card_count, owned_unique, owned_qty in repo.sets_covered(
-            session, owner=owner
-        ):
-            set_rows.append(
-                {
-                    "code": code,
-                    "name": name,
-                    "icon_svg_uri": icon,
-                    "released_at": released,
-                    "card_count": card_count,
-                    "owned_unique": owned_unique,
-                    "owned_qty": owned_qty,
-                    "value": rows_value(
-                        session,
-                        repo.pool_value_rows(session, set_code=code, owner=owner),
-                        currency,
-                    ),
-                }
-            )
-    else:
-        all_cards = [
-            card_view(session, card, regular, foil, currency)
-            for card, regular, foil in repo.pool_cards(session, owner=owner)
-        ]
-        total_collection_value = sum(c["line_total"] for c in all_cards)
+                ),
+            }
+        )
+
+    set_rows: list[dict[str, Any]] = []
+    for code, name, icon, released, card_count, owned_unique, owned_qty in repo.sets_covered(
+        session, owner=owner
+    ):
+        set_rows.append(
+            {
+                "code": code,
+                "name": name,
+                "icon_svg_uri": icon,
+                "released_at": released,
+                "card_count": card_count,
+                "owned_unique": owned_unique,
+                "owned_qty": owned_qty,
+                "value": rows_value(
+                    session,
+                    repo.pool_value_rows(session, set_code=code, owner=owner),
+                    currency,
+                ),
+            }
+        )
 
     return {
         "binders": binders,
         "set_rows": set_rows,
-        "all_cards": all_cards,
         "total_cards": total_cards,
         "total_unique": total_unique,
-        "total_collection_value": total_collection_value,
-        "binder_count": repo.binder_count(session, owner=owner),
-        "default_group_id": default_id,
+        "total_collection_value": rows_value(
+            session, repo.pool_value_rows(session, owner=owner), currency
+        ),
+        "binder_count": len(binders),
     }
 
 
