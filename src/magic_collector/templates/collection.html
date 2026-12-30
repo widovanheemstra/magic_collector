@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_credit.html" import image_credit %}
 {% from "_card_picker.html" import card_picker_pane %}
+{% from "_stats.html" import stat_box, cards_stat, value_stat %}
 
 {% block title %}Collection - Magic Collector{% endblock %}
 
@@ -8,10 +9,6 @@
 <div class="mc-page-head">
     <div>
         <h1 class="mc-h1 mb-1">Collection</h1>
-        <p class="mc-sub mb-0">
-            {{ "{:,}".format(total_cards) }} cards · {{ "{:,}".format(total_unique) }} unique
-            {% if total_collection_value %} · {{ currency_symbol }}{{ "%.2f"|format(total_collection_value) }}{% endif %}
-        </p>
     </div>
     <div class="mc-page-actions">
         <button class="mc-btn mc-btn-secondary" type="button" data-bs-toggle="modal" data-bs-target="#newGroupModal">
@@ -23,6 +20,13 @@
     </div>
 </div>
 <div id="updateStatus" class="mc-update-status" hidden></div>
+
+<div class="mc-home-stats mc-collection-stats">
+    {{ cards_stat(total_cards, total_unique,
+                  url_for('collection.view_collection_group', group_id=default_group_id) if default_group_id else none) }}
+    {{ value_stat(total_collection_value, currency_symbol) }}
+    {{ stat_box(binder_count, "Binders") }}
+</div>
 
 <div class="mc-toolbar">
     <div class="mc-search">

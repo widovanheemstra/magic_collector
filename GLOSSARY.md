@@ -23,7 +23,7 @@ A release of cards (e.g. "9th Edition") with a set code, a block, and a release 
 _Avoid_: expansion, product
 
 **Rarity**:
-A card's scarcity tier within its set: common, uncommon, rare, or mythic.
+A card's scarcity tier within its set: common, uncommon, rare, or mythic (Scryfall also has special and bonus). In the rarity perspective, basic lands are counted as their own *Land* tier instead of common.
 _Avoid_: tier, level
 
 **Collector number**:
@@ -68,17 +68,17 @@ _Avoid_: default user, guest
 The cards you own, recorded as foil and non-foil quantities in a single pool.
 _Avoid_: inventory, holdings
 
-**Group**:
-A named view over your collection — either a hand-picked Binder or a derived list of the sets you own.
-_Avoid_: folder, category, pile
+**Perspective**:
+The dimension the Collection page splits your pool by: set (the default), rarity, card type, or color identity. Chosen from the "By …" heading.
+_Avoid_: filter, view, grouping
 
 **Sets covered**:
-The sets represented in your pool, listed on the Collection page; selecting one opens that set's card overview filtered to owned cards.
+The sets represented in your pool: the set perspective of the Collection page.
 _Avoid_: set group, set bucket
 
 **Binder**:
 A hand-picked selection of cards from the pool, given a name. Binder contents reference My Collection — cards are never copied, so nothing is counted twice.
-_Avoid_: folder, list, copy
+_Avoid_: folder, list, copy, group
 
 **My Collection**:
 The single pool of every card you own — the only place ownership and quantities are recorded. Binders and set lists reference it. Created automatically and not deletable.

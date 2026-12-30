@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_stats.html" import stat_box, cards_stat, value_stat %}
 
 {% block title %}Magic Collector - Home{% endblock %}
 
@@ -17,26 +18,10 @@
 </div>
 
 <div class="mc-home-stats">
-    <a class="mc-home-stat" href="{{ url_for('collection.view_collection') }}">
-        <span class="mc-stat-num">{{ "{:,}".format(total_cards) }}</span>
-        <span>Collection cards</span>
-    </a>
-    <div class="mc-home-stat">
-        <span class="mc-stat-num">{{ currency_symbol }}{{ "%.2f"|format(total_value) }}</span>
-        <span>Collection value</span>
-    </div>
-    <a class="mc-home-stat" href="{{ url_for('collection.view_collection') }}">
-        <span class="mc-stat-num">{{ "{:,}".format(total_unique) }}</span>
-        <span>Unique cards</span>
-    </a>
-    <a class="mc-home-stat" href="{{ url_for('decks.view_decks') }}">
-        <span class="mc-stat-num">{{ deck_count }}</span>
-        <span>Decks</span>
-    </a>
-    <a class="mc-home-stat" href="{{ url_for('search.search_cards') }}">
-        <span class="mc-stat-num">{{ "{:,}".format(db_cards) }}</span>
-        <span>Cards in database</span>
-    </a>
+    {{ cards_stat(total_cards, total_unique, url_for('collection.view_collection')) }}
+    {{ value_stat(total_value, currency_symbol) }}
+    {{ stat_box(deck_count, "Decks", url_for('decks.view_decks')) }}
+    {{ stat_box("{:,}".format(db_cards), "Cards in database", url_for('search.search_cards')) }}
 </div>
 
 <div class="mc-home-actions">

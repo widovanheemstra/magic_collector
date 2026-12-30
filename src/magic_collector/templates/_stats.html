@@ -1,0 +1,24 @@
+{# Stat boxes shared by the home page and the Collection page. #}
+
+{# One box: a big number and a label. With href the box is a link. #}
+{% macro stat_box(num, label, href=none) -%}
+{%- if href -%}
+<a class="mc-home-stat" href="{{ href }}">
+{%- else -%}
+<div class="mc-home-stat">
+{%- endif %}
+    <span class="mc-stat-num">{{ num }}</span>
+    <span class="mc-stat-label">{{ label }}</span>
+{% if href %}</a>{% else %}</div>{% endif %}
+{%- endmacro %}
+
+{# Total and unique cards of the pool in one box. #}
+{% macro cards_stat(total_cards, total_unique, href) -%}
+{{ stat_box("{:,}".format(total_cards),
+            "cards · " ~ "{:,}".format(total_unique) ~ " unique", href) }}
+{%- endmacro %}
+
+{# The value of the pool in the display currency. #}
+{% macro value_stat(value, currency_symbol) -%}
+{{ stat_box(currency_symbol ~ "%.2f"|format(value or 0), "Collection value") }}
+{%- endmacro %}

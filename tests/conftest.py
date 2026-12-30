@@ -235,6 +235,18 @@ def script_tag(name):
     return f'<script defer src="/static/js/{name}"></script>'
 
 
+_STAT_BOX = re.compile(
+    r'<(?:a|div) class="mc-home-stat"[^>]*>\s*'
+    r'<span class="mc-stat-num">([^<]*)</span>\s*'
+    r'<span class="mc-stat-label">([^<]*)</span>'
+)
+
+
+def stat_boxes(html):
+    """The stat boxes of a page as ``{label: number}`` (both as rendered text)."""
+    return {label: num for num, label in _STAT_BOX.findall(html)}
+
+
 class Seed:
     """Insert fixture rows using the schema and JSON shapes the app expects."""
 

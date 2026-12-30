@@ -362,6 +362,7 @@ def overview(
         "total_cards": total_cards,
         "total_unique": total_unique,
         "total_collection_value": total_collection_value,
+        "binder_count": repo.binder_count(session, owner=owner),
         "default_group_id": default_id,
     }
 

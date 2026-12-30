@@ -6,6 +6,8 @@ rendered HTML and resulting database rows. Assertions are external behavior.
 
 import re
 
+from conftest import stat_boxes
+
 
 def _pool_rows(db, card_id):
     return {
@@ -188,7 +190,7 @@ def test_binder_stepper_edits_pool_and_is_reflected_everywhere(client, db, sampl
 
     # Pool: Ember 3+1, Steel 1, Tide 5 = 10 copies, 3 unique.
     collection_html = client.get("/collection").get_data(as_text=True)
-    assert "10 cards · 3 unique" in collection_html
+    assert stat_boxes(collection_html)["cards · 3 unique"] == "10"
 
 
 def test_binders_are_hidden_from_menu_and_home_but_shown_on_collection_page(
@@ -202,7 +204,7 @@ def test_binders_are_hidden_from_menu_and_home_but_shown_on_collection_page(
     collection_html = client.get("/collection").get_data(as_text=True)
     # Both binders contain Tide; the pool itself keeps 7 total copies and
     # 3 unique cards — membership never double-counts ownership.
-    assert "7 cards · 3 unique" in collection_html
+    assert stat_boxes(collection_html)["cards · 3 unique"] == "7"
     assert "Favorites" in collection_html
     assert "Second" in collection_html
 
