@@ -15,6 +15,7 @@ from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.deck_rules import (
     DECK_GROUP_LABELS,
     DECK_GROUP_MODES,
+    UNTITLED_DECK_NAME,
     CardDetails,
     DeckRow,
     build_card_info,
@@ -25,6 +26,7 @@ from magic_collector.domain.deck_rules import (
     deck_warnings,
     format_display_name,
     group_deck_rows,
+    line_value,
     merge_deck_entries,
     order_formats,
 )
@@ -315,7 +317,7 @@ def new_deck_page(session: Session, *, owner: int | None) -> dict[str, Any]:
     """Template context of ``/deck/new``: an unsaved template deck."""
     deck_data = {
         "id": None,
-        "name": "Untitled deck",
+        "name": UNTITLED_DECK_NAME,
         "description": None,
         "format": "",
         "image_url": None,
@@ -375,7 +377,7 @@ def _builder_row(row: DeckRow) -> DeckBuilderRow:
         mana_cost=row["mana_cost"],
         type_line=row["type_line"],
         price=row["price"],
-        line_value=deck_value([(name, row["quantity"])], {name: row["price"]}),
+        line_value=line_value(row["price"], row["quantity"]),
     )
 
 
@@ -409,7 +411,7 @@ def new_builder_view(currency: str) -> DeckBuilderView:
     return DeckBuilderView(
         id=None,
         is_new=True,
-        name="Untitled deck",
+        name=UNTITLED_DECK_NAME,
         format="",
         main=[],
         sideboard=[],

@@ -103,6 +103,7 @@ frontend/deck-builder/
   src/main.ts                mounts the component, unmounts it on mc:page-leave
   src/DeckBuilder.svelte     the page component; ZoneList.svelte lists one zone
   src/lib/api.ts             the JSON from the server (mirrors DeckBuilderView in schemas/responses.py)
+  src/globals.d.ts           the shared window helpers it uses (mcPageData)
   src/lib/*.ts               pure helpers, tested in tests/js/deck-builder/
 ```
 
@@ -113,7 +114,7 @@ npm run typecheck      # also runs svelte-check over frontend/deck-builder
 ```
 
 - **Data.** The page (`templates/deck_builder.html`) renders `#deckBuilderRoot`, the builder view in a `deck-builder-data` JSON block (`services/deck_pages.builder_view`, model `DeckBuilderView`), the stylesheet and the script. Every number the component shows (prices, line values, totals, the deck value) comes from the server; the component only formats it (`lib/format.ts`). Change `api.ts` and the Pydantic model together.
-- **Mount.** The bundle is a classic script, so it runs on every visit like the other page scripts. `main.ts` mounts the component into the root and registers one `mc:page-leave` listener that unmounts it. Listeners on `window` or `document` go through `<svelte:window>` / `<svelte:document>` or an `$effect` with a cleanup, so the unmount removes them.
+- **Mount.** The bundle is a classic script, so it runs on every visit like the other page scripts. `main.ts` reads the data with `mcPageData`, mounts the component into the root and registers one `mc:page-leave` listener that unmounts it. Listeners on `window` or `document` go through `<svelte:window>` / `<svelte:document>` or an `$effect` with a cleanup, so the unmount removes them.
 - **Committed output.** `uv sync` and `magic-collector serve` need no Node: the bundle is in the repo and in the wheel. After changing `frontend/`, run `npm run build` and commit `static/build/` with the source. CI rebuilds it and fails when the result differs. `.gitattributes` marks the folder as generated.
 - **No dev server.** Vite's dev server injects inline scripts and styles, which the CSP forbids. Use `build:watch`.
 - **CSP rules for components.** Component `<style>` blocks go into `deck-builder.css` (`css: 'external'`). No `style=` attribute and no `{@html}` in a component (a test checks): use a class, or `style:property={value}` for a value computed at run time. Components import no assets (a test fails on a `data:` URL in the stylesheet). `svelte/transition` and `svelte/animate` are not used yet.

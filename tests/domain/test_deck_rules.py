@@ -11,6 +11,7 @@ from magic_collector.domain.deck_rules import (
     format_expectation,
     group_deck_rows,
     is_legendary_creature,
+    line_value,
     merge_deck_entries,
     order_formats,
 )
@@ -136,6 +137,11 @@ def test_deck_curve_ignores_sideboard_and_scales_to_the_tallest_bar():
         {"label": "7+", "count": 1, "pct": 25},
     ]
     assert deck_curve([]) == []
+
+
+def test_line_value_is_price_times_copies_and_zero_without_a_price():
+    assert line_value(1.5, 4) == 6.0
+    assert line_value(None, 4) == 0.0
 
 
 def test_deck_value_skips_unpriced_cards():

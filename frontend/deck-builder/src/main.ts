@@ -10,9 +10,9 @@ import DeckBuilder from './DeckBuilder.svelte';
 import type { DeckBuilderView } from './lib/api.ts';
 
 const target = document.getElementById('deckBuilderRoot');
-const data = document.getElementById('deck-builder-data');
-if (target && data) {
-    const view = JSON.parse(data.textContent ?? '{}') as DeckBuilderView;
+if (target) {
+    // The server always renders the block with the page (deck_builder.html).
+    const view = window.mcPageData('deck-builder-data') as DeckBuilderView;
     target.replaceChildren(); // drop the <noscript> fallback
     const app = mount(DeckBuilder, { target, props: { view } });
     document.addEventListener(

@@ -10,6 +10,10 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
+from magic_collector.schemas.responses import DeckBuilderView
+
 
 def _builder_data(html):
     """The page's JSON block (id "deck-builder-data")."""
@@ -64,6 +68,14 @@ def test_the_view_uses_the_display_currency(client, sample_data):
     view = _builder_data(client.get(f"/deck/{sample_data.deck_id}/builder").get_data(as_text=True))
     assert view["currency_symbol"] == "€"
     assert _by_name(view["main"])["Ember Bolt"]["price"] == 0.20
+
+
+@pytest.mark.parametrize("path", ["/deck/{id}/builder", "/deck/new/builder"])
+def test_the_page_data_is_exactly_the_response_model(client, sample_data, path):
+    # frontend/deck-builder/src/lib/api.ts mirrors DeckBuilderView; the block must match it.
+    html = client.get(path.format(id=sample_data.deck_id)).get_data(as_text=True)
+    data = _builder_data(html)
+    assert DeckBuilderView.model_validate(data).model_dump() == data
 
 
 def test_an_unknown_deck_is_404(client):

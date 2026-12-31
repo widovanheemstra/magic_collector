@@ -104,9 +104,12 @@ with sync_playwright() as p:
     cdp = ctx.new_cdp_session(page)
 
     def listeners(expr):
-        """(all listeners, mc:page-leave listeners) on the object the expression gives."""
+        """(own listeners, mc:page-leave listeners) of the object the expression gives.
+
+        depth 0: only the object itself, not the listeners of nodes below it.
+        """
         obj = cdp.send("Runtime.evaluate", {"expression": expr})["result"]["objectId"]
-        ls = cdp.send("DOMDebugger.getEventListeners", {"objectId": obj, "depth": -1})["listeners"]
+        ls = cdp.send("DOMDebugger.getEventListeners", {"objectId": obj, "depth": 0})["listeners"]
         return len(ls), sum(1 for item in ls if item["type"] == "mc:page-leave")
 
     def check(cond, msg):
@@ -140,27 +143,45 @@ with sync_playwright() as p:
     check(page.locator("[role=tabpanel]:not([hidden])").count() == 1, "one panel visible")
     page.click("text=Main · 7")
     base_doc = listeners("document")
-    base_root = listeners("document.getElementById('deckBuilderRoot')")
-    print(f"     listeners after first mount: document={base_doc} root={base_root}")
+    print(f"     document listeners after the first mount: {base_doc}")
     check(base_doc[1] == 1, "one mc:page-leave listener while mounted")
+    # Survives SPA swaps only: a silent fallback to a full load would drop it.
+    page.evaluate("window.__mcSpaMarker = 1")
+
+    def remember_root():
+        """Keep a handle on the current mount element across the swap."""
+        page.evaluate("window.__mcOldRoot = document.getElementById('deckBuilderRoot')")
+
+    def old_root_emptied(label):
+        """unmount() removes the component's DOM; a leaked instance keeps it in the old root."""
+        page.wait_for_function("!document.getElementById('deckBuilderRoot')")
+        check(page.evaluate("window.__mcSpaMarker === 1"), f"{label}: SPA swap, not a full load")
+        left = page.evaluate("window.__mcOldRoot.childElementCount")
+        check(left == 0, f"{label}: the old builder was unmounted ({left} nodes left)")
+
+    def builder_again(label):
+        """The builder is shown again, once, with the same document listeners."""
+        page.wait_for_selector("#deckBuilderRoot .mc-db-row")
+        check(page.evaluate("window.__mcSpaMarker === 1"), f"{label}: SPA swap, not a full load")
+        again = listeners("document")
+        check(again == base_doc, f"{label}: document listeners {again} == {base_doc}")
+        check(page.locator("#spaContent .mc-db-head").count() == 1, f"{label}: one builder shown")
 
     for i in range(5):
+        remember_root()
         page.click(".mc-breadcrumb a[href='/decks']")
         page.wait_for_url("**/decks")
-        page.wait_for_function("!document.getElementById('deckBuilderRoot')")
-        left = listeners("document")
-        check(left[1] == 0, f"round {i + 1}: left the builder, no mc:page-leave listener ({left})")
+        old_root_emptied(f"round {i + 1}, link away")
         page.evaluate("window.spaNavigate('/deck/1/builder')")
-        page.wait_for_selector("#deckBuilderRoot .mc-db-row")
-        again = listeners("document")
-        check(
-            again == base_doc,
-            f"round {i + 1}: back on the builder, document listeners {again} == {base_doc}",
-        )
-        check(
-            page.locator("#spaContent .mc-db-head").count() == 1,
-            f"round {i + 1}: one builder mounted",
-        )
+        builder_again(f"round {i + 1}, back by SPA link")
+
+    # Back and forward go through popstate, which skips the leave-page guard.
+    remember_root()
+    page.go_back()
+    page.wait_for_url("**/decks")
+    old_root_emptied("history back")
+    page.go_forward()
+    builder_again("history forward")
 
     page.goto("http://mc.test/deck/new/builder")
     page.wait_for_selector("#deckBuilderRoot .mc-db-title")

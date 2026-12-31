@@ -415,16 +415,34 @@ def deck_curve(rows: Iterable[Row]) -> list[CurveBucket]:
     ]
 
 
+UNTITLED_DECK_NAME = "Untitled deck"
+"""The name of a new deck until the user gives it one."""
+
+
+def line_value(price: float | None, quantity: int) -> float:
+    """The value of one deck row: price x copies, zero for a card without a price.
+
+    Args:
+        price: The card's price, or None when it has none.
+        quantity: Copies in the row.
+
+    Returns:
+        The row's value.
+    """
+    return price * quantity if price else 0.0
+
+
 def deck_value(
     card_totals: Iterable[tuple[str, int]], prices_by_name: Mapping[str, float | None]
 ) -> float:
     """Sum of price x quantity over (card name, quantity) pairs; unpriced cards count as zero."""
-    total = 0.0
-    for card_name, quantity in card_totals:
-        price = prices_by_name.get(card_name)
-        if price:
-            total += price * quantity
-    return total
+    return sum(
+        (
+            line_value(prices_by_name.get(card_name), quantity)
+            for card_name, quantity in card_totals
+        ),
+        0.0,
+    )
 
 
 def merge_deck_entries(

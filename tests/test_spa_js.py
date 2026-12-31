@@ -33,6 +33,10 @@ def test_deck_builder_helpers_suite():
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
+    version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout
+    major, minor = (int(part) for part in version.lstrip("v").split(".")[:2])
+    if (major, minor) < (22, 18):
+        pytest.skip(f"node {version.strip()} cannot strip TypeScript types (needs 22.18+, .nvmrc)")
     proc = subprocess.run(
         [node, "--test", str(JS_TEST_DIR / "deck-builder" / "*.test.ts")],
         capture_output=True,
