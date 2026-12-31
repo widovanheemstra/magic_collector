@@ -243,20 +243,20 @@ with sync_playwright() as p:
     menu("Edit deck")
     edit = dialog("editDeckModal")
     r.check(
-        edit.get_by_label("Name").input_value() == "Test Burn",
+        edit.get_by_label("Name", exact=True).input_value() == "Test Burn",
         "6.1 the dialog starts from the deck",
     )
     r.check(edit.get_by_label("Cover image URL").input_value() == ART, "6.1 ... and its cover")
-    edit.get_by_label("Format").select_option("")
-    edit.get_by_label("Format").select_option("standard")
+    edit.get_by_label("Format", exact=True).select_option("")
+    edit.get_by_label("Format", exact=True).select_option("standard")
     has(
         edit.locator(".mc-db-warnings"),
         "need at least 60 cards",
         "6.2 a format previews its warnings",
     )
-    edit.get_by_label("Name").fill("Hot Burn")
+    edit.get_by_label("Name", exact=True).fill("Hot Burn")
     edit.get_by_label("Description").fill("Fast")
-    edit.get_by_label("Format").select_option("")
+    edit.get_by_label("Format", exact=True).select_option("")
     edit.get_by_role("button", name="Save", exact=True).click()
     closed(edit, "6.1 Save closes the dialog")
     see(title, "Hot Burn", "6.1 the title follows")
@@ -332,7 +332,7 @@ with sync_playwright() as p:
     edit = dialog("editDeckModal")
     r.check(page.locator("#editDeckModal").count() == 1, "one Edit dialog after a round trip")
     r.check(
-        edit.get_by_label("Name").input_value() == "Hot Burn",
+        edit.get_by_label("Name", exact=True).input_value() == "Hot Burn",
         "the dialog shows the deck after a round trip",
     )
     page.go_back()
@@ -379,13 +379,13 @@ with sync_playwright() as p:
     menu("Edit deck")
     edit = dialog("editDeckModal")
     r.check(edit.get_by_label("Or upload an image").count() == 0, "new deck: no upload before Save")
-    edit.get_by_label("Format").select_option("standard")
+    edit.get_by_label("Format", exact=True).select_option("standard")
     has(
         edit.locator(".mc-db-warnings"),
         "this deck has 1",
         "new deck: a format previews its warnings",
     )
-    edit.get_by_label("Name").fill("Draft X")
+    edit.get_by_label("Name", exact=True).fill("Draft X")
     edit.get_by_label("Description").fill("Try out")
     edit.get_by_role("button", name="Save", exact=True).click()
     closed(edit, "new deck: Save closes the dialog")
