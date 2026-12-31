@@ -16,17 +16,20 @@
         text: string;
         confirmLabel: string;
         busy: boolean;
-        onconfirm: () => Promise<boolean>;
+        /** Resolves to null when the action worked, else the message to show. */
+        onconfirm: () => Promise<string | null>;
     } = $props();
 
     let element: HTMLElement | undefined = $state();
+    let failure: string | null = $state(null);
 
     $effect(() => {
-        if (element) return modalLifecycle(element);
+        if (element) return modalLifecycle(element, () => (failure = null));
     });
 
     async function confirm(): Promise<void> {
-        if ((await onconfirm()) && element) hideModal(element);
+        failure = await onconfirm();
+        if (failure === null && element) hideModal(element);
     }
 </script>
 
@@ -36,6 +39,9 @@
             <div class="modal-body">
                 <h5 class="mb-2" id={`${id}Title`}>{title}</h5>
                 <p class="mc-muted mb-0">{text}</p>
+                {#if failure}
+                    <p class="text-danger small mt-2 mb-0" role="alert">{failure}</p>
+                {/if}
             </div>
             <div class="modal-footer border-0">
                 <button type="button" class="mc-btn mc-btn-secondary" data-bs-dismiss="modal">Cancel</button>

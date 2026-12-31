@@ -17,7 +17,8 @@
         formats: DeckBuilderOption[];
         isNew: boolean;
         busy: boolean;
-        onsave: (edit: DeckEdit) => Promise<boolean>;
+        /** Resolves to null when the deck is saved, else the message to show. */
+        onsave: (edit: DeckEdit) => Promise<string | null>;
         onpreview: (format: string) => Promise<string[]>;
     } = $props();
 
@@ -28,12 +29,7 @@
     let format = $state('');
     let imageUrl = $state('');
     let preview: string[] = $state([]);
-    // The format's own option, when no stored legality has it (the server adds it too).
-    const choices = $derived(
-        format && !formats.some((option) => option.value.toLowerCase() === format.toLowerCase())
-            ? [...formats, { value: format, label: format }]
-            : formats,
-    );
+    let failure: string | null = $state(null);
 
     function fill(): void {
         const deck = current();
@@ -42,6 +38,7 @@
         format = formats.find((option) => option.value.toLowerCase() === deck.format.toLowerCase())?.value ?? deck.format;
         imageUrl = deck.image_url;
         preview = [];
+        failure = null;
         if (fileInput) fileInput.value = '';
     }
 
@@ -65,7 +62,8 @@
             image_url: imageUrl.trim(),
             image_file: fileInput?.files?.[0] ?? null,
         };
-        if ((await onsave(edit)) && element) hideModal(element);
+        failure = await onsave(edit);
+        if (failure === null && element) hideModal(element);
     }
 </script>
 
@@ -94,7 +92,7 @@
                         onchange={() => void changeFormat()}
                     >
                         <option value="">— No format —</option>
-                        {#each choices as option (option.value)}
+                        {#each formats as option (option.value)}
                             <option value={option.value}>{option.label}</option>
                         {/each}
                     </select>
@@ -130,6 +128,9 @@
                             bind:this={fileInput}
                         />
                     </div>
+                {/if}
+                {#if failure}
+                    <p class="text-danger small mb-0" role="alert">{failure}</p>
                 {/if}
             </div>
             <div class="modal-footer border-0">

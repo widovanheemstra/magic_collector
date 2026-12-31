@@ -337,6 +337,44 @@ def test_pasting_into_another_users_deck_is_404_and_changes_nothing(client, seed
     ]
 
 
+@pytest.mark.parametrize(
+    "main",
+    [
+        "100001 Ember Bolt",  # past the quantity limit
+        "60000 Ember Bolt\n60000 Ember Bolt",  # two lines that merge past it
+        "\n".join(f"1 Card {i}" for i in range(2001)),  # past the row limit (MAX_DECK_ROWS)
+    ],
+)
+def test_a_pasted_draft_keeps_to_the_limits(client, sample_data, main):
+    response = client.post("/api/deck/draft_view", json={"paste": {"main_deck_text": main}})
+    assert response.status_code == 400 and response.get_json()["success"] is False
+
+
+def test_a_pasted_list_keeps_the_cover(client, seed, db):
+    seed.set("art")
+    card = seed.card("Painted Drake", set_code="art", id="0a1b2c3d-0000-4000-8000-000000000001")
+    art = f"https://cards.scryfall.io/art_crop/front/0/a/{card}.jpg"
+    deck_id = seed.deck("Covered", main=[("Painted Drake", 1)])
+    db.execute(
+        "UPDATE decks SET image_url = ?, image_card_id = ? WHERE id = ?", (art, card, deck_id)
+    )
+    db.commit()
+    # The builder sends the header fields with the list, the cover URL among them.
+    client.post(
+        "/update_deck",
+        data={
+            "deck_id": deck_id,
+            "name": "Covered",
+            "image_url": art,
+            "main_deck_text": "2 Painted Drake",
+        },
+    )
+    row = db.execute(
+        "SELECT image_url, image_card_id FROM decks WHERE id = ?", (deck_id,)
+    ).fetchone()
+    assert tuple(row) == (art, card)
+
+
 # --- The bundle (ADR 0009, sections 3 and 7) ------------------------------------------------
 
 ROOT = Path(__file__).resolve().parents[2]

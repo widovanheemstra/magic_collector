@@ -25,3 +25,23 @@ Owner decisions (recorded in `checklist.md`): fix 4.5 (ownership per card name a
 - Not the old behaviour, on purpose: the Edit dialog's cover hint said "Leave blank to keep the current cover", but a blank field removed it. The dialog is filled in with the current cover, and the hint now says that clearing the field removes the cover. A new deck's Edit dialog has no upload (the old one ignored the file without saying so).
 - Tests: `tests/web/test_new_deck_builder.py` (the view fields, the options, the extended answers, a paste into another user's deck), `tests/domain/test_deck_rules.py` and `test_decklist.py`, and `tests/js/deck-builder/export.test.ts` and `format.test.ts`. CSRF and ownership for `/update_deck`, `clear`, `add_to_collection` and `delete_deck` were already covered (`test_deck_builder.py`, `test_ownership.py`).
 - Browser: `browser-check/check_07.py` for the owner to run (Scryfall answers in-process with 404). Not covered: a cover upload in the browser (web tests cover the route), and the lucide icons the old buttons had (the new builder uses text).
+
+### 2026-12-31: review fixes
+
+Two-axis review of f59fc0f. Fixed:
+- Leaving the page during a dialog's closing animation could dispose its Bootstrap instance too early and leave the page locked. `lib/modal.ts` now waits for `hidden.bs.modal` while the dialog is still displayed.
+- **Show missing only** let go only by its button, and the button goes once nothing is missing. The filter now applies only while something is missing.
+- A pasted draft now keeps to the deck limits (2,000 different cards, 100,000 copies of one). Past them it is refused with a 400, so the draft can always be sent back and saved.
+- The dialog actions read the deck's id inside the queued request, as card changes do. A new deck's cover changes only once the Edit is taken.
+- Errors from Edit, Paste, Empty and Delete show inside the dialog as well as above the list.
+- After a paste into a new deck, names not in the catalog are named in a notice: they are looked up on Scryfall at Save. The Paste dialog's hint says the same.
+- An empty deck shows no "All cards owned" line.
+- One rule each, shared: `deck_preview` (preview image), `image_credit_line` (C9 credit, also used by `_credit.html`), and `OwnStatus` (imported by the response model and `format.ts`). Unknown cards now read "N cards couldn't be found: …" after a paste and after Save alike. `UpdateDeckForm.description` is capped at 5,000 characters, like the draft's.
+- Tests: draft paste limits, the cover kept after a paste, no ownership check for an empty deck. `check_07.py` also checks that the filter lets go.
+
+Kept, for the owner to confirm at the browser check (not covered by an owner decision):
+- The Edit dialog's cover field is filled in with the current cover. Its hint says that clearing the field removes the cover (the old hint wrongly said a blank field keeps it).
+- A new deck's Edit dialog has no upload field. The old one silently ignored the file.
+- The format preview works on a new deck too (6.2 said "nothing on a new deck"). This follows the decision that a new deck gets warnings.
+- Text instead of lucide icons on the buttons.
+- `parse_decklist_text` skips `//` lines and a trailing set code for every caller: the old builder and the deck editor too. Its set-code rule is narrower than the old browser parser's, so a name like "B.F.M. (Big Furry Monster)" stays whole.

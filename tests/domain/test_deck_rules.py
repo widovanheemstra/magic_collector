@@ -300,3 +300,10 @@ def test_checks_say_all_cards_owned_only_when_every_copy_is_owned():
         "Colors: R · G",
         "2 cards short in your collection",
     ]
+
+
+def test_an_empty_deck_has_no_ownership_check():
+    assert deck_checks(deck_ownership([]), unique=0, colors="") == [
+        "0 cards · 0 unique",
+        "Colorless deck",
+    ]

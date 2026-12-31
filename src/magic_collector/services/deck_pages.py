@@ -11,11 +11,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from magic_collector.domain.card_images import is_full_card_image
+from magic_collector.domain.card_images import image_credit_line, is_full_card_image
 from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.deck_rules import (
     DECK_GROUP_LABELS,
     DECK_GROUP_MODES,
+    MAX_ROW_QUANTITY,
     UNTITLED_DECK_NAME,
     CardDetails,
     DeckRow,
@@ -28,6 +29,7 @@ from magic_collector.domain.deck_rules import (
     deck_checks,
     deck_curve,
     deck_ownership,
+    deck_preview,
     deck_value,
     deck_warnings,
     format_display_name,
@@ -44,7 +46,7 @@ from magic_collector.repositories import cards as cards_repo
 from magic_collector.repositories import collection as collection_repo
 from magic_collector.repositories import decks as repo
 from magic_collector.repositories import search as search_repo
-from magic_collector.schemas.requests import DraftViewRequest
+from magic_collector.schemas.requests import MAX_DECK_ROWS, DraftViewRequest
 from magic_collector.schemas.responses import (
     DeckBuilderCover,
     DeckBuilderCurveBar,
@@ -302,10 +304,7 @@ def deck_page(
     missing_names = sorted({r["name"] for r in rows if r["missing"] and r["name"]})
     unique_cards = len({r["name"] for r in rows})
     colors = color_letters(session, deck_id, owner=owner)
-    preview = next(
-        (r["image"] for r in sorted(rows, key=lambda r: -r["quantity"]) if r["image"]),
-        deck.image_url,
-    )
+    preview = deck_preview(rows, deck.image_url)
     format_options = format_choices(session, deck.format)
     deck_data = {
         "id": deck.id,
@@ -432,13 +431,8 @@ def _zone_groups(rows: Sequence[DeckRow], mode: str) -> list[DeckBuilderGroup]:
 def _cover(deck: Deck, artist: str | None) -> DeckBuilderCover | None:
     if not deck.image_url:
         return None
-    credit = None
-    if deck.image_card_id:  # a card's image: credit the artist (C9), as _credit.html does
-        credit = (
-            f"Illustrated by {artist} · © Wizards of the Coast"
-            if artist
-            else ("© Wizards of the Coast")
-        )
+    # A card's image credits its artist (C9), as templates/_credit.html does.
+    credit = image_credit_line(artist) if deck.image_card_id else None
     return DeckBuilderCover(
         url=deck.image_url, is_full_card=is_full_card_image(deck.image_url), credit=credit
     )
@@ -470,10 +464,7 @@ def _assemble_view(
         if names
         else ""
     )
-    preview = next(
-        (r["image"] for r in sorted(rows, key=lambda r: -r["quantity"]) if r["image"]),
-        cover.url if cover else None,
-    )
+    preview = deck_preview(rows, cover.url if cover else None)
     return DeckBuilderView(
         id=deck_id,
         is_new=deck_id is None,
@@ -570,14 +561,15 @@ def draft_view(
 ) -> DraftViewResponse:
     """Apply one change (or a pasted list) to an unsaved deck's lines and build their view.
 
-    Stores nothing.
+    Stores nothing. Raises :class:`ServiceError` for a pasted list past the deck limits.
     Looks the names up in the local catalog only (never Scryfall): a name it does
     not know stays in the lines without a price, and ``save_draft`` reports it.
     """
     lines = [(c.name, c.quantity, c.is_sideboard) for c in request.cards]
     change = request.change
     if request.paste is not None:
-        # A pasted list replaces the lines, as it replaces a saved deck's cards.
+        # A pasted list replaces the lines, as it replaces a saved deck's cards; it keeps
+        # to the limits the request schema puts on the lines it sends back next time.
         merged = clean_deck_lines(
             [
                 (str(c["name"]), c["quantity"], False)
@@ -588,6 +580,10 @@ def draft_view(
                 for c in parse_decklist_text(request.paste.sideboard_text)
             ]
         )
+        if len(merged) > MAX_DECK_ROWS:
+            raise ServiceError(f"A deck holds at most {MAX_DECK_ROWS} different cards")
+        if any(q > MAX_ROW_QUANTITY for _n, q, _s in merged):
+            raise ServiceError(f"A deck holds at most {MAX_ROW_QUANTITY:,} copies of a card")
     elif change is None:
         merged = clean_deck_lines(lines)
     else:

@@ -1,9 +1,10 @@
 """Response schemas: JSON bodies are built from these, never from ad-hoc dicts."""
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from magic_collector.domain.deck_rules import OwnStatus
 from magic_collector.schemas.requests import FieldError, field_errors
 
 
@@ -284,7 +285,7 @@ class DeckBuilderRow(BaseModel):
     line_value: float
     own: int
     """Copies of this name in the collection (both zones share them)."""
-    status: Literal["owned", "partial", "missing", "not_found"]
+    status: OwnStatus
     """``domain/deck_rules.deck_ownership``: owned when the collection holds every copy
     of the name in the deck, across both zones; not_found when the catalog lacks it."""
 

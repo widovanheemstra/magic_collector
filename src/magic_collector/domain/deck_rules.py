@@ -476,6 +476,21 @@ def deck_ownership(rows: Iterable[Row]) -> DeckOwnership:
     }
 
 
+def deck_preview(rows: Iterable[Row], fallback: str | None) -> str | None:
+    """The builder's preview image: the card with the most copies, else ``fallback``.
+
+    Args:
+        rows: Deck rows with ``quantity`` and ``image``.
+        fallback: The image to show when no row has one (the deck's cover).
+
+    Returns:
+        An image URL, or None.
+    """
+    return next(
+        (r["image"] for r in sorted(rows, key=lambda r: -r["quantity"]) if r["image"]), fallback
+    )
+
+
 def _count(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
@@ -490,14 +505,15 @@ def deck_checks(ownership: DeckOwnership, *, unique: int, colors: str) -> list[s
 
     Returns:
         "N cards · U unique", the colours, then "All cards owned" or how many
-        cards are short in the collection and how many were not found.
+        cards are short in the collection and how many were not found (no
+        ownership line for an empty deck).
     """
     lines = [
         f"{ownership['total_copies']} cards · {unique} unique",
         f"Colors: {' · '.join(colors)}" if colors else "Colorless deck",
     ]
     short, not_found = len(ownership["short"]), len(ownership["not_found"])
-    if not short and not not_found:
+    if ownership["total_copies"] and not short and not not_found:
         lines.append("All cards owned")
     if short:
         lines.append(f"{_count(short, 'card')} short in your collection")

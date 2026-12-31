@@ -63,6 +63,10 @@
     const isNew = $derived(view.id === null);
     const groups = $derived(view.groups[groupMode] ?? view.groups['type']);
     const groupLabel = $derived(options.group_modes.find((m) => m.value === groupMode)?.label ?? '');
+    // The filter only applies while something is missing; once nothing is, it lets go, so it
+    // can never hide every row with its button gone (DeckOverview shows it only then).
+    const hasMissing = $derived(view.ownership.short.length > 0 || view.ownership.not_found.length > 0);
+    const filtering = $derived(showMissing && hasMissing);
 
     const CHANGE_FAILED = 'Change failed, try again.';
     // svelte-ignore state_referenced_locally (the page options are read once, at mount)
@@ -100,6 +104,18 @@
         return next;
     }
 
+    /** Queue a dialog's request: null when it worked, else the message to show in the dialog. */
+    async function attempt(work: () => Promise<void>): Promise<string | null> {
+        if (await run(work)) return null;
+        return notice?.text ?? CHANGE_FAILED;
+    }
+
+    /** Show a new deck's lines and view as draft_view answered them. */
+    function showDraft(answer: DraftViewResponse): void {
+        draft = answer.cards;
+        view = answer.view;
+    }
+
     /** The banner for cards a pasted list could not find (checklist 1.6). */
     function missingNotice(names: string[]): Notice | null {
         const text = missingCardsMessage(names);
@@ -119,9 +135,7 @@
     function applyChange(change: DeckCardChange): Promise<boolean> {
         return run(async () => {
             if (view.id === null) {
-                const answer = await draftView({ change });
-                draft = answer.cards;
-                view = answer.view;
+                showDraft(await draftView({ change }));
             } else {
                 const answer = await postJson<DeckCardSavedResponse>(
                     `/deck/${view.id}/cards`,
@@ -186,12 +200,7 @@
             draft = [];
             draftCover = '';
             history.replaceState(history.state, '', `/deck/${answer.deck_id}/builder${location.search}`);
-            if (answer.missing_cards.length > 0) {
-                notice = {
-                    text: `Not found, so left out: ${answer.missing_cards.join(', ')}`,
-                    kind: 'info',
-                };
-            }
+            notice = missingNotice(answer.missing_cards);
         });
     }
 
@@ -218,25 +227,28 @@
         return form;
     }
 
-    function editDeck(edit: DeckEdit): Promise<boolean> {
-        const deckId = view.id;
-        return run(async () => {
+    function editDeck(edit: DeckEdit): Promise<string | null> {
+        return attempt(async () => {
+            // Read inside the queued work: a Save queued before it may have given the deck an id.
+            const deckId = view.id;
             if (deckId === null) {
-                draftCover = edit.image_url;
-                const answer = await draftView({
-                    name: edit.name,
-                    format: edit.format,
-                    description: edit.description,
-                });
-                draft = answer.cards;
-                view = answer.view;
+                showDraft(
+                    await draftView({ name: edit.name, format: edit.format, description: edit.description }),
+                );
+                draftCover = edit.image_url; // only once the edit is taken
                 return;
             }
             const form = headerForm(edit, deckId);
             if (edit.image_file) form.set('image_file', edit.image_file);
-            const answer = await postForm<DeckSavedResponse>('/update_deck', form, requests.signal, CHANGE_FAILED);
-            if (answer.view) view = answer.view;
+            await saveForm(form);
         });
+    }
+
+    /** POST /update_deck (Edit deck, Paste list) and show the saved deck; returns the answer. */
+    async function saveForm(form: FormData): Promise<DeckSavedResponse> {
+        const answer = await postForm<DeckSavedResponse>('/update_deck', form, requests.signal, CHANGE_FAILED);
+        if (answer.view) view = answer.view;
+        return answer;
     }
 
     /** The warnings a format would give, without saving (6.2). A read, so not queued. */
@@ -252,21 +264,25 @@
 
     // --- The deck menu: Paste list, Add to collection, Empty, Delete (6.3-6.7) --------------
 
-    function pasteList(main: string, sideboard: string): Promise<boolean> {
-        const deckId = view.id;
-        return run(async () => {
+    function pasteList(main: string, sideboard: string): Promise<string | null> {
+        return attempt(async () => {
+            const deckId = view.id;
             if (deckId === null) {
-                const answer = await draftView({ paste: { main_deck_text: main, sideboard_text: sideboard } });
-                draft = answer.cards;
-                view = answer.view;
+                showDraft(await draftView({ paste: { main_deck_text: main, sideboard_text: sideboard } }));
+                // Not stored yet, so not looked up on Scryfall yet: Save does that and reports them.
+                const unknown = view.ownership.not_found;
+                if (unknown.length > 0) {
+                    notice = {
+                        text: `Not in the card catalog yet, looked up on Scryfall at Save: ${unknown.join(', ')}`,
+                        kind: 'info',
+                    };
+                }
                 return;
             }
             const form = headerForm(currentEdit(), deckId);
             form.set('main_deck_text', main);
             form.set('sideboard_text', sideboard);
-            const answer = await postForm<DeckSavedResponse>('/update_deck', form, requests.signal, CHANGE_FAILED);
-            if (answer.view) view = answer.view;
-            notice = missingNotice(answer.missing_cards);
+            notice = missingNotice((await saveForm(form)).missing_cards);
         });
     }
 
@@ -276,12 +292,13 @@
     }
 
     function addToCollection(): void {
-        const deckId = view.id;
-        if (deckId === null) {
+        if (view.id === null) {
             notice = { text: 'Save the deck first to add it to your collection.', kind: 'info' };
             return;
         }
         void run(async () => {
+            const deckId = view.id;
+            if (deckId === null) return;
             const answer = await postJson<DeckCollectionResponse>(
                 `/deck/${deckId}/add_to_collection`,
                 {},
@@ -292,13 +309,11 @@
         });
     }
 
-    function emptyDeck(): Promise<boolean> {
-        const deckId = view.id;
-        return run(async () => {
+    function emptyDeck(): Promise<string | null> {
+        return attempt(async () => {
+            const deckId = view.id;
             if (deckId === null) {
-                const answer = await draftView({ cards: [] });
-                draft = answer.cards;
-                view = answer.view;
+                showDraft(await draftView({ cards: [] }));
                 return;
             }
             view = (
@@ -307,15 +322,14 @@
         });
     }
 
-    function deleteDeck(): Promise<boolean> {
-        const deckId = view.id;
-        if (deckId === null) {
-            dropped = true; // nothing was stored: just leave
-            navigate('/decks');
-            return Promise.resolve(true);
-        }
-        return run(async () => {
-            await postJson('/delete_deck', { deck_id: deckId }, requests.signal, 'Deleting failed, try again.');
+    function deleteDeck(): Promise<string | null> {
+        return attempt(async () => {
+            const deckId = view.id;
+            if (deckId === null) {
+                dropped = true; // nothing was stored: just leave
+            } else {
+                await postJson('/delete_deck', { deck_id: deckId }, requests.signal, 'Deleting failed, try again.');
+            }
             navigate('/decks');
         });
     }
@@ -341,7 +355,7 @@
         document.body.append(anchor);
         anchor.click();
         anchor.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
+        setTimeout(() => URL.revokeObjectURL(url), 10_000); // some browsers read it late
     }
 
     /** Switch the group mode; the URL keeps it, so a reload shows the same grouping. */
@@ -494,7 +508,7 @@
             <ZoneList
                 rows={view.main}
                 groups={groups.main}
-                {showMissing}
+                showMissing={filtering}
                 symbol={view.currency_symbol}
                 empty="No cards in the main deck yet. Search on the left to add one."
                 isSideboard={false}
@@ -506,7 +520,7 @@
             <ZoneList
                 rows={view.sideboard}
                 groups={groups.sideboard}
-                {showMissing}
+                showMissing={filtering}
                 symbol={view.currency_symbol}
                 empty="No cards in the sideboard yet."
                 isSideboard={true}
@@ -515,7 +529,7 @@
             />
         </div>
     </div>
-    <DeckOverview {view} {showMissing} ontogglemissing={() => (showMissing = !showMissing)} />
+    <DeckOverview {view} showMissing={filtering} ontogglemissing={() => (showMissing = !filtering)} />
 </div>
 
 <EditDeckModal

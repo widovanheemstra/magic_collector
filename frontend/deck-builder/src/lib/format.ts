@@ -2,6 +2,7 @@
  *
  * Only formatting lives here: prices and values come from the server (ADR 0009).
  */
+import type { OwnStatus } from './api.ts';
 
 /** One mana symbol of a cost: its text (for alt) and the Scryfall SVG. */
 export interface ManaSymbol {
@@ -32,7 +33,7 @@ export function deckMetaLine(format: string, totalCards: number, symbol: string,
 }
 
 /** How a deck row's ownership reads (checklist 2.2); the status is the server's. */
-export function rowOwnLabel(status: 'owned' | 'partial' | 'missing' | 'not_found', own: number): string {
+export function rowOwnLabel(status: OwnStatus, own: number): string {
     switch (status) {
         case 'owned':
             return 'Owned';

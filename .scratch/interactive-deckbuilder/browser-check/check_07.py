@@ -397,8 +397,20 @@ with sync_playwright() as p:
     paste.get_by_label("Main deck").fill("3 Tide Caller")
     paste.get_by_role("button", name="Save list").click()
     closed(paste, "new deck: Save list closes the dialog")
-    see(main_tab, "Main · 3", "new deck: the list replaced the cards")
+    see(main_tab, "Main · 3", "new deck: the list replaced the cards (3 Tide Caller, 2 owned)")
     r.check(row("Ember Bolt").count() == 0, "new deck: ... Ember Bolt is gone")
+    # The filter lets go once nothing is missing (review fix: it could hide every row).
+    overview.get_by_role("button", name="Show missing only").click()
+    press("Tide Caller", "One fewer ")  # 3 -> 2, and 2 are owned
+    see(main_tab, "Main · 2", "new deck: one fewer")
+    waits(
+        lambda: expect(row("Tide Caller")).to_have_count(1, timeout=5000),
+        "4.2 with nothing missing, the filter shows every row again",
+    )
+    r.check(
+        overview.get_by_role("button", name=re.compile("Show")).count() == 0,
+        "4.2 ... and its button is gone",
+    )
     menu("Add deck to collection")
     see(notice, "Save the deck first to add it to your collection.", "6.5 new deck: save first")
     menu("Empty deck")

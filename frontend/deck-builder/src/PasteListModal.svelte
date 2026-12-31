@@ -6,21 +6,27 @@
     let {
         busy,
         onpaste,
-    }: { busy: boolean; onpaste: (main: string, sideboard: string) => Promise<boolean> } = $props();
+    }: {
+        busy: boolean;
+        /** Resolves to null when the list is in the deck, else the message to show. */
+        onpaste: (main: string, sideboard: string) => Promise<string | null>;
+    } = $props();
 
     let element: HTMLElement | undefined = $state();
     let main = $state('');
     let sideboard = $state('');
+    let failure: string | null = $state(null);
     const blank = $derived(main.trim() === '' && sideboard.trim() === '');
 
     $effect(() => {
-        if (element) return modalLifecycle(element);
+        if (element) return modalLifecycle(element, () => (failure = null));
     });
 
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
         if (blank) return;
-        if (await onpaste(main, sideboard)) {
+        failure = await onpaste(main, sideboard);
+        if (failure === null) {
             main = '';
             sideboard = '';
             if (element) hideModal(element);
@@ -61,9 +67,12 @@
                     </div>
                     <p class="mc-muted small mt-2 mb-0">
                         Format: <code>quantity Name</code> per line. Lines starting with <code>//</code>, a set
-                        code and a collector number are ignored. The list replaces the deck's cards; cards you
-                        don't have are fetched from Scryfall.
+                        code and a collector number are ignored. The list replaces the deck's cards. Names that are
+                        not in the card catalog are looked up on Scryfall when the deck is stored.
                     </p>
+                    {#if failure}
+                        <p class="text-danger small mt-2 mb-0" role="alert">{failure}</p>
+                    {/if}
                 </div>
                 <div class="modal-footer border-0">
                     <button type="button" class="mc-btn mc-btn-secondary" data-bs-dismiss="modal">Cancel</button>

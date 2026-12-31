@@ -225,14 +225,20 @@ def save_deck_draft() -> ResponseReturnValue:
 @bp.route("/api/deck/draft_view", methods=["POST"])
 @limits.public_api
 def deck_draft_view() -> ResponseReturnValue:
-    """The new builder's view of an unsaved deck after one change (ADR 0009). Stores nothing."""
+    """The new builder's view of an unsaved deck after one change or paste (ADR 0009).
+
+    Stores nothing.
+    """
     try:
         body = DraftViewRequest.model_validate(json_body())
     except ValidationError as exc:
         return json_errors(exc)
-    result = deck_pages.draft_view(
-        db.get_session(), body, current_currency(), owner=current_owner_id()
-    )
+    try:
+        result = deck_pages.draft_view(
+            db.get_session(), body, current_currency(), owner=current_owner_id()
+        )
+    except ServiceError as error:
+        return service_failure(error)
     return result.model_dump()
 
 
