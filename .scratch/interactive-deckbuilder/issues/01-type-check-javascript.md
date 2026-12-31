@@ -32,11 +32,12 @@ Behaviour is unchanged. The edits are JSDoc types and casts. Where a value had t
 Real bugs the check (and the reading it forced) found. None are fixed, as the ticket asks:
 
 1. **Deck builder, saved deck: add from search and move trigger the browser's "Leave site?" prompt.** `bindAddResults` and the row "move" action call `markDirty()` and then `location.reload()`. The leave-page guard now reports dirty, so the `beforeunload` handler in `spa.js` cancels the unload and the browser asks. The change itself is already saved on the server. (Found by reading; not checked in a browser.)
-2. **Deck builder: a validation error shows an empty alert.** The routes answer an `ErrorsResponse` (`message: ""`, the details in `errors`). The scripts show `alert(d.message)`, so the alert is empty. The same pattern appears in `cards.js`, `card-detail.js`, `group-detail.js` and `add-cards.js`.
-3. **Set page: "Refresh from Scryfall" stays disabled after a failure.** `fetchCards` disables the button and re-enables it on no path (failure answer or network error).
-4. **No `.catch` on two writes.** "Add a copy" on the card page and "Delete binder" on the binder page: a network error becomes an unhandled rejection, and the user gets no message.
-5. **Deck builder export leaks a blob URL.** `URL.createObjectURL` is never revoked; selection-mode export does revoke it.
-6. **Tile picker: a card without a name gets `alt`/`title` "null".** `PickerResult.name` is nullable.
-7. **Service worker: offline with nothing cached, `respondWith` gets `undefined`.** The request fails, as it would without the worker, but the worker logs a TypeError.
+2. **Set page: "Refresh from Scryfall" stays disabled after a failure.** `fetchCards` disables the button and re-enables it on no path (failure answer or network error).
+3. **No `.catch` on two writes.** "Add a copy" on the card page and "Delete binder" on the binder page: a network error becomes an unhandled rejection, and the user gets no message.
+4. **Deck builder export leaks a blob URL.** `URL.createObjectURL` is never revoked; selection-mode export does revoke it.
+5. **Tile picker: a card without a name gets `alt`/`title` "null".** `PickerResult.name` is nullable.
+6. **Service worker: offline with nothing cached, `respondWith` gets `undefined`.** The request fails, as it would without the worker, but the worker logs a TypeError.
 
 Dead code (not bugs): `settings.js` `handleAction` has `readyText` and `redirect` parameters that no caller uses. `theme-demo.js` registers `demo-theme` twice.
+
+Correction (ticket 02): an earlier version of this list had "a validation error shows an empty alert". That was wrong: `ErrorsResponse.from_validation` fills `message` with "Invalid <field>: ...". Ticket 02 found more builder bugs; they are in `../checklist.md`.
