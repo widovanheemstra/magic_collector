@@ -36,12 +36,20 @@ from magic_collector.schemas.responses import (
 )
 from magic_collector.services import bulk_add, collection, price_refresh, search
 from magic_collector.services.collection import SORT_MODES, VIEW_STYLES, BinderError
+from magic_collector.services.tile_images import TileImageRefused
 from magic_collector.web import limits
 from magic_collector.web.auth import current_owner_id
 from magic_collector.web.context import current_currency
-from magic_collector.web.uploads import UploadRejected, prepared_upload, store
+from magic_collector.web.uploads import (
+    PreparedImage,
+    UploadRejected,
+    discard,
+    prepared_upload,
+    store,
+)
 from magic_collector.web.validation import (
     flash_invalid,
+    flash_tile_refused,
     json_body,
     json_errors,
     service_failure,
@@ -268,12 +276,14 @@ def create_collection_group() -> ResponseReturnValue:
         flash(f"Image not saved: {exc}", "error")
         return redirect(url_for("collection.view_collection"))
     owner = current_owner_id()
-    with db.unit_of_work() as session:
-        group_id = collection.create_binder(session, form.name, form.image_url, owner=owner)
-    if image:
-        saved_url = store("binders", group_id, image)
+    try:
         with db.unit_of_work() as session:
-            collection.set_binder_image(session, group_id, saved_url, owner=owner)
+            group_id = collection.create_binder(session, form.name, form.image_url, owner=owner)
+    except TileImageRefused as error:
+        flash_tile_refused(error)
+        return redirect(url_for("collection.view_collection"))
+    if image:
+        _store_binder_upload(group_id, image, owner=owner)
     return redirect(url_for("collection.view_collection_group", group_id=group_id))
 
 
@@ -326,14 +336,26 @@ def update_collection_group(group_id: int) -> ResponseReturnValue:
     owner = current_owner_id()
     try:
         with db.unit_of_work() as session:
-            collection.update_binder(session, group_id, form.name, form.image_url, owner=owner)
+            released = collection.update_binder(
+                session, group_id, form.name, form.image_url, owner=owner
+            )
     except BinderError:
         return _binder_missing()
+    except TileImageRefused as error:
+        flash_tile_refused(error)
+        return redirect(back)
+    discard(released)
     if image:
-        saved_url = store("binders", group_id, image)
-        with db.unit_of_work() as session:
-            collection.set_binder_image(session, group_id, saved_url, owner=owner)
+        _store_binder_upload(group_id, image, owner=owner)
     return redirect(back)
+
+
+def _store_binder_upload(group_id: int, image: PreparedImage, *, owner: int) -> None:
+    """Write a checked upload for a committed binder, then drop the image it replaced."""
+    saved_url = store("binders", group_id, image)
+    with db.unit_of_work() as session:
+        released = collection.set_uploaded_binder_image(session, group_id, saved_url, owner=owner)
+    discard(released)
 
 
 @bp.route("/collection_groups/<int:group_id>/delete", methods=["POST"])
@@ -341,9 +363,10 @@ def delete_collection_group(group_id: int) -> ResponseReturnValue:
     """Delete a binder and its membership. Pool ownership is never changed."""
     try:
         with db.unit_of_work() as session:
-            collection.delete_binder(session, group_id, owner=current_owner_id())
+            released = collection.delete_binder(session, group_id, owner=current_owner_id())
     except BinderError as error:
         return service_failure(error)
+    discard(released)
     return MessageResponse(success=True, message="Group deleted").model_dump()
 
 
@@ -355,7 +378,10 @@ def delete_collection_groups() -> ResponseReturnValue:
     except ValidationError as exc:
         return json_errors(exc)
     with db.unit_of_work() as session:
-        deleted = collection.delete_binders(session, body.group_ids, owner=current_owner_id())
+        deleted, released = collection.delete_binders(
+            session, body.group_ids, owner=current_owner_id()
+        )
+    discard(released)
     return DeletedResponse(
         deleted=deleted, message=f"Deleted {deleted} binder{'s' if deleted != 1 else ''}"
     ).model_dump()

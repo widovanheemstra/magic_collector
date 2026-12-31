@@ -173,6 +173,11 @@ def delete_deck(session: Session, deck_id: int, *, owner: int | None) -> None:
     session.execute(delete(Deck).where(Deck.id == deck_id, _mine(owner)))
 
 
+def deck_image_urls(session: Session, *, owner: int | None) -> list[str | None]:
+    """The cover image URL of each of the owner's decks."""
+    return list(session.scalars(select(Deck.image_url).where(_mine(owner))))
+
+
 def delete_all_decks(session: Session, *, owner: int | None) -> int:
     """Delete every deck of the owner and its card rows; returns how many were deleted."""
     count = count_decks(session, owner=owner)

@@ -24,7 +24,7 @@ Card, set and search pages are public. Everything else needs a login, unless the
 A binder or deck tile can show:
 
 - **a card's art**: pick a card in the image picker. The tile shows its Scryfall art crop with the artist's name;
-- **an upload**: a JPEG, PNG, WebP or GIF of at most 5 MB (SVG is not accepted);
+- **an upload**: a JPEG, PNG, WebP or GIF of at most 5 MB (SVG is not accepted). Only you see it. You can use one upload on several of your own binders and decks, but not another user's upload. When the last binder or deck that uses an upload is deleted or gets another image, the file is removed;
 - **a URL**: only a Scryfall card image (`https://cards.scryfall.io/...`). Images from other sites are refused, because the app's security policy only loads images from this site and from Scryfall.
 
 ## Decks

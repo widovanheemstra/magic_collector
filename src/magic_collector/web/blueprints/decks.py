@@ -17,11 +17,23 @@ from magic_collector.schemas.requests import (
 from magic_collector.schemas.responses import DeckRenamedResponse, MessageResponse
 from magic_collector.services import deck_pages, decks, search
 from magic_collector.services.errors import ServiceError
+from magic_collector.services.tile_images import TileImageRefused
 from magic_collector.web import limits
 from magic_collector.web.auth import current_owner_id
 from magic_collector.web.context import current_currency
-from magic_collector.web.uploads import UploadRejected, prepared_upload, store
-from magic_collector.web.validation import json_body, json_errors, service_failure
+from magic_collector.web.uploads import (
+    PreparedImage,
+    UploadRejected,
+    discard,
+    prepared_upload,
+    store,
+)
+from magic_collector.web.validation import (
+    json_body,
+    json_errors,
+    json_tile_refused,
+    service_failure,
+)
 
 bp = Blueprint("decks", __name__)
 
@@ -56,9 +68,10 @@ def delete_deck() -> ResponseReturnValue:
         return json_errors(exc)
     try:
         with db.unit_of_work() as session:
-            decks.delete(session, body.deck_id, owner=current_owner_id())
+            released = decks.delete(session, body.deck_id, owner=current_owner_id())
     except ServiceError as error:
         return service_failure(error)
+    discard(released)
     return MessageResponse(success=True, message="Deck deleted successfully").model_dump()
 
 
@@ -66,7 +79,8 @@ def delete_deck() -> ResponseReturnValue:
 def delete_all_decks() -> ResponseReturnValue:
     """Delete every deck."""
     with db.unit_of_work() as session:
-        count = decks.delete_all(session, owner=current_owner_id())
+        count, released = decks.delete_all(session, owner=current_owner_id())
+    discard(released)
     return MessageResponse(
         success=True, message=f"Successfully deleted {count} decks from the database"
     ).model_dump()
@@ -166,8 +180,11 @@ def save_deck_draft() -> ResponseReturnValue:
         body = DraftDeckRequest.model_validate(json_body())
     except ValidationError as exc:
         return json_errors(exc)
-    with db.unit_of_work() as session:
-        result = decks.save_draft(session, body, owner=current_owner_id())
+    try:
+        with db.unit_of_work() as session:
+            result = decks.save_draft(session, body, owner=current_owner_id())
+    except TileImageRefused as error:
+        return json_tile_refused(error)
     return result.model_dump()
 
 
@@ -210,15 +227,25 @@ def update_deck() -> ResponseReturnValue:
         image = prepared_upload()
     except UploadRejected as exc:
         return service_failure(ServiceError(f"Image not saved: {exc}"))
+    owner = current_owner_id()
     try:
         with db.unit_of_work() as session:
-            result = decks.save_form(session, form, owner=current_owner_id())
+            result, released = decks.save_form(session, form, owner=owner)
+    except TileImageRefused as error:
+        return json_tile_refused(error)
     except ServiceError as error:
         return service_failure(error)
+    discard(released)
     if image and result.deck_id is not None:
         # The image was checked before the save and is written only after the
         # deck is committed, so a failed save never leaves an orphan file.
-        saved_url = store("decks", result.deck_id, image)
-        with db.unit_of_work() as session:
-            decks.set_uploaded_cover(session, result.deck_id, saved_url, owner=current_owner_id())
+        _store_deck_upload(result.deck_id, image, owner=owner)
     return result.model_dump()
+
+
+def _store_deck_upload(deck_id: int, image: PreparedImage, *, owner: int) -> None:
+    """Write a checked upload for a committed deck, then drop the cover it replaced."""
+    saved_url = store("decks", deck_id, image)
+    with db.unit_of_work() as session:
+        released = decks.set_uploaded_cover(session, deck_id, saved_url, owner=owner)
+    discard(released)

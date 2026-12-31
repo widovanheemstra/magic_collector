@@ -34,4 +34,4 @@ Binders and decks are per user. When you are logged in as another user, someone 
 
 ## An uploaded image is refused
 
-Only JPEG, PNG, WebP and GIF up to `MAX_UPLOAD_MB` (default 5 MB) and 4096 px per side are accepted; SVG never is. A tile URL must be a Scryfall card image. See [features.md](features.md).
+Only JPEG, PNG, WebP and GIF up to `MAX_UPLOAD_MB` (default 5 MB) and 4096 px per side are accepted; SVG never is. A tile URL must be a Scryfall card image, or an upload that one of your own binders or decks already uses; another user's upload URL is refused. See [features.md](features.md).
