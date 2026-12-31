@@ -133,7 +133,7 @@ with sync_playwright() as p:
         "hybrid mana symbols render as two images",
     )
     meta = page.inner_text(".mc-db-meta")
-    check("standard" in meta and "8 cards" in meta and "$7.00" in meta, f"meta line: {meta!r}")
+    check(meta == "standard · 8 cards · $7.00", f"meta line: {meta!r}")
     page.click("text=Sideboard · 1")
     side = page.locator("[role=tabpanel]:not([hidden]) .mc-db-row").all_inner_texts()
     check(
@@ -154,7 +154,9 @@ with sync_playwright() as p:
 
     def old_root_emptied(label):
         """unmount() removes the component's DOM; a leaked instance keeps it in the old root."""
-        page.wait_for_function("!document.getElementById('deckBuilderRoot')")
+        # Not wait_for_function: a string predicate is polled through eval(), which
+        # the app's CSP (no 'unsafe-eval') rightly refuses once it has to poll.
+        page.wait_for_selector("#deckBuilderRoot", state="detached")
         check(page.evaluate("window.__mcSpaMarker === 1"), f"{label}: SPA swap, not a full load")
         left = page.evaluate("window.__mcOldRoot.childElementCount")
         check(left == 0, f"{label}: the old builder was unmounted ({left} nodes left)")

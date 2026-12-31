@@ -23,3 +23,10 @@ export function manaSymbols(cost: string): ManaSymbol[] {
         src: SYMBOL_BASE + text.replace(/[^0-9A-Za-z]/g, '') + '.svg',
     }));
 }
+
+/** The header's meta line, as the old builder shows it: "format · N cards · value".
+ *  The format is left out when there is none, the value when it is zero. */
+export function deckMetaLine(format: string, totalCards: number, symbol: string, value: number): string {
+    const parts = [format, `${totalCards} cards`, value ? formatMoney(symbol, value) : ''];
+    return parts.filter((part) => part !== '').join(' · ');
+}

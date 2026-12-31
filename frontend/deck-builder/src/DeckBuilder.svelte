@@ -2,7 +2,7 @@
      sideboard with quantities, prices and totals, all computed by the server. -->
 <script lang="ts">
     import type { DeckBuilderView } from './lib/api.ts';
-    import { formatMoney } from './lib/format.ts';
+    import { deckMetaLine } from './lib/format.ts';
     import ZoneList from './ZoneList.svelte';
 
     let { view }: { view: DeckBuilderView } = $props();
@@ -20,8 +20,7 @@
             <div class="mc-db-title-row">
                 <h1 class="mc-db-title">{view.name}</h1>
                 <span class="mc-db-meta">
-                    {#if view.format}{view.format} · {/if}{view.total_cards} cards{#if view.value}
-                        · {formatMoney(view.currency_symbol, view.value)}{/if}
+                    {deckMetaLine(view.format, view.total_cards, view.currency_symbol, view.value)}
                 </span>
             </div>
         </div>
