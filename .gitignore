@@ -29,3 +29,4 @@ htmlcov/
 
 # Per-install files: generated secret key, uploads
 instance/
+node_modules/

@@ -1,30 +1,35 @@
+// @ts-check
 /* Selection mode (partial _selection_mode.html): pick cards on a set, search or binder page
  * and run batch actions. Config: <script type="application/json" id="selection-config">
  * ({scope, setCode, container}). Re-run by the SPA router with each page that includes it. */
 (function() {
-    const CONFIG = window.mcPageData('selection-config');
+    const CONFIG = /** @type {McSelectionConfig} */ (window.mcPageData('selection-config'));
     function boot() {
     const STORAGE_KEY = 'mc-selection:' + CONFIG.scope;
     const content = document.getElementById('spaContent') || document;
-    const container = content.querySelector(CONFIG.container);
-    if (!container) return;
+    const containerOrNull = content.querySelector(CONFIG.container);
+    if (!containerOrNull) return;
+    const container = containerOrNull;
 
     // Only outermost [data-card-id] nodes are selectable items: tiles also
     // contain a quick-add button carrying data-card-id, which must not get
     // its own check mark or count as a second selectable card.
-    const items = Array.from(container.querySelectorAll('[data-card-id]')).filter(function(item) {
+    const items = Array.from(/** @type {NodeListOf<HTMLElement>} */ (container.querySelectorAll('[data-card-id]'))).filter(function(item) {
         const parentItem = item.parentElement && item.parentElement.closest('[data-card-id]');
         return !parentItem || !container.contains(parentItem);
     });
+    /** @type {Set<string>} */
     const selected = new Set();
     let mode = false;
 
-    const toggleBtn = content.querySelector('[data-selection-toggle]');
+    // The partial always renders the toggle button next to the bar.
+    const toggleBtn = /** @type {HTMLElement} */ (content.querySelector('[data-selection-toggle]'));
     const toggleLabel = content.querySelector('[data-selection-toggle-label]');
-    const bar = content.querySelector('[data-selection-bar]');
-    const selectAll = content.querySelector('[data-selection-all]');
+    const bar = /** @type {HTMLElement | null} */ (content.querySelector('[data-selection-bar]'));
+    const selectAll = /** @type {HTMLInputElement | null} */ (content.querySelector('[data-selection-all]'));
     const countEl = content.querySelector('[data-selection-count]');
 
+    /** @param {HTMLElement} item */
     function ensureMarker(item) {
         if (item.querySelector('.mc-select-mark')) return;
         const mark = document.createElement('span');
@@ -36,8 +41,9 @@
 
     items.forEach(ensureMarker);
 
+    /** @param {HTMLElement} item */
     function toggleItem(item) {
-        const cardId = item.dataset.cardId;
+        const cardId = String(item.dataset.cardId);
         if (selected.has(cardId)) selected.delete(cardId);
         else selected.add(cardId);
         save();
@@ -46,9 +52,10 @@
 
     container.addEventListener('click', function(e) {
         if (!mode) return;
-        const item = e.target.closest ? e.target.closest('[data-card-id]') : null;
+        const target = /** @type {Element} */ (e.target);
+        const item = target.closest ? /** @type {HTMLElement | null} */ (target.closest('[data-card-id]')) : null;
         if (!item || !container.contains(item)) return;
-        if (e.target.closest('button, input, select, textarea')) return;
+        if (target.closest('button, input, select, textarea')) return;
         e.preventDefault();
         e.stopPropagation();
         toggleItem(item);
@@ -64,30 +71,31 @@
     function syncUi() {
         container.classList.toggle('mc-selection-on', mode);
         if (mode) {
-            const pop = document.querySelector('.mc-hover-pop');
+            const pop = /** @type {HTMLElement | null} */ (document.querySelector('.mc-hover-pop'));
             if (pop) pop.style.display = 'none';
         }
         if (bar) bar.hidden = !mode;
         if (toggleLabel) toggleLabel.textContent = mode ? 'Done selecting' : 'Select cards';
         if (toggleBtn) toggleBtn.classList.toggle('mc-btn-primary', mode);
         items.forEach(function(item) {
-            const picked = mode && selected.has(item.dataset.cardId);
+            const picked = mode && selected.has(String(item.dataset.cardId));
             item.classList.toggle('is-selected', picked);
         });
         if (selectAll) {
             const visible = items.filter(function(item) { return item.style.display !== 'none'; });
-            const ids = visible.map(function(item) { return item.dataset.cardId; });
+            const ids = visible.map(function(item) { return String(item.dataset.cardId); });
             const picked = ids.filter(function(id) { return selected.has(id); }).length;
             selectAll.checked = ids.length > 0 && picked === ids.length;
             selectAll.indeterminate = picked > 0 && picked < ids.length;
         }
         if (countEl) countEl.textContent = selected.size + ' selected';
-        content.querySelectorAll('[data-selection-action]').forEach(function(btn) {
+        /** @type {NodeListOf<HTMLButtonElement>} */ (content.querySelectorAll('[data-selection-action]')).forEach(function(btn) {
             btn.disabled = selected.size === 0;
         });
     }
 
     function restore() {
+        /** @type {{mode?: boolean, ids?: string[]} | null} */
         let saved = null;
         try { saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null'); } catch (e) { saved = null; }
         if (saved && saved.mode) {
@@ -119,14 +127,15 @@
         selectAll.addEventListener('change', function() {
             items.forEach(function(item) {
                 if (item.style.display === 'none') return;
-                if (selectAll.checked) selected.add(item.dataset.cardId);
-                else selected.delete(item.dataset.cardId);
+                if (selectAll.checked) selected.add(String(item.dataset.cardId));
+                else selected.delete(String(item.dataset.cardId));
             });
             save();
             syncUi();
         });
     }
 
+    /** @param {string} url @param {object} payload @returns {Promise<McSelectionResultResponse>} */
     function postJson(url, payload) {
         return fetch(url, {
             method: 'POST',
@@ -135,9 +144,11 @@
         }).then(function(r) { return r.json(); });
     }
 
+    /** @param {string} id */
     function showModal(id) {
         bootstrap.Modal.getOrCreateInstance(document.getElementById(id)).show();
     }
+    /** @param {string} id */
     function hideModal(id) {
         const m = bootstrap.Modal.getInstance(document.getElementById(id));
         if (m) m.hide();
@@ -145,15 +156,16 @@
 
     /* ── Add to collection ─────────────────────────────────────────── */
     function openCollectionConfirm() {
-        postJson('/api/selection/collection/preview', { card_ids: selectedIds() }).then(function(d) {
+        postJson('/api/selection/collection/preview', { card_ids: selectedIds() }).then(function(answer) {
+            const d = /** @type {McSelectionPreviewResponse} */ (answer);
             if (!d.success) { alert(d.message || 'Preview failed'); return; }
-            document.getElementById('selectionCollectionSummary').textContent =
+            /** @type {HTMLElement} */ (document.getElementById('selectionCollectionSummary')).textContent =
                 d.count + ' card' + (d.count === 1 ? '' : 's') + ' will be added to My Collection as non-foil.';
-            const tbody = document.getElementById('selectionCollectionRows');
+            const tbody = /** @type {HTMLElement} */ (document.getElementById('selectionCollectionRows'));
             tbody.innerHTML = '';
             d.items.forEach(function(item) {
                 const tr = document.createElement('tr');
-                [item.name, String(item.before), String(item.after)].forEach(function(value, idx) {
+                [item.name, String(item.before), String(item.after)].forEach(function(value, idx) {  // a null name shows as empty
                     const td = document.createElement('td');
                     if (idx) td.className = 'text-end';
                     td.textContent = value;
@@ -164,7 +176,7 @@
             showModal('selectionCollectionModal');
         }).catch(function() { alert('Could not preview the selection'); });
     }
-    document.getElementById('selectionCollectionConfirm').addEventListener('click', function() {
+    /** @type {HTMLButtonElement} */ (document.getElementById('selectionCollectionConfirm')).addEventListener('click', function() {
         const btn = this;
         btn.disabled = true;
         postJson('/api/selection/collection/add', { card_ids: selectedIds() }).then(function(d) {
@@ -197,6 +209,7 @@
     }
 
     /* ── Picker options for binder / deck ──────────────────────────── */
+    /** @param {HTMLSelectElement} select @param {McNamedId[]} options @param {string} emptyLabel */
     function fillPicker(select, options, emptyLabel) {
         select.innerHTML = '';
         const create = document.createElement('option');
@@ -205,12 +218,14 @@
         select.appendChild(create);
         options.forEach(function(opt) {
             const o = document.createElement('option');
-            o.value = opt.id;
+            o.value = String(opt.id);
             o.textContent = opt.name;
             select.appendChild(o);
         });
     }
+    /** @type {Promise<McSelectionOptionsResponse> | null} */
     let optionsPromise = null;
+    /** @returns {Promise<McSelectionOptionsResponse>} */
     function loadOptions() {
         if (!optionsPromise) {
             optionsPromise = fetch('/api/selection/options').then(function(r) { return r.json(); });
@@ -221,18 +236,19 @@
     /* ── Add to binder ─────────────────────────────────────────────── */
     function openBinderPicker() {
         loadOptions().then(function(d) {
-            fillPicker(document.getElementById('selectionBinderSelect'), d.binders || [], 'Create new binder…');
-            document.getElementById('selectionNewBinderName').value = '';
+            fillPicker(/** @type {HTMLSelectElement} */ (document.getElementById('selectionBinderSelect')), d.binders || [], 'Create new binder…');
+            /** @type {HTMLInputElement} */ (document.getElementById('selectionNewBinderName')).value = '';
             showModal('selectionBinderModal');
         }).catch(function() { alert('Could not load binders'); });
     }
-    document.getElementById('selectionBinderSelect').addEventListener('change', function() {
-        if (this.value) document.getElementById('selectionNewBinderName').value = '';
+    /** @type {HTMLSelectElement} */ (document.getElementById('selectionBinderSelect')).addEventListener('change', function() {
+        if (this.value) /** @type {HTMLInputElement} */ (document.getElementById('selectionNewBinderName')).value = '';
     });
-    document.getElementById('selectionBinderConfirm').addEventListener('click', function() {
+    /** @type {HTMLButtonElement} */ (document.getElementById('selectionBinderConfirm')).addEventListener('click', function() {
         const btn = this;
-        const binderId = document.getElementById('selectionBinderSelect').value;
-        const newName = document.getElementById('selectionNewBinderName').value.trim();
+        const binderId = /** @type {HTMLSelectElement} */ (document.getElementById('selectionBinderSelect')).value;
+        const newName = /** @type {HTMLInputElement} */ (document.getElementById('selectionNewBinderName')).value.trim();
+        /** @type {{card_ids: string[], new_name?: string, binder_id?: string}} */
         const payload = { card_ids: selectedIds() };
         if (newName) payload.new_name = newName;
         else payload.binder_id = binderId;
@@ -249,19 +265,20 @@
     /* ── Add to deck ───────────────────────────────────────────────── */
     function openDeckPicker() {
         loadOptions().then(function(d) {
-            fillPicker(document.getElementById('selectionDeckSelect'), d.decks || [], 'Create new deck…');
-            document.getElementById('selectionNewDeckName').value = '';
+            fillPicker(/** @type {HTMLSelectElement} */ (document.getElementById('selectionDeckSelect')), d.decks || [], 'Create new deck…');
+            /** @type {HTMLInputElement} */ (document.getElementById('selectionNewDeckName')).value = '';
             showModal('selectionDeckModal');
         }).catch(function() { alert('Could not load decks'); });
     }
-    document.getElementById('selectionDeckSelect').addEventListener('change', function() {
-        if (this.value) document.getElementById('selectionNewDeckName').value = '';
+    /** @type {HTMLSelectElement} */ (document.getElementById('selectionDeckSelect')).addEventListener('change', function() {
+        if (this.value) /** @type {HTMLInputElement} */ (document.getElementById('selectionNewDeckName')).value = '';
     });
-    document.getElementById('selectionDeckConfirm').addEventListener('click', function() {
+    /** @type {HTMLButtonElement} */ (document.getElementById('selectionDeckConfirm')).addEventListener('click', function() {
         const btn = this;
-        const deckId = document.getElementById('selectionDeckSelect').value;
-        const newName = document.getElementById('selectionNewDeckName').value.trim();
+        const deckId = /** @type {HTMLSelectElement} */ (document.getElementById('selectionDeckSelect')).value;
+        const newName = /** @type {HTMLInputElement} */ (document.getElementById('selectionNewDeckName')).value.trim();
         const creating = !!newName || !deckId;
+        /** @type {{card_ids: string[], new_name?: string, deck_id?: string}} */
         const payload = { card_ids: selectedIds() };
         if (newName) payload.new_name = newName;
         else payload.deck_id = deckId;
@@ -287,7 +304,7 @@
             method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify(payload)
         }).then(function(r) {
-            if (!r.ok) throw new Error(r.status);
+            if (!r.ok) throw new Error(String(r.status));
             const disposition = r.headers.get('Content-Disposition') || '';
             const match = disposition.match(/filename="?([^";]+)"?/);
             const filename = match ? match[1] : 'selection.txt';
@@ -304,7 +321,7 @@
         }).catch(function() { alert('Export failed'); });
     }
 
-    content.querySelectorAll('[data-selection-action]').forEach(function(btn) {
+    /** @type {NodeListOf<HTMLElement>} */ (content.querySelectorAll('[data-selection-action]')).forEach(function(btn) {
         btn.addEventListener('click', function() {
             if (!selected.size) return;
             const action = btn.dataset.selectionAction;

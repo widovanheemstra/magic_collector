@@ -1,6 +1,6 @@
 # Frontend
 
-Templates, CSS, JavaScript and the SPA router. There is no build step and no JS framework.
+Templates, CSS, JavaScript and the SPA router. There is no build step and no JS framework. The scripts are type-checked by `tsc`, but the browser gets the same files (see [Type checks](#type-checks)).
 
 ## Templates
 
@@ -68,6 +68,23 @@ The scripts in `<head>` without `defer` (`csrf.js`, `dom-utils.js`, `theme-init.
 ### Escaping
 
 Prefer `textContent` and `createElement`. Where a script builds HTML strings for `innerHTML`, every value that comes from the server or the user goes through `esc()`. The `innerHTML` uses that remain are listed in ticket 25. Each is a static string, an empty reset, or markup built with `esc()`.
+
+### Type checks
+
+Every script in `static/js/` (not `vendor/`) starts with `// @ts-check` and carries JSDoc types. `tsc --noEmit` checks them in strict mode (`strict: true`: null checks, no implicit `any`). Nothing is compiled or emitted: the files in `static/js/` are what the browser runs.
+
+```bash
+npm ci               # once: installs the pinned TypeScript (package-lock.json) into node_modules/
+npm run typecheck    # tsconfig.json (page and shared scripts) + tsconfig.sw.json (service worker)
+```
+
+- Node 22 is pinned by `.nvmrc` and `engines` in `package.json`; CI reads `.nvmrc`. Node is a dev tool only: `uv sync` and `magic-collector serve` do not need it.
+- `tsconfig.json` uses the DOM types; `tsconfig.sw.json` checks `sw.js` against the WebWorker types (it uses a `ServiceWorkerGlobalScope`-typed alias of `self`).
+- `typings/globals.d.ts` describes what the scripts share through `window`: the helpers (`esc`, `mcPageData`, `mcActions`, `spaNavigate`, ...), the parts of Bootstrap and lucide that the scripts use, the page-data blocks (`McDeckData`, ...) and the JSON answers of the app's routes (`McPickerResult`, `McDeckCardSavedResponse`, ...). The answers mirror the Pydantic models in `schemas/responses.py`: change both together. The browser never loads this file.
+- Type DOM lookups with a cast where the template always renders the element: `/** @type {HTMLInputElement} */ (document.getElementById('x'))`. Keep `| null` where the element is optional and the code checks it. A function declaration does not see a narrowing from outside it, so copy a checked value into a `const` first (`const form = formOrNull;`).
+- No blanket `any`, no `@ts-ignore` or `@ts-nocheck`. Data from `JSON.parse`, `r.json()` and `mcPageData` is cast to the interface that describes it.
+- A line that starts with a cast `(...)` continues the line before it unless that line ends with `;`, `{` or `}`. End the statement before it with `;`.
+- `uv run pytest` runs the same check (`tests/test_js_typecheck.py`, skipped without `node` or without `npm ci`); CI runs `npm run typecheck`.
 
 ### Tests
 

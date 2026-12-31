@@ -1,0 +1,14 @@
+{
+  // The service worker: WebWorker globals, not the DOM ones.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "WebWorker"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "types": [],
+    "skipLibCheck": true
+  },
+  "files": ["src/magic_collector/static/js/sw.js"]
+}

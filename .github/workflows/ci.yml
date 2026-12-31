@@ -23,8 +23,12 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
       - run: uv sync --locked
+      # Dev-only JS tooling (TypeScript, pinned by package-lock.json); the type
+      # check of static/js also runs inside pytest (tests/test_js_typecheck.py).
+      - run: npm ci
+      - run: npm run typecheck
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy

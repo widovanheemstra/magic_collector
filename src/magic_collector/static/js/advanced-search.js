@@ -1,17 +1,20 @@
+// @ts-check
 /* Shared behavior for the reusable advanced-search form component.
  * Handles type-to-filter set list, selected-set tags, and the
  * "My collection only" filter over the set list. */
 (function (root) {
     'use strict';
 
-    function initForm(form) {
-        if (!form || form.dataset.searchBound === '1') return;
+    /** @param {HTMLFormElement | null} formOrNull an advanced-search <form> */
+    function initForm(formOrNull) {
+        if (!formOrNull || formOrNull.dataset.searchBound === '1') return;
+        const form = formOrNull;
         form.dataset.searchBound = '1';
 
-        var options = Array.prototype.slice.call(form.querySelectorAll('[data-set-option]'));
-        var filterInput = form.querySelector('[data-set-filter]');
-        var setTags = form.querySelector('[data-set-tags]');
-        var owned = form.querySelector('input[name="owned"]');
+        var options = Array.from(form.querySelectorAll('[data-set-option]'));
+        var filterInput = /** @type {HTMLInputElement | null} */ (form.querySelector('[data-set-filter]'));
+        const setTags = form.querySelector('[data-set-tags]');
+        var owned = /** @type {HTMLInputElement | null} */ (form.querySelector('input[name="owned"]'));
 
         function applyFilter() {
             var query = filterInput ? filterInput.value : '';
@@ -19,22 +22,22 @@
             options.forEach(function (option) {
                 var isOwned = option.getAttribute('data-set-owned') === '1';
                 if (ownedOnly && !isOwned) {
-                    var box = option.querySelector('input[type="checkbox"]');
+                    var box = /** @type {HTMLInputElement | null} */ (option.querySelector('input[type="checkbox"]'));
                     if (box) box.checked = false;
                 }
                 var text = option.getAttribute('data-set-text') || '';
                 var matches = root.mcSetOptionMatches
                     ? root.mcSetOptionMatches(text, query)
                     : text.indexOf(String(query || '').toLowerCase().trim()) !== -1;
-                option.hidden = !((!ownedOnly || isOwned) && matches);
+                /** @type {HTMLElement} */ (option).hidden = !((!ownedOnly || isOwned) && matches);
             });
         }
 
         function renderSetTags() {
             if (!setTags) return;
-            var checkboxes = Array.prototype.slice.call(
+            var checkboxes = /** @type {HTMLInputElement[]} */ (Array.from(
                 form.querySelectorAll('input[name="set"]:checked')
-            );
+            ));
             var names = checkboxes.map(function (box) {
                 var option = box.closest('[data-set-option]');
                 return (option && option.getAttribute('data-set-name')) || box.value;
@@ -80,10 +83,11 @@
         });
         if (setTags) {
             setTags.addEventListener('click', function (event) {
-                var remove = event.target.closest ? event.target.closest('[data-remove-set]') : null;
+                var target = /** @type {Element} */ (event.target);
+                var remove = target.closest ? target.closest('[data-remove-set]') : null;
                 if (!remove) return;
                 var code = remove.getAttribute('data-remove-set');
-                var box = form.querySelector('input[name="set"][value="' + code + '"]');
+                var box = /** @type {HTMLInputElement | null} */ (form.querySelector('input[name="set"][value="' + code + '"]'));
                 if (box) box.checked = false;
                 renderSetTags();
             });
@@ -110,8 +114,10 @@
         renderSetTags();
     }
 
+    /** @param {ParentNode | null} [scope] */
     function initAll(scope) {
         var container = scope || document;
+        /** @type {ArrayLike<HTMLFormElement>} */
         var forms = container.querySelectorAll ? container.querySelectorAll('[data-advanced-search]') : [];
         Array.prototype.forEach.call(forms, initForm);
     }

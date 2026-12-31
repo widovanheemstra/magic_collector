@@ -1,3 +1,4 @@
+// @ts-check
 /* Magic Collector service worker (ticket 27).
  *
  * Caches only the app shell: static files under /static/ and the offline page.
@@ -10,6 +11,9 @@
  */
 'use strict';
 
+/* lib.webworker types `self` as a plain worker; this file runs as a service worker. */
+var sw = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self));
+
 var CACHE = 'mc-shell-__VERSION__';
 var OFFLINE_URL = '/offline';
 var SHELL = [
@@ -21,23 +25,24 @@ var SHELL = [
     '/static/favicon-32x32.png'
 ];
 
-self.addEventListener('install', function (event) {
+sw.addEventListener('install', function (event) {
     event.waitUntil(
         caches.open(CACHE).then(function (cache) { return cache.addAll(SHELL); })
-            .then(function () { return self.skipWaiting(); })
+            .then(function () { return sw.skipWaiting(); })
     );
 });
 
-self.addEventListener('activate', function (event) {
+sw.addEventListener('activate', function (event) {
     event.waitUntil(
         caches.keys().then(function (keys) {
             return Promise.all(keys.filter(function (key) {
                 return key.indexOf('mc-shell-') === 0 && key !== CACHE;
             }).map(function (key) { return caches.delete(key); }));
-        }).then(function () { return self.clients.claim(); })
+        }).then(function () { return sw.clients.claim(); })
     );
 });
 
+/** @param {Cache} cache @param {URL} url */
 function dropOtherVersions(cache, url) {
     return cache.keys().then(function (keys) {
         return Promise.all(keys.filter(function (key) {
@@ -47,11 +52,12 @@ function dropOtherVersions(cache, url) {
     });
 }
 
+/** @param {URL} url */
 function isStatic(url) {
     return url.origin === self.location.origin && url.pathname.indexOf('/static/') === 0;
 }
 
-self.addEventListener('fetch', function (event) {
+sw.addEventListener('fetch', function (event) {
     var request = event.request;
     if (request.method !== 'GET') return;            // writes always go to the network
     var url = new URL(request.url);
@@ -59,8 +65,9 @@ self.addEventListener('fetch', function (event) {
 
     if (request.mode === 'navigate') {
         // Pages are never stored; offline, show the offline page.
+        // The offline page is part of the shell, cached on install.
         event.respondWith(fetch(request).catch(function () {
-            return caches.match(OFFLINE_URL);
+            return /** @type {Promise<Response>} */ (caches.match(OFFLINE_URL));
         }));
         return;
     }
@@ -83,8 +90,9 @@ self.addEventListener('fetch', function (event) {
                 event.waitUntil(network.catch(function () {}));
                 return cached;
             }
+            // Offline and never cached: no answer, the request fails as it would without the worker.
             return network.catch(function () {
-                return cache.match(request, { ignoreSearch: true });
+                return /** @type {Promise<Response>} */ (cache.match(request, { ignoreSearch: true }));
             });
         });
     }));

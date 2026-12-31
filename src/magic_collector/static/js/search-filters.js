@@ -1,3 +1,4 @@
+// @ts-check
 /* Pure helpers for the advanced-search filter widget (search.html).
  *
  * Exposed on `window` in the browser and on `globalThis` in Node so the
@@ -7,6 +8,7 @@
 (function (root) {
     'use strict';
 
+    /** @param {string | null | undefined} optionText @param {string | null | undefined} query @returns {boolean} */
     function mcSetOptionMatches(optionText, query) {
         var wanted = String(query || '').toLowerCase().trim();
         if (!wanted) return true;
@@ -15,6 +17,7 @@
 
     /* Selected-set tags: names shortened to ~12 chars with "..", at most four
      * tags shown, with an overflow flag when more sets are selected. */
+    /** @param {ReadonlyArray<string | null | undefined> | null | undefined} names @returns {McSetTagModel} */
     function mcSetTagModel(names) {
         var list = (names || []).map(function (name) {
             var full = String(name || '');

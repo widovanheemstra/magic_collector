@@ -31,6 +31,12 @@ uv run pip-audit --skip-editable     # known-vulnerability audit; accepted findi
 uv run pre-commit run --all-files   # ruff, ruff-format, uv lock --check, whitespace, large files, gitleaks
 uv run pre-commit install           # run the hooks on every commit
 ```
+Type-check the browser scripts (dev-only Node tooling, Node 22 pinned by `.nvmrc`, TypeScript pinned by `package-lock.json`; strict JSDoc checks of `static/js/`, nothing is emitted; see `docs/dev/frontend.md`, Type checks):
+```bash
+npm ci                              # once, installs node_modules/
+npm run typecheck                   # tsc --noEmit for tsconfig.json and tsconfig.sw.json
+```
+
 Per-file ruff ignores in `pyproject.toml` carry a TODO ticket reference; remove them as the ticket lands. Python is `>=3.13`; `.python-version` pins 3.15.
 
 Create or upgrade the database schema (the app never migrates on startup; `run` refuses to start on a database that is behind):
@@ -66,7 +72,7 @@ Full guide: `docs/dev/testing.md`. The rules that matter most:
 - **Seeding**: `seed.set/card/user/binder/my_collection/quantity/deck` (owned rows default to the test user; pass `owner=`), and the shared `sample_data` world. `db` is a sqlite3 connection for asserting rows; `session` an SQLAlchemy session for `tests/services/`.
 - **Domain**: `tests/domain/` tests every `domain/` module directly; `domain/` may not import Flask, SQLAlchemy, sqlite3 or requests.
 - **Scryfall**: never called. The `scryfall` fixture patches `scryfall_client.requests.request` (never patch module functions); the limiter and back-off are instant.
-- **JS**: pure helpers in `static/js/` are tested by `tests/js/*.test.mjs` on Node's built-in runner through `tests/test_spa_js.py` (skipped without `node`). DOM behaviour is checked in a browser.
+- **JS**: pure helpers in `static/js/` are tested by `tests/js/*.test.mjs` on Node's built-in runner through `tests/test_spa_js.py` (skipped without `node`). `tests/test_js_typecheck.py` runs the strict `tsc` check (skipped without `npm ci`). DOM behaviour is checked in a browser.
 
 ## Architecture
 
@@ -99,7 +105,7 @@ This is a Flask app in the `src/magic_collector/` package (app factory `create_a
 
 **Configuration.** All config is a typed `Settings` object (`config.py`, pydantic-settings) read from environment variables and `.env`. `docs/user/configuration.md` lists every setting and `.env.example` shows a local setup; a test keeps both in step with `Settings`. Debug mode is refused on a non-loopback host.
 
-**Frontend.** Server-rendered Jinja2 templates in `src/magic_collector/templates/` extending `base.html`, with Bootstrap 5.1.3 and lucide vendored in `static/vendor/`. No build step, no JS framework, no inline JavaScript: page behaviour is in `static/js/pages/<page>.js`, data reaches it through `|tojson` JSON blocks, and buttons use `data-action` (see `docs/dev/frontend.md`). Reusable macros: `_card_grid.html`, `_pagination.html`, `_stats.html`. `url_for('static', ...)` adds `?v=<mtime>` (`web/static_versions.py`) so the cache-first service worker never serves a stale file.
+**Frontend.** Server-rendered Jinja2 templates in `src/magic_collector/templates/` extending `base.html`, with Bootstrap 5.1.3 and lucide vendored in `static/vendor/`. No build step, no JS framework, no inline JavaScript; every script has `// @ts-check` and JSDoc types, with the shared globals and JSON answers typed in `typings/globals.d.ts`: page behaviour is in `static/js/pages/<page>.js`, data reaches it through `|tojson` JSON blocks, and buttons use `data-action` (see `docs/dev/frontend.md`). Reusable macros: `_card_grid.html`, `_pagination.html`, `_stats.html`. `url_for('static', ...)` adds `?v=<mtime>` (`web/static_versions.py`) so the cache-first service worker never serves a stale file.
 
 ## Notes for editing
 

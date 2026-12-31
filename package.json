@@ -1,0 +1,14 @@
+{
+  "name": "magic-collector-js-tooling",
+  "private": true,
+  "description": "Dev-only Node tooling: type-checks static/js. The browser gets the same files; nothing is built.",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.sw.json"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}

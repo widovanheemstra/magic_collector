@@ -1,3 +1,4 @@
+// @ts-check
 /* Pure href resolution for the SPA click router (base.html).
  *
  * Query-only hrefs (?owned=1) must reload the *current* page with its
@@ -13,6 +14,7 @@
 (function (root) {
     'use strict';
 
+    /** @param {string} href @param {McLocationLike} location @returns {string | null} */
     function spaResolveHref(href, location) {
         var base = href.charAt(0) === '?' ? location.origin + location.pathname : location.origin;
         var url = new URL(href, base);

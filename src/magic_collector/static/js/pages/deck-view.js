@@ -1,3 +1,4 @@
+// @ts-check
 /* Deck builder: header, inline card tables, add search, advanced search, paste list,
  * draft decks and the leave-page guard.
  * Page data: <script type="application/json" id="deck-data"> (id, is_new, name, description, format, image_url). */
@@ -5,25 +6,28 @@
  * and top-level const/let would clash with the previous run (every button
  * on the page would lose its handler). */
 (function() {
-const DATA = window.mcPageData('deck-data');
+const DATA = /** @type {McDeckData} */ (window.mcPageData('deck-data'));
+/** @type {number | null | undefined} */
 let DECK_ID = DATA.id;
 let isNewDeck = !!DATA.is_new;
 let DECK_NAME = DATA.name;
 let deckDirty = isNewDeck;
+/** @type {string | null} */
 let pendingRename = null;
 let draftMeta = {
     description: DATA.description || '',
     format: DATA.format || '',
     image_url: DATA.image_url || ''
 };
+/** @type {Record<string, McDraftCard>} draft rows of a new deck, keyed "<side>|<name>" */
 let draftCards = {};
 const CURR_SYM = window.mcCurrencySymbol();
 
 /* Autocomplete options for the add-search, same source as the sidebar. */
 fetch('/api/card_names')
     .then(r => r.json())
-    .then(d => {
-        const dl = document.getElementById('deckCardList');
+    .then((/** @type {McNamesResponse} */ d) => {
+        const dl = /** @type {HTMLElement} */ (document.getElementById('deckCardList'));
         (d.names || []).forEach(n => {
             const opt = document.createElement('option');
             opt.value = n;
@@ -34,6 +38,7 @@ fetch('/api/card_names')
 
 const esc = window.esc;
 
+/** @param {number} v */
 function formatMoney(v) { return v > 0 ? CURR_SYM + v.toFixed(2) : ''; }
 
 function updateSaveState() {
@@ -52,6 +57,7 @@ function draftTotals() {
     });
     return {main: main, side: side};
 }
+/** @param {McDraftCard} c */
 function draftRowHtml(c) {
     const own = c.own ? 'Have ' + c.own : 'Missing';
     return '<div class="mc-db-row" data-name="' + esc(c.name) + '" data-side="' + (c.is_sideboard ? '1' : '0') +
@@ -83,10 +89,17 @@ function renderDraftRows() {
                 : 'No cards in the main deck yet. Search on the left to add one.') + '</p>';
     });
 }
+/**
+ * @param {string} name
+ * @param {number | string} quantity
+ * @param {string} side '0' = main deck, '1' = sideboard
+ * @param {boolean} [move] also drop the row from the other zone
+ * @param {McDraftCardMeta | null} [meta]
+ */
 function setDraftCard(name, quantity, side, move, meta) {
     const sideKey = String(side);
     const key = sideKey + '|' + name;
-    const existing = draftCards[key] || {};
+    const existing = /** @type {Partial<McDraftCard>} */ (draftCards[key] || {});
     draftCards[key] = {
         name: name,
         quantity: Number(quantity) || 0,
@@ -100,6 +113,14 @@ function setDraftCard(name, quantity, side, move, meta) {
         delete draftCards[otherKey];
     }
 }
+/**
+ * @param {string} name
+ * @param {number} quantity
+ * @param {string} side '0' = main deck, '1' = sideboard
+ * @param {boolean} [move]
+ * @param {McDraftCardMeta | null} [meta]
+ * @returns {Promise<McDeckCardSavedResponse>}
+ */
 function deckPost(name, quantity, side, move, meta) {
     if (isNewDeck) {
         setDraftCard(name, quantity, side, move, meta);
@@ -116,6 +137,7 @@ function deckPost(name, quantity, side, move, meta) {
     }).then(r => r.json());
 }
 
+/** @param {HTMLElement | null} list @param {unknown[] | undefined} items */
 function renderWarningItems(list, items) {
     if (!list) return;
     list.innerHTML = (items || []).map(w => '<li>' + esc(w) + '</li>').join('');
@@ -125,7 +147,7 @@ function refreshDeckWarnings() {
     if (isNewDeck) return;
     fetch('/api/deck/' + DECK_ID + '/warnings')
         .then(r => r.json())
-        .then(d => {
+        .then((/** @type {McDeckWarningsResponse} */ d) => {
             const items = d.warnings || [];
             const block = document.getElementById('deckWarningsBlock');
             renderWarningItems(document.getElementById('deckWarningsList'), items);
@@ -134,13 +156,14 @@ function refreshDeckWarnings() {
         .catch(() => {});
 }
 
+/** @param {string} format */
 function previewFormatWarnings(format) {
     const list = document.getElementById('formatWarningPreview');
     if (!list) return;
     if (isNewDeck) { list.hidden = true; list.innerHTML = ''; return; }
     fetch('/api/deck/' + DECK_ID + '/warnings?format=' + encodeURIComponent(format || ''))
         .then(r => r.json())
-        .then(d => {
+        .then((/** @type {McDeckWarningsResponse} */ d) => {
             const items = d.warnings || [];
             renderWarningItems(list, items);
             list.hidden = items.length === 0;
@@ -148,9 +171,10 @@ function previewFormatWarnings(format) {
         .catch(() => {});
 }
 
+/** @param {{main_total?: number, side_total?: number}} d */
 function updateDeckTotals(d) {
-    const main = parseInt(d.main_total) || 0;
-    const side = parseInt(d.side_total) || 0;
+    const main = parseInt(String(d.main_total)) || 0;
+    const side = parseInt(String(d.side_total)) || 0;
     const mainTab = document.getElementById('mainTabLabel');
     const sideTab = document.getElementById('sideTabLabel');
     if (mainTab) mainTab.textContent = 'Main · ' + main;
@@ -158,23 +182,25 @@ function updateDeckTotals(d) {
 }
 
 /* ── Left add-search panel ────────────────────────────────────────────── */
-const addInput = document.getElementById('deckAddSearch');
-const addResultsBox = document.getElementById('deckAddResults');
-let searchTimer = null;
+const addInput = /** @type {HTMLInputElement} */ (document.getElementById('deckAddSearch'));
+const addResultsBox = /** @type {HTMLElement} */ (document.getElementById('deckAddResults'));
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let searchTimer;
 
 function activeScope() {
-    const el = document.querySelector('.mc-db-add .mc-seg-opt.is-active');
-    return el ? el.dataset.scope : 'owned_first';
+    const el = /** @type {HTMLElement | null} */ (document.querySelector('.mc-db-add .mc-seg-opt.is-active'));
+    return el ? String(el.dataset.scope) : 'owned_first';
 }
 function doDeckAddSearch() {
     const q = addInput.value.trim();
     if (q.length < 2) { addResultsBox.innerHTML = ''; return; }
     fetch('/api/card_search?q=' + encodeURIComponent(q) + '&scope=' + activeScope())
         .then(r => r.json())
-        .then(d => renderAddResults(d.results || []))
+        .then((/** @type {{results?: McPickerResult[]}} */ d) => renderAddResults(d.results || []))
         .catch(() => { addResultsBox.innerHTML = '<p class="mc-db-results-empty">Search failed.</p>'; });
 }
 const manaPips = window.mcManaPipsHtml;
+/** @param {McPickerResult[]} list */
 function resultsHtml(list) {
     return list.map(r => {
         const own = r.own ? 'Have ' + r.own : 'Missing';
@@ -196,6 +222,7 @@ function resultsHtml(list) {
         '</div>';
     }).join('');
 }
+/** @param {McPickerResult[]} list */
 function renderAddResults(list) {
     if (!list.length) { addResultsBox.innerHTML = '<p class="mc-db-results-empty">No matches.</p>'; return; }
     addResultsBox.innerHTML = resultsHtml(list);
@@ -206,25 +233,26 @@ addInput.addEventListener('input', function() {
     searchTimer = setTimeout(doDeckAddSearch, 180);
 });
 
-document.querySelectorAll('.mc-db-add .mc-seg-opt').forEach(btn => {
+/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.mc-db-add .mc-seg-opt')).forEach(btn => {
     btn.addEventListener('click', function() {
         document.querySelectorAll('.mc-db-add .mc-seg-opt').forEach(b => b.classList.toggle('is-active', b === this));
         if (addInput.value.trim().length >= 2) doDeckAddSearch();
     });
 });
 
+/** @param {HTMLElement} container */
 function bindAddResults(container) {
     container.addEventListener('click', function(e) {
-        const btn = e.target.closest('[data-side]');
+        const btn = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest('[data-side]'));
         if (!btn) return;
-        const row = btn.closest('[data-name]');
+        const row = /** @type {HTMLElement | null} */ (btn.closest('[data-name]'));
         if (!row) return;
         btn.disabled = true;
         const meta = {
             mana_cost: row.dataset.manaCost || '',
             own: parseInt(row.dataset.own || '0', 10) || 0
         };
-        deckPost(row.dataset.name, 1, btn.dataset.side, false, meta).then(d => {
+        deckPost(String(row.dataset.name), 1, String(btn.dataset.side), false, meta).then(d => {
             if (d.success) {
                 if (isNewDeck) {
                     renderDraftRows();
@@ -242,9 +270,9 @@ function bindAddResults(container) {
 bindAddResults(addResultsBox);
 
 /* ── Advanced search panel ────────────────────────────────────────────── */
-const advForm = document.getElementById('deckAdvancedForm');
-const advResults = document.getElementById('deckAdvancedResults');
-const advMeta = document.getElementById('deckAdvancedMeta');
+const advForm = /** @type {HTMLFormElement} */ (document.getElementById('deckAdvancedForm'));
+const advResults = /** @type {HTMLElement} */ (document.getElementById('deckAdvancedResults'));
+const advMeta = /** @type {HTMLElement} */ (document.getElementById('deckAdvancedMeta'));
 bindAddResults(advResults);
 
 if (window.mcAdvancedSearch) window.mcAdvancedSearch.init(advForm);
@@ -253,6 +281,7 @@ advForm.addEventListener('mc-search-reset', function() {
     advResults.innerHTML = '';
 });
 
+/** @param {McDeckSearchResult[]} list */
 function advancedResultsHtml(list) {
     return list.map(r => {
         const own = r.own ? 'Have ' + r.own : 'Missing';
@@ -284,10 +313,11 @@ function advancedResultsHtml(list) {
 
 advForm.addEventListener('submit', function(e) {
     e.preventDefault();
-    const params = new URLSearchParams(new FormData(advForm));
+    // URLSearchParams takes a FormData at runtime; lib.dom's constructor type does not list it.
+    const params = new URLSearchParams(/** @type {Record<string, string>} */ (/** @type {unknown} */ (new FormData(advForm))));
     fetch('/api/deck_advanced_search?' + params.toString())
         .then(r => r.json())
-        .then(d => {
+        .then((/** @type {McDeckSearchResponse} */ d) => {
             const list = d.results || [];
             advMeta.textContent = d.total_results != null
                 ? d.total_results + ' result' + (d.total_results === 1 ? '' : 's') + ' · via ' + d.engine
@@ -300,7 +330,7 @@ advForm.addEventListener('submit', function(e) {
 });
 
 /* ── Click-to-rename deck title ───────────────────────────────────────── */
-const deckTitle = document.getElementById('deckTitle');
+const deckTitle = /** @type {HTMLElement} */ (document.getElementById('deckTitle'));
 let titleEditing = false;
 function startRenameDeck() {
     if (titleEditing) return;
@@ -312,10 +342,11 @@ function startRenameDeck() {
     input.value = DECK_NAME;
     input.setAttribute('aria-label', 'Deck name');
     deckTitle.hidden = true;
-    deckTitle.parentNode.insertBefore(input, deckTitle);
+    /** @type {ParentNode & Node} */ (deckTitle.parentNode).insertBefore(input, deckTitle);
     input.focus();
     input.select();
     let finished = false;
+    /** @param {boolean} save */
     function finish(save) {
         if (finished) return;
         finished = true;
@@ -345,11 +376,11 @@ deckTitle.addEventListener('keydown', function(e) {
 });
 
 /* ── Tabs: Main / Sideboard ───────────────────────────────────────────── */
-document.querySelectorAll('.mc-db-tab').forEach(tab => {
+/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.mc-db-tab')).forEach(tab => {
     tab.addEventListener('click', function() {
         document.querySelectorAll('.mc-db-tab').forEach(t => t.classList.toggle('is-active', t === this));
-        document.getElementById('tab-main').hidden = this.dataset.tab !== 'main';
-        document.getElementById('tab-side').hidden = this.dataset.tab !== 'side';
+        /** @type {HTMLElement} */ (document.getElementById('tab-main')).hidden = this.dataset.tab !== 'main';
+        /** @type {HTMLElement} */ (document.getElementById('tab-side')).hidden = this.dataset.tab !== 'side';
     });
 });
 
@@ -358,14 +389,14 @@ document.querySelectorAll('.mc-db-tab').forEach(tab => {
     const panel = document.getElementById(panelId);
     if (!panel) return;
     panel.addEventListener('click', function(e) {
-        const btn = e.target.closest('button');
+        const btn = /** @type {Element} */ (e.target).closest('button');
         if (!btn) return;
         e.stopPropagation();
-        const row = btn.closest('.mc-db-row');
-        const name = row.dataset.name;
-        const side = row.dataset.side;
+        const row = /** @type {HTMLElement} */ (btn.closest('.mc-db-row'));
+        const name = String(row.dataset.name);
+        const side = String(row.dataset.side);
         const act = btn.dataset.act;
-        const qty = parseInt(row.dataset.qty) || 0;
+        const qty = parseInt(String(row.dataset.qty)) || 0;
 
         if (act === 'minus' || act === 'plus') {
             const newQty = Math.max(0, qty + (act === 'plus' ? 1 : -1));
@@ -373,8 +404,8 @@ document.querySelectorAll('.mc-db-tab').forEach(tab => {
             btn.disabled = true;
             deckPost(name, newQty, side).then(d => {
                 if (d.success) {
-                    row.dataset.qty = newQty;
-                    row.querySelector('.mc-db-row-qty').textContent = newQty;
+                    row.dataset.qty = String(newQty);
+                    /** @type {Element} */ (row.querySelector('.mc-db-row-qty')).textContent = String(newQty);
                     updateDeckTotals(d);
                     if (newQty === 0) {
                         if (isNewDeck) renderDraftRows(); else row.remove();
@@ -427,10 +458,10 @@ if (showMissingBtn) {
 }
 
 /* ── Export list ──────────────────────────────────────────────────────── */
-document.getElementById('exportListBtn').addEventListener('click', function() {
+/** @type {HTMLElement} */ (document.getElementById('exportListBtn')).addEventListener('click', function() {
     const lines = ['// ' + DECK_NAME, ''];
-    const mainRows = document.querySelectorAll('#tab-main .mc-db-row');
-    const sideRows = document.querySelectorAll('#tab-side .mc-db-row');
+    const mainRows = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#tab-main .mc-db-row'));
+    const sideRows = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#tab-side .mc-db-row'));
     if (mainRows.length) {
         lines.push('// Main deck');
         mainRows.forEach(r => lines.push(r.dataset.qty + ' ' + r.dataset.name));
@@ -450,13 +481,13 @@ document.getElementById('exportListBtn').addEventListener('click', function() {
 });
 
 /* ── Add whole deck to a collection binder ────────────────────────────── */
-document.getElementById('addToCollectionItem').addEventListener('click', function() {
+/** @type {HTMLButtonElement} */ (document.getElementById('addToCollectionItem')).addEventListener('click', function() {
     const item = this;
     if (isNewDeck) { alert('Save the deck first to add it to your collection.'); return; }
     item.disabled = true;
     fetch('/deck/' + DECK_ID + '/add_to_collection', {method: 'POST'})
         .then(r => r.json())
-        .then(d => {
+        .then((/** @type {McDeckCollectionResponse} */ d) => {
             if (d.success) (window.spaNavigate || (u => { location.href = u; }))('/collection/' + d.group_id);
             else alert(d.message);
             item.disabled = false;
@@ -465,7 +496,7 @@ document.getElementById('addToCollectionItem').addEventListener('click', functio
 });
 
 /* ── Empty deck ───────────────────────────────────────────────────────── */
-document.getElementById('confirmEmptyDeck').addEventListener('click', function() {
+/** @type {HTMLElement} */ (document.getElementById('confirmEmptyDeck')).addEventListener('click', function() {
     if (isNewDeck) {
         draftCards = {};
         renderDraftRows();
@@ -487,7 +518,7 @@ document.getElementById('confirmEmptyDeck').addEventListener('click', function()
 });
 
 /* ── Delete deck ──────────────────────────────────────────────────────── */
-document.getElementById('confirmDeleteDeck').addEventListener('click', function() {
+/** @type {HTMLElement} */ (document.getElementById('confirmDeleteDeck')).addEventListener('click', function() {
     if (isNewDeck) {
         isNewDeck = false;
         deckDirty = false;
@@ -508,23 +539,25 @@ document.getElementById('confirmDeleteDeck').addEventListener('click', function(
 
 /* ── Edit deck: metadata-only save via fetch (keeps the modal from
  *    dumping the JSON response as a page). */
-const editFormatSelect = document.querySelector('#editDeckModal select[name="format"]');
+const editFormatSelect = /** @type {HTMLSelectElement | null} */ (document.querySelector('#editDeckModal select[name="format"]'));
 if (editFormatSelect) {
     editFormatSelect.addEventListener('change', function() {
         previewFormatWarnings(this.value);
     });
 }
 
-document.getElementById('editDeckForm').addEventListener('submit', function(e) {
+/** @type {HTMLFormElement} */ (document.getElementById('editDeckForm')).addEventListener('submit', function(e) {
     e.preventDefault();
-    const btn = document.getElementById('editSaveBtn');
+    const btn = /** @type {HTMLButtonElement} */ (document.getElementById('editSaveBtn'));
     btn.disabled = true;
     if (isNewDeck) {
         const fd = new FormData(this);
-        DECK_NAME = (fd.get('name') || '').trim() || 'Untitled deck';
-        draftMeta.description = fd.get('description') || '';
-        draftMeta.format = fd.get('format') || '';
-        draftMeta.image_url = fd.get('image_url') || '';
+        // Text fields only: every entry is a string, never a File.
+        const field = (/** @type {string} */ key) => /** @type {string | null} */ (fd.get(key));
+        DECK_NAME = (field('name') || '').trim() || 'Untitled deck';
+        draftMeta.description = field('description') || '';
+        draftMeta.format = field('format') || '';
+        draftMeta.image_url = field('image_url') || '';
         deckTitle.textContent = DECK_NAME;
         document.title = DECK_NAME + ' - Magic Collector';
         const meta = document.querySelector('.mc-db-meta');
@@ -537,7 +570,7 @@ document.getElementById('editDeckForm').addEventListener('submit', function(e) {
     }
     fetch('/update_deck', {method: 'POST', body: new FormData(this)})
         .then(r => r.json())
-        .then(d => {
+        .then((/** @type {McDeckSavedResponse} */ d) => {
             if (d.success) {
                 const modal = bootstrap.Modal.getInstance(document.getElementById('editDeckModal'));
                 if (modal) modal.hide();
@@ -550,6 +583,7 @@ document.getElementById('editDeckForm').addEventListener('submit', function(e) {
 });
 
 /* ── Paste list: full resync via /update_deck, then reopen with missing highlight. */
+/** @param {FormDataEntryValue | null} text a pasted list (a textarea value) @param {string} side '0' or '1' */
 function parsePastedCards(text, side) {
     String(text || '').split(/\r?\n/).forEach(function(line) {
         line = line.trim();
@@ -561,9 +595,9 @@ function parsePastedCards(text, side) {
         if (name) setDraftCard(name, qty, side, false, null);
     });
 }
-document.getElementById('pasteForm').addEventListener('submit', function(e) {
+/** @type {HTMLFormElement} */ (document.getElementById('pasteForm')).addEventListener('submit', function(e) {
     e.preventDefault();
-    const btn = document.getElementById('pasteSaveBtn');
+    const btn = /** @type {HTMLButtonElement} */ (document.getElementById('pasteSaveBtn'));
     btn.disabled = true;
     if (isNewDeck) {
         const fd = new FormData(this);
@@ -580,7 +614,7 @@ document.getElementById('pasteForm').addEventListener('submit', function(e) {
     }
     fetch('/update_deck', {method: 'POST', body: new FormData(this)})
         .then(r => r.json())
-        .then(d => {
+        .then((/** @type {McDeckSavedResponse} */ d) => {
             if (d.success) {
                 const missing = (d.missing_cards || []);
                 const missingStr = missing.length ? '?missing=' + encodeURIComponent(missing.join('|')) : '';
@@ -594,6 +628,7 @@ document.getElementById('pasteForm').addEventListener('submit', function(e) {
 });
 
 /* ── Save deck + leave-page guard ─────────────────────────────────────── */
+/** @returns {Promise<boolean>} true when the deck is saved */
 function saveDeck() {
     if (isNewDeck) {
         const cards = Object.values(draftCards).map(function(c) {
@@ -609,7 +644,7 @@ function saveDeck() {
                 image_url: draftMeta.image_url,
                 cards: cards
             })
-        }).then(r => r.json()).then(function(d) {
+        }).then(r => r.json()).then(function(/** @type {McDraftSavedResponse} */ d) {
             if (!d.success) { alert(d.message || 'Failed to save deck'); return false; }
             DECK_ID = d.deck_id;
             isNewDeck = false;
@@ -618,8 +653,8 @@ function saveDeck() {
             if (window.history && history.replaceState) {
                 history.replaceState({}, '', '/deck/' + DECK_ID);
             }
-            const hiddenId = document.querySelector('#editDeckForm input[name="deck_id"]');
-            if (hiddenId) hiddenId.value = DECK_ID;
+            const hiddenId = /** @type {HTMLInputElement | null} */ (document.querySelector('#editDeckForm input[name="deck_id"]'));
+            if (hiddenId) hiddenId.value = String(DECK_ID);
             updateSaveState();
             return true;
         }).catch(function() { alert('Failed to save deck'); return false; });
@@ -636,7 +671,7 @@ function saveDeck() {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({name: DECK_NAME})
-        }).then(r => r.json()).then(function(d) {
+        }).then(r => r.json()).then(function(/** @type {McMessageResponse} */ d) {
             if (!d.success) { alert(d.message || 'Rename failed'); return false; }
             return finish();
         }).catch(function() { alert('Rename failed'); return false; });
@@ -644,7 +679,7 @@ function saveDeck() {
     return Promise.resolve(finish());
 }
 
-document.getElementById('saveDeckBtn').addEventListener('click', function() {
+/** @type {HTMLButtonElement} */ (document.getElementById('saveDeckBtn')).addEventListener('click', function() {
     const btn = this;
     btn.disabled = true;
     Promise.resolve(saveDeck()).then(function() { btn.disabled = false; });

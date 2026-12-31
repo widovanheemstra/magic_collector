@@ -1,3 +1,4 @@
+// @ts-check
 /* Resolve a "system" theme to light/dark before first paint (loaded in <head>).
  * The stored preference is in <html data-theme-pref="...">. */
 (function () {
