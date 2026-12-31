@@ -15,14 +15,18 @@ Spec: `../spec.md` (Part 2, ADR). The JS tooling from ticket 01 is the starting 
 
 **Blocked by:** 01 (Type-check every app script with tsc)
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] The ADR covers every decision above, with the alternatives it rejected
 - [x] It respects the existing ADRs (layering, security model, compliance)
-- [ ] The owner has approved it (record the date in the ADR)
+- [x] The owner has approved it (record the date in the ADR)
 
 ## Comments
 
 ### 2026-12-31: ADR drafted
 
 `docs/adr/0009-svelte-deck-builder.md`, status **proposed**. Waiting for the owner's approval (record the date in the ADR, then set this ticket to resolved). Points for the owner to check: the committed bundle with the CI diff check, the new `POST /api/deck/draft_view` endpoint, the extended answer of `POST /deck/<id>/cards`, the `/deck/<id>/builder` route until cut-over, and the `mc:page-leave` event in `spa.js`. Open risk for ticket 04: whether `svelte-check` works with TypeScript 7.x.
+
+### 2026-12-31: approved
+
+The owner approved ADR 0009 as written (review fixes included). The ADR is accepted; tickets 04 to 08 are unblocked by this ticket.

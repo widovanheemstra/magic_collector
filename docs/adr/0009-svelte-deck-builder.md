@@ -1,6 +1,6 @@
 # A Svelte deck builder inside the Jinja page, and the Node dev tooling
 
-Status: **proposed**. The owner approves it before any Svelte code is written (ticket 03). Approved on: _(date)_.
+Status: **accepted**. Approved by the owner on 2026-12-31 (ticket 03), before any Svelte code was written.
 
 The deck builder needs much richer interaction than the rest of the app: drag and drop, live statistics and undo are planned. `pages/deck-view.js` already keeps its own row state, re-renders by hand and reloads the page after some changes (checklist items 2.10 and 2.11). We decided to **rebuild only the deck builder as a Svelte component, written in TypeScript and mounted inside the existing Jinja page**. The rest of the app stays server-rendered Jinja with plain, type-checked JavaScript, and the backend stays Flask. The **built bundle is committed**, so the server never needs Node. This ADR also records the **Node and TypeScript dev tooling** that ticket 01 added. Spec: [interactive deckbuilder](../../.scratch/interactive-deckbuilder/spec.md), Part 2. Acceptance list: [behaviour checklist](../../.scratch/interactive-deckbuilder/checklist.md).
 
