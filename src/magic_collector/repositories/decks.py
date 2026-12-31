@@ -271,19 +271,3 @@ def name_totals(session: Session, deck_id: int, *, owner: int | None) -> list[tu
         .group_by(DeckCard.card_name)
     )
     return [(name, int(total)) for name, total in rows]
-
-
-def zone_totals(session: Session, deck_id: int, *, owner: int | None) -> tuple[int, int]:
-    """Copies in the main deck and in the sideboard."""
-
-    def total(is_side: bool) -> int:
-        return int(
-            session.scalar(
-                select(func.coalesce(func.sum(DeckCard.quantity), 0)).where(
-                    _rows_of(deck_id, owner), DeckCard.is_sideboard.is_(is_side)
-                )
-            )
-            or 0
-        )
-
-    return total(False), total(True)

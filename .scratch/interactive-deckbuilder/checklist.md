@@ -126,3 +126,23 @@ Taken during tickets 05 to 07 (2026-12-31). The new builder follows these instea
 | 6.1, 6.4, 6.6 | **Update in place** (ticket 07). After Edit deck, Paste list or Empty deck the server's answer carries the builder view, and the page does not reopen. |
 | 2.3, 4.2, 4.4 on a new deck | **Shown** (ticket 07). A new deck gets grouping, ownership and warnings too, from `draft_view`. Alerts (export with no cards, add to collection before Save) become inline messages, as decided for 2.8. |
 | 4.1 (addition) | **Preview follows the hovered row** (owner request after ticket 07). Hovering a card row shows that card in the preview; leaving the rows, or a row with no full card image (an unknown card), shows the main card again. Each row carries its full card image (`DeckBuilderRow.image`; the front face of a double-faced card; never an art crop). Browser: `check_07.py`. |
+
+## After cut-over (ticket 08)
+
+`/deck/<id>` and `/deck/new` render the Svelte builder; `deck_view.html`, `pages/deck-view.js` and the `/builder` routes are gone. Every browser item above passed in `browser-check/check_04.py` to `check_07.py` on the real routes, run by `check_08.py` (2026-12-31). Tests named in the tables above that read the old page's HTML were renamed or replaced:
+
+| Old test | Now |
+|---|---|
+| `test_new_deck_builder.py` (the file) | `test_deck_builder_view.py` |
+| `test_builder_page_renders_rows_with_name_zone_and_quantity`, `test_header_meta_line_shows_format_card_count_and_value` | `test_deck_builder_view.py::test_saved_deck_view_lists_both_zones_with_quantities_prices_and_totals` (the meta line and mana symbols themselves: `check_04.py`) |
+| `test_new_deck_page_data_has_no_id`, `test_decks.py::test_deck_new_is_an_unsaved_template_not_in_database` | `test_new_deck_view_is_an_empty_unsaved_deck_and_stores_nothing` |
+| `test_builder_page_groups_rows_by_the_chosen_mode`, `test_main_deck_rows_are_grouped_under_the_modes_titles`, `test_an_unknown_group_mode_falls_back_to_type` | `test_the_view_groups_each_zone_for_every_mode`, `test_the_page_options_have_the_formats_group_modes_and_missing_cards`, `test_deck_builder_view.py::test_an_unknown_group_mode_falls_back_to_type` |
+| `test_rows_say_whether_you_own_the_card` | `test_rows_say_how_many_you_own_and_whether_that_is_enough` |
+| `test_missing_cards_from_a_pasted_list_are_named_on_the_page` | `test_the_page_options_have_the_formats_group_modes_and_missing_cards` |
+| `test_right_column_counts_owned_copies_names_unknown_cards_and_checks`, `test_right_column_calls_a_deck_of_known_cards_fully_owned_even_when_it_is_not` (4.5, fixed) | `test_the_ownership_block_counts_copies_and_names_short_and_unknown_cards`, `test_a_deck_you_fully_own_says_so` |
+| `test_mana_curve_counts_main_deck_copies_by_mana_value`, `test_preview_is_the_image_of_the_card_with_most_copies` | `test_the_view_has_the_curve_preview_colours_and_header` |
+| `test_the_paste_form_as_the_page_sends_it_is_refused` (6.4, fixed) | `test_a_paste_without_a_deck_name_is_refused` |
+| `test_decks.py::test_deck_title_is_click_to_edit_and_rename_endpoint_saves` | `test_decks.py::test_the_rename_endpoint_saves_the_inline_title` (the title itself: `check_05.py`) |
+| `test_decks.py::test_format_dropdown_selects_matching_stored_format_case_insensitively` | `test_decks.py::test_format_choices_match_a_stored_format_case_insensitively` (the selection: `check_07.py`) |
+| `test_decks.py::test_deck_advanced_search_results_render_as_larger_tiles` | `check_06.py` (3.7) |
+| `test_decks.py` warning tests (`test_banned_card_warning_is_shown`, ...) | same names; they read the view's `warnings` |

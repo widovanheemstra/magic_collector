@@ -10,10 +10,32 @@ Spec: `../spec.md` (Part 2, step 3, and Done when).
 
 **Blocked by:** 05 (Editing the deck list), 06 (Card search panels), 07 (Warnings and deck actions)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every checklist item passes in a browser on `/deck/<id>` and `/deck/new`
-- [ ] The old deck builder script and the unused template parts are removed; the temporary route is removed
-- [ ] The docs and AGENTS.md describe the Svelte builder and its build
-- [ ] `uv run pytest --cov`, ruff, mypy and the type check pass
-- [ ] The report says what was not verified
+- [x] Every checklist item passes in a browser on `/deck/<id>` and `/deck/new`
+- [x] The old deck builder script and the unused template parts are removed; the temporary route is removed
+- [x] The docs and AGENTS.md describe the Svelte builder and its build
+- [x] `uv run pytest --cov`, ruff, mypy and the type check pass
+- [x] The report says what was not verified
+
+## Comments
+
+### 2026-12-31: done, final report
+
+**What changed.** `/deck/<id>` and `/deck/new` render the Svelte builder (`deck_builder.html`, `deck_pages.builder_page` / `new_builder_page`); Save on a new deck replaces the URL with `/deck/<id>`. Removed: the `/deck/<id>/builder` and `/deck/new/builder` routes, `templates/deck_view.html`, `static/js/pages/deck-view.js`, its typings in `typings/globals.d.ts` (`McNamesResponse` stays for `core.js`), `deck_pages.deck_page` / `new_deck_page` / `color_letters`, `repositories/decks.zone_totals` (unused since ticket 05) and the `.mc-db-add-hint` rule. Tests that read the old page's HTML now read the builder view (`conftest.deck_view`, `page_json`) or were dropped where `test_deck_builder_view.py` (renamed from `test_new_deck_builder.py`) already covers them; the mapping is at the end of `checklist.md`. Docs: `frontend.md`, `architecture.md`, `AGENTS.md`, ADR 0009 (section 5 amended, section 6 marked done).
+
+**Checked in a browser** (the owner ran `browser-check/check_08.py`, no problems): every way into the builder (deck list tile, New deck tile, the sidebar's Deck Builder item and its highlight, `/deck/<id>/edit`, a card's "Back to Deck" and "Used in decks" links), the leave guard on `/deck/new`, both `/builder` routes 404, no page loads `deck-view.js`, no CSP violations or console errors. Then `check_04.py` to `check_07.py` on the real routes: every browser item of the checklist (1.5, 2.1–2.11, 3.1–3.7, 4.1–4.5, 5.1–5.4, 6.1–6.7) with the owner decisions, SPA mount and unmount, dialogs after a round trip and leaving with a dialog open.
+
+**Bug found along the way, fixed** (d6e0aa1): `check_04` saw one more `document` listener after each SPA visit. `spa.js` runs the bundle on every visit, each run brings its own Svelte runtime, and Svelte never removes the capture `reset` listener it adds for form bindings (there since the dialogs of ticket 07), so each visit kept an old runtime alive. The first run now stores `start()` as `window.mcDeckBuilderStart` and later runs call it. Trade-off: after a deploy, SPA visits run the old bundle until the next full load. A harness limit was also fixed in `check_08`: Chromium follows a redirect fulfilled by `page.route` outside the routing, so the `/edit` redirect is checked in-process.
+
+**Not verified:**
+- A cover upload in the browser (the web tests cover the route; carried from ticket 07).
+- The 180 ms search debounce timing itself (ticket 06).
+- The reload prompt (`beforeunload`) on a new deck, and the downloaded export file in browsers other than Chromium. Only Chromium was used; no Firefox or Safari, and no phone layout or touch.
+- `pre-commit run --all-files` and `pip-audit` (the sandbox blocks their caches); ruff, ruff format, mypy (both), the type check, `pytest --cov` (834 passed, 93.75 %) and a clean rebuild of the bundle passed.
+
+**Left as found, for the owner:**
+- The old hint "Or paste a list into the deck to add many at once." is not in the new builder (ticket 06 said it would come back with the paste ticket; it did not).
+- Unused before this effort: `repositories/cards.count_cards_named` and the CSS rules `.mc-deck-edited`, `.mc-deck-foot`, `.mc-deck-table`.
+- Row buttons show on hover only, so a keyboard cannot reach a row (noted in ticket 07).
+- `check_07.py` has one ruff finding (UP031) in `.scratch/`.
