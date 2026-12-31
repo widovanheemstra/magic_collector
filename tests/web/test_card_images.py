@@ -3,7 +3,7 @@
 import re
 
 import pytest
-from conftest import deck_view
+from conftest import builder_view
 
 CARD_ID = "0a1b2c3d-1111-4222-8333-444455556666"
 ART = f"https://cards.scryfall.io/art_crop/front/0/a/{CARD_ID}.jpg?1700000000"
@@ -33,7 +33,7 @@ def test_deck_from_selection_remembers_card_and_credits_artist(client, db, art_c
     assert deck["image_url"] == ART and deck["image_card_id"] == CARD_ID
 
     assert CREDIT in client.get("/decks").get_data(as_text=True)
-    assert deck_view(client, deck["id"])["cover"]["credit"] == CREDIT
+    assert builder_view(client, deck["id"])["cover"]["credit"] == CREDIT
 
 
 def test_binder_with_card_tile_credits_artist(client, db, art_card):

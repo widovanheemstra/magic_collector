@@ -421,7 +421,7 @@ def builder_page(
     *,
     owner: int | None,
 ) -> dict[str, Any]:
-    """Template context of ``/deck/<id>/builder``; raises :class:`DeckNotFound`."""
+    """Template context of ``/deck/<id>``; raises :class:`DeckNotFound`."""
     view = builder_view(session, deck_id, currency, owner=owner)
     return {
         "view": view.model_dump(),
@@ -505,7 +505,7 @@ def new_builder_view(session: Session, currency: str) -> DeckBuilderView:
 
 
 def new_builder_page(session: Session, currency: str, *, owner: int | None) -> dict[str, Any]:
-    """Template context of ``/deck/new/builder``."""
+    """Template context of ``/deck/new``."""
     return {
         "view": new_builder_view(session, currency).model_dump(),
         "options": builder_options(session, "", "type", []).model_dump(),

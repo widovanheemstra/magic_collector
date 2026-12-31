@@ -73,7 +73,7 @@ Full guide: `docs/dev/testing.md`. The rules that matter most:
 - **Seeding**: `seed.set/card/user/binder/my_collection/quantity/deck` (owned rows default to the test user; pass `owner=`), and the shared `sample_data` world. `db` is a sqlite3 connection for asserting rows; `session` an SQLAlchemy session for `tests/services/`.
 - **Domain**: `tests/domain/` tests every `domain/` module directly; `domain/` may not import Flask, SQLAlchemy, sqlite3 or requests.
 - **Scryfall**: never called. The `scryfall` fixture patches `scryfall_client.requests.request` (never patch module functions); the limiter and back-off are instant.
-- **JS**: pure helpers in `static/js/` are tested by `tests/js/*.test.mjs`, and the deck builder's `frontend/deck-builder/src/lib/*.ts` by `tests/js/deck-builder/*.test.ts`, on Node's built-in runner through `tests/test_spa_js.py` (skipped without `node`). The builder page and its view: `tests/web/test_deck_builder_view.py` (`conftest.deck_view(client, id)` reads a page's view); its routes: `test_deck_builder.py`. `tests/test_js_typecheck.py` runs the strict `tsc` check (skipped without `node` or without `npm ci`). DOM behaviour is checked in a browser.
+- **JS**: pure helpers in `static/js/` are tested by `tests/js/*.test.mjs`, and the deck builder's `frontend/deck-builder/src/lib/*.ts` by `tests/js/deck-builder/*.test.ts`, on Node's built-in runner through `tests/test_spa_js.py` (skipped without `node`). The builder page and its view: `tests/web/test_deck_builder_view.py` (`conftest.builder_view(client, id)` reads a page's view); its routes: `test_deck_builder.py`. `tests/test_js_typecheck.py` runs the strict `tsc` check (skipped without `node` or without `npm ci`). DOM behaviour is checked in a browser.
 
 ## Architecture
 

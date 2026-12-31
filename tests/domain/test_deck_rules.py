@@ -10,6 +10,7 @@ from magic_collector.domain.deck_rules import (
     deck_checks,
     deck_curve,
     deck_ownership,
+    deck_preview,
     deck_value,
     deck_warnings,
     format_display_name,
@@ -142,6 +143,20 @@ def test_deck_curve_ignores_sideboard_and_scales_to_the_tallest_bar():
         {"label": "7+", "count": 1, "pct": 25},
     ]
     assert deck_curve([]) == []
+
+
+def test_deck_preview_is_the_image_of_the_card_with_most_copies():
+    rows = [
+        _row("Plain Card", 4, image=None),  # most copies, but no image: skipped
+        _row("Painted Drake", 2, image="drake.jpg"),
+        _row("Small Sprite", 1, image="sprite.jpg"),
+    ]
+    assert deck_preview(rows, "cover.jpg") == "drake.jpg"
+
+
+def test_deck_preview_falls_back_to_the_cover_when_no_row_has_an_image():
+    assert deck_preview([_row("Plain Card", 4, image=None)], "cover.jpg") == "cover.jpg"
+    assert deck_preview([], None) is None
 
 
 def test_line_value_is_price_times_copies_and_zero_without_a_price():

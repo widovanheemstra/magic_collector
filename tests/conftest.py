@@ -239,7 +239,7 @@ def page_json(html, block_id):
     return json.loads(match.group(1))
 
 
-def deck_view(client, deck_id):
+def builder_view(client, deck_id):
     """The deck builder's view of a saved deck: the page's ``deck-builder-data`` block."""
     response = client.get(f"/deck/{deck_id}")
     assert response.status_code == 200

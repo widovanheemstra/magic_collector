@@ -42,4 +42,11 @@ function start(): void {
 // Svelte runtime. Svelte never removes the `reset` listener it puts on `document` for
 // form bindings, so a second runtime would add another listener per visit, holding on to
 // the old runtime. The first run's runtime does every mount instead.
-(window.mcDeckBuilderStart ??= start)();
+//
+// The script's URL carries the bundle's version (`?v=<mtime>`). After a deploy, the page
+// brings a new bundle with its own stylesheet and view: the first runtime must not mount
+// against those, so the page loads once in full and the new bundle starts over.
+const src = document.currentScript instanceof HTMLScriptElement ? document.currentScript.src : '';
+window.mcDeckBuilder ??= { src, start };
+if (window.mcDeckBuilder.src === src) window.mcDeckBuilder.start();
+else location.reload();

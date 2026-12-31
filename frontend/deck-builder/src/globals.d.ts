@@ -31,7 +31,7 @@ declare global {
         mcNavigationGuard?: McNavigationGuard | null;
         /** advanced-search.js: binds the shared advanced-search form (idempotent). */
         mcAdvancedSearch?: { init(form: HTMLFormElement | null): void };
-        /** main.ts: mounts the builder with the first run's Svelte runtime. */
-        mcDeckBuilderStart?: () => void;
+        /** main.ts: the first run's bundle URL and its start(), which mounts with its runtime. */
+        mcDeckBuilder?: { src: string; start: () => void };
     }
 }

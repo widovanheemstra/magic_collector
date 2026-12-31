@@ -1,6 +1,6 @@
 import re
 
-from conftest import deck_view, page_json, script_tag, with_scripts
+from conftest import builder_view, page_json, script_tag, with_scripts
 
 
 def _format_values(client, deck_id):
@@ -11,7 +11,7 @@ def _format_values(client, deck_id):
 
 def _warnings(client, deck_id):
     """The deck's warnings as one text."""
-    return "\n".join(deck_view(client, deck_id)["warnings"])
+    return "\n".join(builder_view(client, deck_id)["warnings"])
 
 
 def test_deck_view_renders_seeded_deck(client, sample_data):
@@ -19,7 +19,7 @@ def test_deck_view_renders_seeded_deck(client, sample_data):
     assert resp.status_code == 200
     assert "<title>Test Burn - Magic Collector</title>" in resp.get_data(as_text=True)
     # The sample user owns every copy of the deck.
-    assert deck_view(client, sample_data.deck_id)["checks"][-1] == "All cards owned"
+    assert builder_view(client, sample_data.deck_id)["checks"][-1] == "All cards owned"
 
 
 def test_deck_view_unknown_deck_returns_404(client):
@@ -52,7 +52,7 @@ def test_format_options_come_from_stored_legality_data(client, seed):
     # An existing free-text format is offered too, so the dialog can keep it selected.
     assert "Kitchen Table" in values
     # The header shows the format unchanged.
-    assert deck_view(client, deck_id)["format"] == "Kitchen Table"
+    assert builder_view(client, deck_id)["format"] == "Kitchen Table"
 
 
 def test_format_choices_match_a_stored_format_case_insensitively(client, seed):
@@ -183,7 +183,7 @@ def test_warnings_are_non_blocking_for_saving(client, seed, db):
 def test_deck_pages_still_show_format(client, sample_data):
     list_html = client.get("/decks").get_data(as_text=True)
     assert "standard ·" in list_html
-    assert deck_view(client, sample_data.deck_id)["format"] == "standard"
+    assert builder_view(client, sample_data.deck_id)["format"] == "standard"
 
 
 def test_the_rename_endpoint_saves_the_inline_title(client, seed, db):
@@ -194,7 +194,7 @@ def test_the_rename_endpoint_saves_the_inline_title(client, seed, db):
     assert resp.get_json() == {"success": True, "name": "Mono Red Burn"}
     row = db.execute("SELECT name FROM decks WHERE id = ?", (deck_id,)).fetchone()
     assert row["name"] == "Mono Red Burn"
-    assert deck_view(client, deck_id)["name"] == "Mono Red Burn"
+    assert builder_view(client, deck_id)["name"] == "Mono Red Burn"
 
     blank = client.post(f"/api/deck/{deck_id}/rename", json={"name": "   "})
     assert blank.status_code == 400

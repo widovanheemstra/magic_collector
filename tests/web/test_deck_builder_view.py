@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 import pytest
-from conftest import deck_view, page_json
+from conftest import builder_view, page_json
 
 from magic_collector.schemas.responses import DeckBuilderView
 
@@ -94,10 +94,6 @@ def test_the_deck_pages_load_no_old_page_script(client, sample_data):
 # --- The rest of the view: rows' ownership, groups, right column, header (ticket 07) --------
 
 
-def _view(client, deck_id):
-    return deck_view(client, deck_id)
-
-
 def _short_deck(seed, sample_data):
     """Ember Bolt 4 main + 2 side (4 owned), Tide Caller 2 (2 owned), an unknown card."""
     return seed.deck(
@@ -108,7 +104,7 @@ def _short_deck(seed, sample_data):
 
 
 def test_rows_say_how_many_you_own_and_whether_that_is_enough(client, seed, sample_data):
-    view = _view(client, _short_deck(seed, sample_data))
+    view = builder_view(client, _short_deck(seed, sample_data))
     main = _by_name(view["main"])
     # Ember Bolt: 6 copies across both zones, 4 owned, so not owned in either zone.
     assert (main["Ember Bolt"]["own"], main["Ember Bolt"]["status"]) == (4, "partial")
@@ -120,7 +116,7 @@ def test_rows_say_how_many_you_own_and_whether_that_is_enough(client, seed, samp
 def test_the_ownership_block_counts_copies_and_names_short_and_unknown_cards(
     client, seed, sample_data
 ):
-    view = _view(client, _short_deck(seed, sample_data))
+    view = builder_view(client, _short_deck(seed, sample_data))
     own = view["ownership"]
     assert (own["owned_copies"], own["total_copies"]) == (6, 9)
     assert round(own["pct"], 1) == 66.7
@@ -134,14 +130,14 @@ def test_the_ownership_block_counts_copies_and_names_short_and_unknown_cards(
 
 
 def test_a_deck_you_fully_own_says_so(client, sample_data):
-    view = _view(client, sample_data.deck_id)
+    view = builder_view(client, sample_data.deck_id)
     assert view["ownership"]["short"] == [] and view["ownership"]["not_found"] == []
     assert view["ownership"]["pct"] == 100
     assert view["checks"][-1] == "All cards owned"
 
 
 def test_the_view_groups_each_zone_for_every_mode(client, sample_data):
-    groups = _view(client, sample_data.deck_id)["groups"]
+    groups = builder_view(client, sample_data.deck_id)["groups"]
     assert set(groups) == {"type", "color", "cmc", "name"}
     assert groups["type"]["main"] == [
         {"title": "Creatures", "names": ["Tide Caller"]},
@@ -163,7 +159,7 @@ def test_the_view_has_the_curve_preview_colours_and_header(client, seed, sample_
     )
     db.execute("UPDATE decks SET description = 'Burn them' WHERE id = ?", (sample_data.deck_id,))
     db.commit()
-    view = _view(client, sample_data.deck_id)
+    view = builder_view(client, sample_data.deck_id)
     assert view["curve"] == [
         {"label": "1", "count": 4, "pct": 100},
         {"label": "2", "count": 2, "pct": 50},
@@ -183,7 +179,7 @@ def test_a_cover_from_a_card_carries_the_artist_credit(client, seed, db):
         "UPDATE decks SET image_url = ?, image_card_id = ? WHERE id = ?", (art, card, deck_id)
     )
     db.commit()
-    assert _view(client, deck_id)["cover"] == {
+    assert builder_view(client, deck_id)["cover"] == {
         "url": art,
         "is_full_card": False,
         "credit": "Illustrated by Rebecca Guay · © Wizards of the Coast",
@@ -209,7 +205,7 @@ def test_each_row_has_its_cards_image_for_the_preview(client, sample_data, db):
         (json.dumps({"art_crop": art}),),
     )
     db.commit()
-    view = _view(client, sample_data.deck_id)
+    view = builder_view(client, sample_data.deck_id)
     main = _by_name(view["main"])
     assert main["Tide Caller"]["image"] == normal
     assert _by_name(view["sideboard"])["Steel Guardian"]["image"] == normal
@@ -219,7 +215,7 @@ def test_each_row_has_its_cards_image_for_the_preview(client, sample_data, db):
 def test_the_view_has_the_formats_warnings(client, seed):
     seed.card("Bad Card", legalities={"standard": "banned"})
     deck_id = seed.deck("Banned", main=[("Bad Card", 4)], format="standard")
-    warnings = _view(client, deck_id)["warnings"]
+    warnings = builder_view(client, deck_id)["warnings"]
     assert any("Bad Card" in w and "banned" in w.lower() for w in warnings)
 
 
