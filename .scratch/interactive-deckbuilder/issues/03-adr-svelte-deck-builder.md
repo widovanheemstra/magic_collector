@@ -9,6 +9,7 @@
 - Where the new builder lives until cut-over. Proposal: a separate private route next to the old builder, removed at cut-over.
 - How the CSP stays as strict as it is now (no inline scripts or styles, no CDN, no `unsafe-eval`), and how Svelte's style output fits that.
 - How the Svelte code is tested (pure TS helpers on Node's test runner, components in the browser).
+- Also record the Node/TypeScript dev tooling that ticket 01 added (`package.json`, `tsc` strict JSDoc checks, Node 22): `dependencies.md` asks for an ADR for a larger dependency choice, and ticket 01 did not write one.
 
 Spec: `../spec.md` (Part 2, ADR). The JS tooling from ticket 01 is the starting point.
 

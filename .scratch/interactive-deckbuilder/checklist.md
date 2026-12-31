@@ -15,11 +15,11 @@ Items marked **BUG** are what the current builder does wrong today. They are rep
 
 | # | Behaviour | Saved | New | Check |
 |---|---|---|---|---|
-| 1.1 | The page shows breadcrumb, title, colour pips, meta line (`format · N cards · value`), cover image with artist credit | yes | yes (no cover) | web: `test_decks.py::test_deck_view_renders_seeded_deck`, `test_card_images.py` |
-| 1.2 | The page-data block `deck-data` holds `id, is_new, name, description, format, image_url` | yes | yes (`id: null`) | web: `test_builder_page_renders_rows_with_name_zone_and_quantity`, `test_new_deck_page_is_a_draft_with_no_id` |
-| 1.3 | An unknown deck, or another user's deck, is 404 | yes | n/a | web: `test_unknown_deck_page_is_404`, `test_ownership.py` |
+| 1.1 | The page shows breadcrumb, title, colour pips, meta line (`format · N cards · value`), cover image with artist credit | yes | yes (no cover) | web: `test_header_meta_line_shows_format_card_count_and_value`, `test_card_images.py::test_deck_from_selection_remembers_card_and_credits_artist` |
+| 1.2 | The page-data block `deck-data` holds `id, is_new, name, description, format, image_url` | yes | yes (`id: null`) | web: `test_builder_page_renders_rows_with_name_zone_and_quantity`, `test_new_deck_page_data_has_no_id` |
+| 1.3 | An unknown deck, or another user's deck, is 404 | yes | n/a | web: `test_decks.py::test_deck_view_unknown_deck_returns_404`, `test_ownership.py` |
 | 1.4 | `/deck/new` stores nothing | n/a | yes | web: `test_decks.py::test_deck_new_is_an_unsaved_template_not_in_database` |
-| 1.5 | Save status shows "Saved", "Unsaved changes" (saved deck) or "Not saved" (new deck) | yes | yes | browser (initial text: `test_deck_new_is_an_unsaved_template_not_in_database`) |
+| 1.5 | Save status shows "Saved", "Unsaved changes" (saved deck) or "Not saved" (new deck) | yes | yes | browser (initial text: `test_decks.py::test_deck_new_is_an_unsaved_template_not_in_database`) |
 | 1.6 | A `?missing=A\|B` banner names the cards a pasted list could not find | yes | n/a | web: `test_missing_cards_from_a_pasted_list_are_named_on_the_page` |
 
 ## 2. Deck list (middle column)
@@ -27,14 +27,15 @@ Items marked **BUG** are what the current builder does wrong today. They are rep
 | # | Behaviour | Saved | New | Check |
 |---|---|---|---|---|
 | 2.1 | The Main and Sideboard tabs switch the visible panel; the labels show `Main · N` and `Sideboard · N` | yes | yes | web (labels): `test_builder_page_renders_rows_with_name_zone_and_quantity`; browser (switching) |
-| 2.2 | A row shows quantity, name, mana symbols, and ownership ("Not found", "Owned", "Have N", "Missing") | yes | yes (draft rows: "Have N" or "Missing") | web (server rows): `test_decks.py`; browser (draft rows) |
-| 2.3 | Group by type, colour, mana value or name (`?group=`); an unknown mode falls back to type; the menu marks the active mode | yes | no (the links are `#`) | web: `test_builder_page_groups_rows_by_the_chosen_mode`, `test_an_unknown_group_mode_falls_back_to_type` |
+| 2.2 | A row shows quantity, name, mana symbols, and ownership ("Not found", "Owned", "Have N", "Missing") | yes | yes (draft rows: "Have N" or "Missing") | web (server rows): `test_rows_say_whether_you_own_the_card`; browser (draft rows) |
+| 2.3 | Group by type, colour, mana value or name (`?group=`); an unknown mode falls back to type; the menu marks the active mode | yes | no (the links are `#`) | web: `test_main_deck_rows_are_grouped_under_the_modes_titles` (type, mana value, name), `test_builder_page_groups_rows_by_the_chosen_mode`, `test_an_unknown_group_mode_falls_back_to_type`; colour grouping: `tests/domain/` |
 | 2.4 | **+ / −** sets the row quantity (minimum 0). Saved deck: `POST /deck/<id>/cards` and the answer's totals. New deck: the draft. | yes | yes | web: `test_setting_a_quantity_replaces_the_rows_quantity`; browser |
 | 2.5 | **−** to 0 or **×** removes the row; the totals and warnings refresh | yes | yes | web: `test_quantity_zero_removes_the_row`; browser |
 | 2.6 | **⇄** moves the card to the other zone with its quantity: the destination row is set, the source row deleted. Saved deck: the page then reloads. | yes | yes (re-render) | web: `test_moving_a_card_sets_the_destination_and_drops_the_source`; browser |
 | 2.7 | After each change on a saved deck, the warnings list refreshes (`GET /api/deck/<id>/warnings`) and the deck is marked unsaved | yes | n/a | web: `test_decks.py::test_warnings_api_previews_format_without_saving`; browser |
 | 2.8 | A failed change shows the server's message in an alert; a network error reloads the page (steppers) or alerts "Move failed" / "Remove failed" / "Add failed" | yes | n/a | web (messages): `test_an_invalid_card_change_is_refused_with_a_field_error`, `test_a_card_scryfall_does_not_know_is_refused_and_not_stored`, `test_decks.py::test_deck_add_card_reports_scryfall_rate_limit_not_missing_card`; browser |
 | 2.9 | The first card added with art becomes the deck cover when the deck has none | yes | at save | web: `test_the_first_card_with_art_becomes_the_deck_cover` |
+| 2.11 | **BUG** (minor): after a change on a saved deck only the tab labels update; the header meta line (`N cards · value`) stays stale until a reload, and the answer's `value` is not used (`formatMoney` in the script is dead code) | yes | n/a | browser |
 | 2.10 | **BUG**: on a saved deck, adding from search and **⇄** call `markDirty()` and then `location.reload()`. The leave-page guard is dirty, so the browser asks "Leave site?" | yes | n/a | browser (not checked; found by reading) |
 
 ## 3. Add cards (left column)
@@ -58,8 +59,8 @@ Note on 3.4 (**possible BUG**, the owner decides): **+ Main** for a card that is
 | 4.1 | A preview image (the card with the most copies, else the cover), with the hover popup | yes | yes | web: `test_preview_is_the_image_of_the_card_with_most_copies`; browser (popup) |
 | 4.2 | Ownership: "N / M owned" (copies owned, capped at each row's quantity), a progress bar, "Missing N: <names>" for card names **not in the card catalog**; **Show missing only** hides every row except those ("Show all" to undo) | yes | no | web: `test_right_column_counts_owned_copies_names_unknown_cards_and_checks`; browser (toggle) |
 | 4.3 | The mana curve (main deck only, by mana value 0 to 7+, weighted by copies) and the "Checks" list (`N cards · U unique`, colours, missing count) | yes | yes | web: `test_mana_curve_counts_main_deck_copies_by_mana_value`, `test_right_column_counts_owned_copies_names_unknown_cards_and_checks` |
-| 4.5 | **BUG**: "missing" means *not in the card catalog*, but the page says "missing from your collection", "Every card is in your collection." and "All cards owned". A deck of known cards that you own only partly (2 / 4 owned) still says that every card is owned | yes | n/a | web: `test_right_column_calls_a_deck_of_known_cards_fully_owned_even_when_it_is_not` |
 | 4.4 | The Warnings block (banned cards, count, colour identity) is hidden when empty, and refreshed after changes | yes | no | web: `test_decks.py::test_banned_card_warning_is_shown` and the other warning tests, `test_warnings_of_an_unknown_deck_answer_404_with_no_warnings`; browser (refresh) |
+| 4.5 | **BUG**: "missing" means *not in the card catalog*, but the page says "missing from your collection", "Every card is in your collection." and "All cards owned". A deck of known cards that you own only partly (2 / 4 owned) still says that every card is owned | yes | n/a | web: `test_right_column_calls_a_deck_of_known_cards_fully_owned_even_when_it_is_not` |
 
 ## 5. Header actions
 

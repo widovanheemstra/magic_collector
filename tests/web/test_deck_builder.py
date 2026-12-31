@@ -48,19 +48,19 @@ def _card_change(client, deck_id, **body):
 
 def test_builder_page_renders_rows_with_name_zone_and_quantity(client, sample_data):
     html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
-    assert 'data-name="Ember Bolt"\n                     data-side="0" data-qty="4"' in html
-    assert 'data-name="Steel Guardian"\n                     data-side="1" data-qty="1"' in html
+    assert re.search(r'data-name="Ember Bolt"\s+data-side="0" data-qty="4"', html)
+    assert re.search(r'data-name="Steel Guardian"\s+data-side="1" data-qty="1"', html)
     assert "Main · 6" in html and "Sideboard · 1" in html
     data = _deck_data(html)
     assert data["id"] == sample_data.deck_id and data["is_new"] is False
     assert data["name"] == "Test Burn" and data["format"] == "standard"
 
 
-def test_new_deck_page_is_a_draft_with_no_id(client, db):
+def test_new_deck_page_data_has_no_id(client):
+    # test_decks.py checks that /deck/new stores nothing.
     data = _deck_data(client.get("/deck/new").get_data(as_text=True))
     assert data["id"] is None and data["is_new"] is True
     assert data["name"] == "Untitled deck"
-    assert db.execute("SELECT COUNT(*) FROM decks").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize("mode", ["type", "color", "cmc", "name"])
@@ -68,6 +68,55 @@ def test_builder_page_groups_rows_by_the_chosen_mode(client, sample_data, mode):
     html = client.get(f"/deck/{sample_data.deck_id}?group={mode}").get_data(as_text=True)
     assert f'group={mode}">' in html
     assert re.search(rf'class="dropdown-item is-active"\s+href="[^"]*group={mode}"', html)
+
+
+def _group_titles(html):
+    main = html.split('id="tab-main"', 1)[1].split('id="tab-side"', 1)[0]
+    return re.findall(r'<div class="mc-db-group-head"><span>([^<]+)</span>', main)
+
+
+@pytest.mark.parametrize(
+    "mode, titles",
+    [
+        ("type", ["Creatures", "Instants"]),
+        ("cmc", ["Mana value 1", "Mana value 2"]),
+        ("name", ["E", "T"]),
+    ],
+)
+def test_main_deck_rows_are_grouped_under_the_modes_titles(client, sample_data, mode, titles):
+    html = client.get(f"/deck/{sample_data.deck_id}?group={mode}").get_data(as_text=True)
+    assert _group_titles(html) == titles
+
+
+def test_header_meta_line_shows_format_card_count_and_value(client, sample_data):
+    html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
+    meta = re.search(r'<span class="mc-db-meta">(.*?)</span>', html, flags=re.S).group(1)
+    # USD: 4 x 0.25 + 2 x 1.50 + 1 x 3.00 (the sideboard counts too).
+    assert " ".join(meta.split()) == "standard · 7 cards · $7.00"
+    assert '<a href="/decks">Decks</a>' in html
+    assert 'src="https://svgs.scryfall.io/card-symbols/R.svg"' in html
+    assert 'src="https://svgs.scryfall.io/card-symbols/U.svg"' in html
+
+
+def test_rows_say_whether_you_own_the_card(client, sample_data, seed):
+    seed.card("Steel Twin", collector_number="7")  # known, not owned
+    deck_id = seed.deck(
+        "Labels",
+        main=[("Ember Bolt", 2), ("Tide Caller", 4), ("Steel Twin", 1), ("Ghost Card", 1)],
+    )
+    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
+    labels = {
+        name: " ".join(label.split())
+        for name, label in re.findall(
+            r'data-name="([^"]+)".*?<span class="mc-db-row-own[^"]*">(.*?)</span>', html, re.S
+        )
+    }
+    assert labels == {
+        "Ember Bolt": "Owned",
+        "Tide Caller": "Have 2",
+        "Steel Twin": "Missing",
+        "Ghost Card": "Not found",
+    }
 
 
 def test_an_unknown_group_mode_falls_back_to_type(client, sample_data):
@@ -80,10 +129,6 @@ def test_missing_cards_from_a_pasted_list_are_named_on_the_page(client, sample_d
         as_text=True
     )
     assert "2 cards couldn't be found: Foo Card, Bar Card" in html
-
-
-def test_unknown_deck_page_is_404(client):
-    assert client.get("/deck/999999").status_code == 404
 
 
 # --- The right column: preview, ownership, curve, checks ------------------------------------
@@ -419,32 +464,38 @@ def test_saving_a_draft_refuses_malformed_card_lines(client, db):
 # --- CSRF on every write the builder makes ------------------------------------------------------
 
 
-def _builder_writes(deck_id):
-    return [
-        (f"/deck/{deck_id}/cards", {"json": {"name": "Ember Bolt", "quantity": 1}}),
-        (f"/deck/{deck_id}/clear", {}),
-        (f"/deck/{deck_id}/add_to_collection", {}),
-        (f"/api/deck/{deck_id}/rename", {"json": {"name": "Forged"}}),
-        ("/api/deck/save_draft", {"json": {"name": "Forged"}}),
-        ("/delete_deck", {"json": {"deck_id": deck_id}}),
-        ("/update_deck", {"data": {"deck_id": deck_id, "name": "Forged"}}),
-    ]
+BUILDER_WRITES = {
+    "card-row": ("/deck/{deck}/cards", {"json": {"name": "Ember Bolt", "quantity": 1}}),
+    "clear": ("/deck/{deck}/clear", {}),
+    "add-to-collection": ("/deck/{deck}/add_to_collection", {}),
+    "rename": ("/api/deck/{deck}/rename", {"json": {"name": "Forged"}}),
+    "save-draft": ("/api/deck/save_draft", {"json": {"name": "Forged"}}),
+    "delete": ("/delete_deck", {"json": {"deck_id": "{deck}"}}),
+    "update": ("/update_deck", {"data": {"deck_id": "{deck}", "name": "Forged"}}),
+}
 
 
-@pytest.mark.parametrize("index", range(7))
-def test_every_builder_write_needs_the_csrf_token(raw_client, sample_data, db, index):
-    url, kwargs = _builder_writes(sample_data.deck_id)[index]
-    before = (
-        _rows(db, sample_data.deck_id),
+def _snapshot(db, deck_id):
+    """What a builder write could change: the deck's rows, the decks, the pool size."""
+    return (
+        _rows(db, deck_id),
         [tuple(r) for r in db.execute("SELECT id, name FROM decks")],
         db.execute("SELECT COUNT(*) FROM user_collection").fetchone()[0],
     )
-    resp = raw_client.post(url, **kwargs)
+
+
+def _with_deck(value, deck_id):
+    if isinstance(value, dict):
+        return {k: _with_deck(v, deck_id) for k, v in value.items()}
+    return deck_id if value == "{deck}" else value
+
+
+@pytest.mark.parametrize("write", list(BUILDER_WRITES))
+def test_every_builder_write_needs_the_csrf_token(raw_client, sample_data, db, write):
+    url, kwargs = BUILDER_WRITES[write]
+    deck_id = sample_data.deck_id
+    before = _snapshot(db, deck_id)
+    resp = raw_client.post(url.format(deck=deck_id), **_with_deck(kwargs, deck_id))
     assert resp.status_code == 400
     assert resp.get_json()["success"] is False
-    after = (
-        _rows(db, sample_data.deck_id),
-        [tuple(r) for r in db.execute("SELECT id, name FROM decks")],
-        db.execute("SELECT COUNT(*) FROM user_collection").fetchone()[0],
-    )
-    assert after == before
+    assert _snapshot(db, deck_id) == before

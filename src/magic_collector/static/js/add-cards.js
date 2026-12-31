@@ -48,7 +48,7 @@ function parseBulkText() {
         body: JSON.stringify({lines: lines, force_foil: forceFoil})
     }).then(r => r.json()).then((/** @type {McResolveCardsResponse} */ d) => {
         if (!d.success) { return; }
-        bulkRows = d.rows || [];  // a success answer always has rows
+        bulkRows = /** @type {McResolvedLine[]} */ (d.rows);  // a success answer always has rows
         renderBulkPreview();
     }).catch(() => {});
 }

@@ -29,6 +29,8 @@ src/magic_collector/
 ├── templates/  static/
 scripts/                 smoke test and icon generator (the loaders are CLI commands)
 tests/                   conftest.py, web/ (HTTP seam), domain/ (unit), integrations/, js/
+typings/                 globals.d.ts: types of the browser scripts' shared globals (tsc only)
+package.json, tsconfig*.json   dev-only Node tooling: the strict type check of static/js (frontend.md)
 app.py                   compatibility shim for `uv run app.py` and `from app import ...`
 ```
 

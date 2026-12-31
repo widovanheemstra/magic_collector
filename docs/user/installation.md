@@ -9,7 +9,7 @@ uv run magic-collector create-user <name> --admin   # skip with AUTH_MODE=local-
 uv run magic-collector serve
 ```
 
-Requirements: [uv](https://docs.astral.sh/uv/) (it fetches Python 3.13 or later). Node.js is only needed to run the JavaScript tests.
+Requirements: [uv](https://docs.astral.sh/uv/) (it fetches Python 3.13 or later). Node.js (22, see `.nvmrc`) is only needed for development: the JavaScript tests and the type check of the browser scripts (`npm ci`, then `npm run typecheck`).
 
 `db upgrade` creates every table, the built-in `local` user and its "My Collection". In `AUTH_MODE=accounts` (the default) you log in, so create a user first; with `AUTH_MODE=local-single-user` (what `.env.example` sets) there is no login and you use the `local` user. See [accounts.md](accounts.md). The app does not create or change tables by itself. If the database is missing or out of date, `run` stops with a message that tells you to run `db upgrade`.
 

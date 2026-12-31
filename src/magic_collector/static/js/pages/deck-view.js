@@ -196,7 +196,7 @@ function doDeckAddSearch() {
     if (q.length < 2) { addResultsBox.innerHTML = ''; return; }
     fetch('/api/card_search?q=' + encodeURIComponent(q) + '&scope=' + activeScope())
         .then(r => r.json())
-        .then((/** @type {{results?: McPickerResult[]}} */ d) => renderAddResults(d.results || []))
+        .then((/** @type {McCardPickerResponse} */ d) => renderAddResults(d.results || []))
         .catch(() => { addResultsBox.innerHTML = '<p class="mc-db-results-empty">Search failed.</p>'; });
 }
 const manaPips = window.mcManaPipsHtml;
@@ -671,7 +671,7 @@ function saveDeck() {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({name: DECK_NAME})
-        }).then(r => r.json()).then(function(/** @type {McMessageResponse} */ d) {
+        }).then(r => r.json()).then(function(/** @type {McDeckRenamedResponse} */ d) {
             if (!d.success) { alert(d.message || 'Rename failed'); return false; }
             return finish();
         }).catch(function() { alert('Rename failed'); return false; });

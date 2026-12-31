@@ -31,13 +31,15 @@ Behaviour is unchanged. The edits are JSDoc types and casts. Where a value had t
 
 Real bugs the check (and the reading it forced) found. None are fixed, as the ticket asks:
 
-1. **Deck builder, saved deck: add from search and move trigger the browser's "Leave site?" prompt.** `bindAddResults` and the row "move" action call `markDirty()` and then `location.reload()`. The leave-page guard now reports dirty, so the `beforeunload` handler in `spa.js` cancels the unload and the browser asks. The change itself is already saved on the server. (Found by reading; not checked in a browser.)
-2. **Set page: "Refresh from Scryfall" stays disabled after a failure.** `fetchCards` disables the button and re-enables it on no path (failure answer or network error).
-3. **No `.catch` on two writes.** "Add a copy" on the card page and "Delete binder" on the binder page: a network error becomes an unhandled rejection, and the user gets no message.
-4. **Deck builder export leaks a blob URL.** `URL.createObjectURL` is never revoked; selection-mode export does revoke it.
-5. **Tile picker: a card without a name gets `alt`/`title` "null".** `PickerResult.name` is nullable.
-6. **Service worker: offline with nothing cached, `respondWith` gets `undefined`.** The request fails, as it would without the worker, but the worker logs a TypeError.
+1. **Deck builder, saved deck: add from search and move trigger the browser's "Leave site?" prompt** (`pages/deck-view.js:264`, `:426`; guard at `spa.js:167`). `bindAddResults` and the row "move" action call `markDirty()` and then `location.reload()`. The leave-page guard now reports dirty, so the `beforeunload` handler in `spa.js` cancels the unload and the browser asks. The change itself is already saved on the server. (Found by reading; not checked in a browser.)
+2. **Set page: "Refresh from Scryfall" stays disabled after a failure** (`pages/cards.js:16`). `fetchCards` disables the button and re-enables it on no path (failure answer or network error).
+3. **No `.catch` on two writes** (`pages/card-detail.js:53`, `pages/group-detail.js:68`). "Add a copy" on the card page and "Delete binder" on the binder page: a network error becomes an unhandled rejection, and the user gets no message.
+4. **Deck builder export leaks a blob URL** (`pages/deck-view.js:476`). `URL.createObjectURL` is never revoked; selection-mode export does revoke it.
+5. **Tile picker: a card without a name gets `alt`/`title` "null"** (`core.js:137`). `PickerResult.name` is nullable.
+6. **Service worker: offline with nothing cached, `respondWith` gets `undefined`** (`sw.js:70`, `:95`). The request fails, as it would without the worker, but the worker logs a TypeError.
 
 Dead code (not bugs): `settings.js` `handleAction` has `readyText` and `redirect` parameters that no caller uses. `theme-demo.js` registers `demo-theme` twice.
 
 Correction (ticket 02): an earlier version of this list had "a validation error shows an empty alert". That was wrong: `ErrorsResponse.from_validation` fills `message` with "Invalid <field>: ...". Ticket 02 found more builder bugs; they are in `../checklist.md`.
+
+Review fixes (2026-12-31): `pages/collection-owned.js` was missing its `// @ts-check` line. The `csrf.js` wrapper guards `'url' in` / `'method' in` with `typeof input === 'object'`, so `fetch(null)` behaves as before. Shared response types replace the inline ones (`McCardPickerResponse`, `McNamesResponse`, `McDeckRenamedResponse`). `add-cards.js` assigns `d.rows` unchanged again, with a cast. Dependabot now watches npm, and `dependencies.md`, `CONTRIBUTING.md`, `installation.md` and `architecture.md` describe the Node tooling. No separate ADR was written for the Node/TypeScript tooling; ticket 03's ADR is the place to record it, together with the Svelte build tool.

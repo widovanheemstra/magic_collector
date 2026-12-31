@@ -1,6 +1,6 @@
 # Dependencies
 
-How dependencies are chosen, locked, audited and upgraded. uv manages them; `pyproject.toml` lists them and `uv.lock` pins every version.
+How dependencies are chosen, locked, audited and upgraded. uv manages them; `pyproject.toml` lists them and `uv.lock` pins every version. The one exception is the dev-only JavaScript tooling (see [Node tooling](#node-tooling)).
 
 ## Adding a dependency
 
@@ -20,7 +20,15 @@ uv sync
 uv run pytest
 ```
 
-Dependabot opens weekly pull requests for uv and for the GitHub Actions (pinned by commit hash).
+Dependabot opens weekly pull requests for uv, npm and the GitHub Actions (pinned by commit hash).
+
+## Node tooling
+
+TypeScript type-checks `static/js/` (`docs/dev/frontend.md`, Type checks). It is a dev tool only: the app, `uv sync` and `magic-collector serve` never need Node.
+
+- `package.json` lists it under `devDependencies` with an exact version; `package-lock.json` pins the whole tree. Node 22 is pinned by `.nvmrc` and `engines`.
+- Install with `npm ci` (never `npm install` in CI). Add or upgrade with `npm install --save-dev --save-exact <package>@<version>`, then commit both files and run `npm run typecheck` and `uv run pytest`.
+- `npm audit` checks the tree; TypeScript has no runtime dependencies.
 
 ## Audit
 

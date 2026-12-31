@@ -122,7 +122,7 @@ function initTileImagePicker(prefix) {
         timer = setTimeout(() => {
             fetch('/api/card_search?scope=all&q=' + encodeURIComponent(q))
                 .then(r => r.json())
-                .then((/** @type {{results?: McPickerResult[]}} */ data) => {
+                .then((/** @type {McCardPickerResponse} */ data) => {
                     if (searchInput.value.trim() !== q) return;  // a newer search superseded this one
                     const hits = (data.results || []).filter(c => c.art_crop);
                     if (!hits.length) {
@@ -172,7 +172,7 @@ function initQuickFind() {
             try {
                 const r = await fetch('/api/card_names?q=' + encodeURIComponent(q));
                 const data = await r.json();
-                if (list) list.innerHTML = (/** @type {{names?: string[]}} */ (data).names || []).map(function(n) {
+                if (list) list.innerHTML = (/** @type {McNamesResponse} */ (data).names || []).map(function(n) {
                     return '<option value="' + esc(n) + '">';
                 }).join('');
             } catch (e) { /* ignore */ }

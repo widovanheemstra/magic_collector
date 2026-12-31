@@ -50,8 +50,8 @@
         var nativeFetch = root.fetch.bind(root);
         /** @type {McCsrfFetch} */
         var wrapped = function (input, init) {
-            var url = typeof input === 'string' ? input : ('url' in input && input.url) || String(input);
-            var method = (init && init.method) || (typeof input !== 'string' && 'method' in input && input.method) || 'GET';
+            var url = typeof input === 'string' ? input : (input && typeof input === 'object' && 'url' in input && input.url) || String(input);
+            var method = (init && init.method) || (input && typeof input === 'object' && 'method' in input && input.method) || 'GET';
             if (csrfNeedsToken(method, url, root.location.origin)) {
                 init = csrfWithToken(init, csrfToken());
             }

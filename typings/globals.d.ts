@@ -125,6 +125,11 @@ interface McPickerResult {
     art_crop: string | null;
 }
 
+/** GET /api/card_search (CardPickerResponse). */
+interface McCardPickerResponse {
+    results?: McPickerResult[];
+}
+
 /** A write answer: MessageResponse, or ErrorsResponse (success false) on a validation error. */
 interface McMessageResponse {
     success: boolean;
@@ -166,7 +171,7 @@ interface McSelectionConfig {
     container: string;
 }
 
-/** POST /api/selection/collection/preview (PreviewResponse, or an error). */
+/** POST /api/selection/collection/preview (PreviewResponse). The script reads count and items only after checking success. */
 interface McSelectionPreviewResponse extends McMessageResponse {
     count: number;
     items: { card_id: string; name: string | null; before: number; after: number }[];
@@ -247,7 +252,7 @@ interface McDeckSearchResult {
 }
 
 /** GET /api/deck_advanced_search (DeckSearchResponse, or an error). */
-interface McDeckSearchResponse {
+interface McDeckSearchResponse extends Partial<McMessageResponse> {
     results?: McDeckSearchResult[];
     total_results?: number;
     engine?: string;
@@ -271,6 +276,11 @@ interface McDeckCollectionResponse extends McMessageResponse {
 interface McDraftSavedResponse extends McMessageResponse {
     deck_id?: number;
     missing_cards?: string[];
+    name?: string;
+}
+
+/** POST /api/deck/<id>/rename (DeckRenamedResponse, or an error). */
+interface McDeckRenamedResponse extends McMessageResponse {
     name?: string;
 }
 
