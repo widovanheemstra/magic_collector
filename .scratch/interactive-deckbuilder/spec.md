@@ -1,6 +1,6 @@
 # Interactive Deckbuilder: type-checked JavaScript and a Svelte deck builder
 
-Status: needs-triage
+Status: ready-for-agent (triaged 2026-12-31; Part 2 code is gated by owner approval of the ADR, ticket 03)
 
 ## Goal
 Prepare for much richer interaction in deck building. Type-check the existing
@@ -50,3 +50,22 @@ offline use.
 ## Done when
 `uv run pytest --cov`, ruff, mypy and the type check pass; the checklist is verified
 in a browser; the report states what was not verified.
+
+## Comments
+
+### Triage 2026-12-31
+
+Verdict: **ready-for-agent**. The goal, the constraints and the done criteria are clear. Part 1 can be done by an agent from start to finish. Part 2 has one human gate: the owner must approve the ADR (ticket 03, `ready-for-human`) before any Svelte code is written.
+
+Owner decisions taken during triage:
+- **Type-check strictness:** `strict: true` in the tsconfig (null checks, noImplicitAny).
+- **Node version:** pinned to 22 with `engines` in `package.json` and a `.nvmrc`. CI reads the version from `.nvmrc`, so local work and CI match.
+
+Notes:
+- The spec says Part 2 comes "after part 1". In the tickets, only the Svelte code (ticket 04 onward) waits for Part 1. The behaviour checklist (02) can run beside it, and the ADR (03) waits only for the JS tooling of 01.
+- Until cut-over, the new builder runs on a separate private route. This is proposed in ticket 03 and decided in the ADR.
+- `sw.js` runs as a service worker and needs the WebWorker lib types, not the DOM ones (a separate tsconfig or a lib override).
+- Not part of this spec: the CI `pull_request` trigger filters on `main`, but the default branch is `master`. Pushes still run CI.
+
+Tickets: `issues/01` to `issues/08`.
+
