@@ -585,6 +585,16 @@ class DeckIdRequest(BaseModel):
     deck_id: int = Field(gt=0)
 
 
+class DeckCoverRequest(BaseModel):
+    """``POST /deck/<id>/cover``: use the art of a card in the deck as its cover."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1, max_length=300)
+
+    _clean = field_validator("name", mode="before")(_strip)
+
+
 class DeckCardChange(BaseModel):
     """``POST /deck/<id>/cards``: set one card row of a deck (quantity 0 removes it).
 

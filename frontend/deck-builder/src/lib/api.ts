@@ -51,6 +51,8 @@ export interface DeckBuilderCover {
     is_full_card: boolean;
     /** The artist credit when the cover is a card's image (C9). */
     credit: string | null;
+    /** The card the cover came from, or null (an uploaded or pasted image). */
+    card_name: string | null;
 }
 
 export interface DeckBuilderView {
@@ -141,6 +143,12 @@ export interface DeckSavedResponse {
 
 /** POST /deck/<id>/clear (DeckClearedResponse). */
 export interface DeckClearedResponse {
+    success: true;
+    view: DeckBuilderView;
+}
+
+/** POST /deck/<id>/cover (DeckCoverResponse): a card's art is the cover. */
+export interface DeckCoverResponse {
     success: true;
     view: DeckBuilderView;
 }

@@ -1,7 +1,8 @@
 <!-- The rows of one zone (main deck or sideboard), under the titles of the chosen group
      mode (checklist 2.3): quantity, name, mana cost, the row's value (price x quantity,
      from the server), whether you own it (2.2) and the row buttons. With "Show missing
-     only" (4.2) the rows you own every copy of are hidden. -->
+     only" (4.2) the rows you own every copy of are hidden. On a saved deck, ★ makes the
+     row's card the deck's cover (pressed on the current cover's row). -->
 <script lang="ts">
     import type { DeckBuilderGroup, DeckBuilderRow } from './lib/api.ts';
     import type { RowAction } from './lib/changes.ts';
@@ -16,6 +17,8 @@
         isSideboard,
         busy,
         onaction,
+        oncover,
+        coverName,
         onhover,
     }: {
         rows: DeckBuilderRow[];
@@ -26,6 +29,10 @@
         isSideboard: boolean;
         busy: boolean;
         onaction: (row: DeckBuilderRow, action: RowAction) => void;
+        /** Use the row's card as the deck's cover; null hides the button (a new deck). */
+        oncover: ((row: DeckBuilderRow) => void) | null;
+        /** The card the current cover came from, or null. */
+        coverName: string | null;
         /** The row under the pointer or keyboard focus, or null when it leaves. */
         onhover: (row: DeckBuilderRow | null) => void;
     } = $props();
@@ -71,6 +78,17 @@
                         {rowOwnLabel(row.status, row.own)}
                     </span>
                     <span class="mc-db-row-actions">
+                        {#if oncover && row.status !== 'not_found'}
+                            <button
+                                type="button"
+                                class={['mc-icobtn', 'cover-button', { 'is-cover': row.name === coverName }]}
+                                title={row.name === coverName ? 'The deck cover' : 'Use as deck cover'}
+                                aria-label={`Use ${row.name} as deck cover`}
+                                aria-pressed={row.name === coverName}
+                                disabled={busy || row.name === coverName}
+                                onclick={() => oncover(row)}>★</button
+                            >
+                        {/if}
                         <button
                             type="button"
                             class="mc-icobtn"
@@ -116,6 +134,11 @@
     /* app.css lays out five columns; the row's value is a sixth. */
     .zone-row {
         grid-template-columns: 26px minmax(0, 1fr) auto auto auto auto;
+    }
+
+    .cover-button.is-cover {
+        color: var(--act);
+        border-color: var(--act);
     }
 
     .line-value {

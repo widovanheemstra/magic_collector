@@ -302,13 +302,16 @@ def _zone_groups(rows: Sequence[DeckRow], mode: str) -> list[DeckBuilderGroup]:
     ]
 
 
-def _cover(deck: Deck, artist: str | None) -> DeckBuilderCover | None:
+def _cover(deck: Deck, artist: str | None, card_name: str | None) -> DeckBuilderCover | None:
     if not deck.image_url:
         return None
     # A card's image credits its artist (C9), as templates/_credit.html does.
-    credit = image_credit_line(artist) if deck.image_card_id else None
+    from_card = bool(deck.image_card_id)
     return DeckBuilderCover(
-        url=deck.image_url, is_full_card=is_full_card_image(deck.image_url), credit=credit
+        url=deck.image_url,
+        is_full_card=is_full_card_image(deck.image_url),
+        credit=image_credit_line(artist) if from_card else None,
+        card_name=normalize_card_name(card_name) if from_card and card_name else None,
     )
 
 
@@ -395,10 +398,10 @@ def builder_view(
     session: Session, deck_id: int, currency: str, *, owner: int | None
 ) -> DeckBuilderView:
     """The builder view of a saved deck; raises :class:`DeckNotFound`."""
-    found = repo.deck_with_artist(session, deck_id, owner=owner)
+    found = repo.deck_with_cover_card(session, deck_id, owner=owner)
     if found is None:
         raise DeckNotFound
-    deck, artist = found
+    deck, artist, cover_card = found
     return _assemble_view(
         session,
         card_rows(session, deck_id, currency, owner=owner),
@@ -406,7 +409,7 @@ def builder_view(
         name=deck.name,
         format_name=deck.format or "",
         description=deck.description or "",
-        cover=_cover(deck, artist),
+        cover=_cover(deck, artist, cover_card),
         value=value_of(session, deck_id, currency, owner=owner),
         currency=currency,
     )

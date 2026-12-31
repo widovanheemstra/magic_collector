@@ -23,6 +23,7 @@
         DeckCardChange,
         DeckCardSavedResponse,
         DeckClearedResponse,
+        DeckCoverResponse,
         DeckCollectionResponse,
         DeckEdit,
         DeckRenamedResponse,
@@ -159,6 +160,22 @@
     function onaction(row: DeckBuilderRow, isSideboard: boolean, action: RowAction): void {
         const change = rowChange(row, isSideboard, action);
         if (change !== null) void applyChange(change);
+    }
+
+    /** ★ on a row of a saved deck: that card's art becomes the cover (stored at once). */
+    function useAsCover(row: DeckBuilderRow): void {
+        void run(async () => {
+            const deckId = view.id;
+            if (deckId === null) return;
+            view = (
+                await postJson<DeckCoverResponse>(
+                    `/deck/${deckId}/cover`,
+                    { name: row.name },
+                    requests.signal,
+                    CHANGE_FAILED,
+                )
+            ).view;
+        });
     }
 
     /** "+ Main" / "+ Side" from either search: one copy more (checklist 3.4 decision). */
@@ -522,6 +539,8 @@
                 isSideboard={false}
                 {busy}
                 onaction={(row, action) => onaction(row, false, action)}
+                oncover={isNew ? null : useAsCover}
+                coverName={view.cover?.card_name ?? null}
                 onhover={(row) => (hovered = row && { name: row.name, isSideboard: false })}
             />
         </div>
@@ -535,6 +554,8 @@
                 isSideboard={true}
                 {busy}
                 onaction={(row, action) => onaction(row, true, action)}
+                oncover={isNew ? null : useAsCover}
+                coverName={view.cover?.card_name ?? null}
                 onhover={(row) => (hovered = row && { name: row.name, isSideboard: true })}
             />
         </div>

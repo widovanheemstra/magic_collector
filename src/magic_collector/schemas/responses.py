@@ -326,11 +326,12 @@ class DeckBuilderOwnership(BaseModel):
 
 
 class DeckBuilderCover(BaseModel):
-    """The deck's cover image; ``credit`` is set when it came from a card (C9)."""
+    """The deck's cover image; ``credit`` and ``card_name`` are set when it came from a card (C9)."""
 
     url: str
     is_full_card: bool
     credit: str | None
+    card_name: str | None = None
 
 
 class DeckBuilderView(BaseModel):
@@ -426,6 +427,14 @@ class DeckClearedResponse(BaseModel):
 
     success: bool = True
     message: str = "Deck emptied"
+    view: DeckBuilderView
+
+
+class DeckCoverResponse(BaseModel):
+    """``POST /deck/<id>/cover``: the card's art is the cover; the deck's builder view."""
+
+    success: bool = True
+    message: str = "Cover changed"
     view: DeckBuilderView
 
 

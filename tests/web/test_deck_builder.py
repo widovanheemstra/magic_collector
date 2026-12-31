@@ -307,6 +307,7 @@ def test_saving_a_draft_refuses_malformed_card_lines(client, db):
 BUILDER_WRITES = {
     "card-row": ("/deck/{deck}/cards", {"json": {"name": "Ember Bolt", "quantity": 1}}),
     "clear": ("/deck/{deck}/clear", {}),
+    "cover": ("/deck/{deck}/cover", {"json": {"name": "Ember Bolt"}}),
     "add-to-collection": ("/deck/{deck}/add_to_collection", {}),
     "rename": ("/api/deck/{deck}/rename", {"json": {"name": "Forged"}}),
     "save-draft": ("/api/deck/save_draft", {"json": {"name": "Forged"}}),
@@ -319,7 +320,7 @@ def _snapshot(db, deck_id):
     """What a builder write could change: the deck's rows, the decks, the pool size."""
     return (
         _rows(db, deck_id),
-        [tuple(r) for r in db.execute("SELECT id, name FROM decks")],
+        [tuple(r) for r in db.execute("SELECT id, name, image_url, image_card_id FROM decks")],
         db.execute("SELECT COUNT(*) FROM user_collection").fetchone()[0],
     )
 

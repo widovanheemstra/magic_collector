@@ -8,6 +8,7 @@ from magic_collector import db
 from magic_collector.schemas.requests import (
     AddDeckRequest,
     DeckCardChange,
+    DeckCoverRequest,
     DeckIdRequest,
     DeckRename,
     DraftDeckRequest,
@@ -17,6 +18,7 @@ from magic_collector.schemas.requests import (
 )
 from magic_collector.schemas.responses import (
     DeckClearedResponse,
+    DeckCoverResponse,
     DeckRenamedResponse,
     MessageResponse,
 )
@@ -102,6 +104,24 @@ def clear_deck(deck_id: int) -> ResponseReturnValue:
         return service_failure(error)
     view = deck_pages.builder_view(db.get_session(), deck_id, current_currency(), owner=owner)
     return DeckClearedResponse(view=view).model_dump()
+
+
+@bp.route("/deck/<int:deck_id>/cover", methods=["POST"])
+def deck_cover(deck_id: int) -> ResponseReturnValue:
+    """Use the art of a card in the deck as its cover (the builder's ★ row button)."""
+    try:
+        body = DeckCoverRequest.model_validate(json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    owner = current_owner_id()
+    try:
+        with db.unit_of_work() as session:
+            released = decks.set_cover_card(session, deck_id, body.name, owner=owner)
+    except ServiceError as error:
+        return service_failure(error)
+    discard(released)
+    view = deck_pages.builder_view(db.get_session(), deck_id, current_currency(), owner=owner)
+    return DeckCoverResponse(view=view).model_dump()
 
 
 @bp.route("/api/deck/<int:deck_id>/warnings")

@@ -183,6 +183,7 @@ def test_a_cover_from_a_card_carries_the_artist_credit(client, seed, db):
         "url": art,
         "is_full_card": False,
         "credit": "Illustrated by Rebecca Guay · © Wizards of the Coast",
+        "card_name": "Painted Drake",
     }
 
 
@@ -628,3 +629,91 @@ def test_the_page_has_the_shared_advanced_search_form_in_a_modal(client, sample_
     )
     assert 'id="deckAdvancedResults"' in html  # the results component mounts here
     assert 'value="tst"' in html and 'value="xyz"' in html  # the set picker lists the sets
+
+
+# --- A card of the deck as its cover (the ★ row button) -------------------------------------
+
+
+def _cover_row(db, deck_id):
+    return tuple(
+        db.execute("SELECT image_url, image_card_id FROM decks WHERE id = ?", (deck_id,)).fetchone()
+    )
+
+
+def test_a_card_of_the_deck_becomes_its_cover_with_the_artist_credit(client, seed, db):
+    seed.set("art")
+    art = "https://cards.scryfall.io/art_crop/front/0/a/drake.jpg"
+    card = seed.card(
+        "Painted Drake",
+        set_code="art",
+        artist="Rebecca Guay",
+        image_uris={
+            "art_crop": art,
+            "normal": "https://cards.scryfall.io/normal/front/0/a/drake.jpg",
+        },
+    )
+    deck_id = seed.deck("Covered", main=[("Painted Drake", 2)])
+    response = client.post(f"/deck/{deck_id}/cover", json={"name": "Painted Drake"})
+    assert response.status_code == 200 and response.get_json()["success"] is True
+    # The art crop, as the tile picker stores it, and the card it came from (C9 credit).
+    assert _cover_row(db, deck_id) == (art, card)
+    cover = response.get_json()["view"]["cover"]
+    assert cover == {
+        "url": art,
+        "is_full_card": False,
+        "credit": "Illustrated by Rebecca Guay · © Wizards of the Coast",
+        "card_name": "Painted Drake",
+    }
+    assert builder_view(client, deck_id)["cover"] == cover
+
+
+def test_a_sideboard_card_can_be_the_cover_too(client, sample_data, db):
+    art = "https://cards.scryfall.io/art_crop/front/0/a/steel.jpg"
+    db.execute(
+        "UPDATE cards SET image_uris = ? WHERE name = 'Steel Guardian'",
+        (json.dumps({"art_crop": art}),),
+    )
+    db.commit()
+    response = client.post(f"/deck/{sample_data.deck_id}/cover", json={"name": "Steel Guardian"})
+    assert response.status_code == 200
+    assert _cover_row(db, sample_data.deck_id)[0] == art
+
+
+def test_a_cover_not_from_a_card_has_no_card_name(client, sample_data, db):
+    art = "https://cards.scryfall.io/large/front/0/a/other.jpg"
+    db.execute("UPDATE decks SET image_url = ? WHERE id = ?", (art, sample_data.deck_id))
+    db.commit()
+    assert builder_view(client, sample_data.deck_id)["cover"]["card_name"] is None
+
+
+@pytest.mark.parametrize(
+    "name, message",
+    [
+        ("Painted Drake", "Painted Drake is not in this deck"),  # known, but not in the deck
+        ("Ghost Card", "Ghost Card has no card image to use as the cover"),  # in the deck, unknown
+        ("Tide Caller", "Tide Caller has no card image to use as the cover"),  # known, no image
+    ],
+)
+def test_only_a_card_of_the_deck_with_an_image_can_be_the_cover(
+    client, seed, sample_data, db, name, message
+):
+    seed.card(
+        "Painted Drake",
+        collector_number="9",
+        image_uris={"art_crop": "https://cards.scryfall.io/art_crop/front/0/a/d.jpg"},
+    )
+    deck_id = seed.deck("Mixed", main=[("Tide Caller", 1), ("Ghost Card", 1)])
+    response = client.post(f"/deck/{deck_id}/cover", json={"name": name})
+    assert response.status_code == 400
+    assert response.get_json() == {"success": False, "message": message}
+    assert _cover_row(db, deck_id) == (None, None)
+
+
+def test_the_cover_of_an_unknown_deck_is_404(client):
+    assert client.post("/deck/999999/cover", json={"name": "Ember Bolt"}).status_code == 404
+
+
+def test_a_cover_request_without_a_name_is_refused(client, sample_data):
+    response = client.post(f"/deck/{sample_data.deck_id}/cover", json={"name": "  "})
+    assert response.status_code == 400
+    assert [e["field"] for e in response.get_json()["errors"]] == ["name"]

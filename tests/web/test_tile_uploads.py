@@ -152,6 +152,17 @@ def upload_deck(client, db, name="Deck"):
     return deck_id, db.execute("SELECT image_url FROM decks WHERE id=?", (deck_id,)).fetchone()[0]
 
 
+def test_a_card_cover_replacing_an_upload_removes_the_file(client, db, seed, upload_dir):
+    seed.card(
+        "Painted Drake",
+        image_uris={"art_crop": "https://cards.scryfall.io/art_crop/front/0/a/d.jpg"},
+    )
+    deck_id, _ = upload_deck(client, db)
+    assert client.post(f"/deck/{deck_id}/cards", json={"name": "Painted Drake"}).status_code == 200
+    assert client.post(f"/deck/{deck_id}/cover", json={"name": "Painted Drake"}).status_code == 200
+    assert stored_names(upload_dir) == []
+
+
 def test_deleting_binders_in_batch_removes_their_uploads(client, db, upload_dir):
     first, _ = upload_binder(client, db, "One")
     second, _ = upload_binder(client, db, "Two")

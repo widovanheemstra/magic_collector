@@ -295,6 +295,31 @@ def set_uploaded_cover(session: Session, deck_id: int, image_url: str, *, owner:
     return _set_cover(session, deck_id, image_url, owner=owner)
 
 
+def set_cover_card(session: Session, deck_id: int, name: str, *, owner: int) -> list[str]:
+    """Use the art of a card in the deck as its cover; returns the upload URLs released.
+
+    The art crop of the card's best printing, as the tile picker stores it, with the
+    card it came from (for the artist credit, C9). Raises :class:`DeckNotFound`, or
+    :class:`ServiceError` for a card the deck does not hold or one without an image.
+    """
+    require_deck(session, deck_id, owner)
+    wanted = normalize_card_name(name)
+    held = {
+        normalize_card_name(n) for n, _q, _s in repo.card_entries(session, deck_id, owner=owner)
+    }
+    if not wanted or wanted not in held:
+        raise ServiceError(f"{name} is not in this deck")
+    card = cards_repo.best_printing_by_name(session, wanted)
+    images = (card.image_uris if card else None) or {}
+    image_url = images.get("art_crop") or images.get("normal")
+    if card is None or not image_url:
+        raise ServiceError(f"{wanted} has no card image to use as the cover")
+    old = repo.get_deck(session, deck_id, owner=owner)
+    old_url = old.image_url if old else None
+    repo.set_deck_image(session, deck_id, image_url, card.id, owner=owner)
+    return tile_images.released_by_replacing(session, old_url, image_url)
+
+
 def _set_cover(session: Session, deck_id: int, image_url: str | None, *, owner: int) -> list[str]:
     """Set a deck's cover from a URL; returns the upload URLs released by the change."""
     deck = repo.get_deck(session, deck_id, owner=owner)
