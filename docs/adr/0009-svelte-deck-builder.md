@@ -55,11 +55,12 @@ The page routes, `draft_view` and every deck route are private (login guard, not
 - The page renders `<div id="deckBuilderRoot">`, the `deck-builder-data` JSON block, `<link rel="stylesheet">` to `build/deck-builder.css` (`spa.js` hoists page stylesheets into `<head>` and removes them on the next navigation) and `<script defer>` to `build/deck-builder.js`.
 - The bundle is a **classic IIFE**, so it runs on every visit like the other page scripts: `runScripts()` recreates it after each swap. An ES module would run only once per document, because the browser keeps modules by URL, so a second visit would not mount.
 - On each run, `main.ts` finds the root (or stops), reads the data with `mcPageData`, calls Svelte's `mount()`, and registers one teardown that calls `unmount()`.
+- *Amended at cut-over (ticket 08):* each run brings its own copy of the Svelte runtime, and Svelte never removes the capture `reset` listener it puts on `document` for form bindings, so every visit left one more listener, holding on to the old runtime. The first run therefore stores its `start()` as `window.mcDeckBuilderStart`, and later runs call that one, so every mount uses the first runtime. After a deploy, an SPA visit keeps the old bundle's code until the next full load.
 - **`spa.js` gets one addition:** in `navigate()`, just before it replaces `#spaContent`, it dispatches a `mc:page-leave` event on `document`. Every SPA navigation passes there: link clicks after the leave-page guard, and back/forward (`popstate`), which today skips the guard. The builder listens with `{ once: true }`. A full reload or a closed tab needs no teardown.
 - Inside components, listeners on `window` or `document` use `<svelte:window>` / `<svelte:document>` or an `$effect` that returns a cleanup. Timers (the 180 ms search debounce) are cleared in that cleanup. Fetches still running are aborted with one `AbortController` on unmount. Bootstrap modal instances that a component opens are disposed on unmount. The builder sets `window.mcNavigationGuard` while it has unsaved work and clears it on unmount.
 - Ticket 04 checks this in a browser: navigate between the builder and another page several times. One instance is mounted, the listener count does not grow, and no request finishes after leaving.
 
-### 6. A separate route until cut-over
+### 6. A separate route until cut-over (done in ticket 08)
 
 - The new builder runs on `GET /deck/<id>/builder` and `GET /deck/new/builder` (endpoints in the `decks` blueprint, private and owner-scoped like `/deck/<id>`). The old builder on `/deck/<id>` and `/deck/new` stays as it is.
 - No navigation links to the new route. The owner reaches it by URL.
