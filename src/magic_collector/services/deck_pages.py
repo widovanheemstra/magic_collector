@@ -11,7 +11,11 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from magic_collector.domain.card_images import image_credit_line, is_full_card_image
+from magic_collector.domain.card_images import (
+    card_image_uris,
+    image_credit_line,
+    is_full_card_image,
+)
 from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.deck_rules import (
     DECK_GROUP_LABELS,
@@ -197,7 +201,7 @@ def rows_for_entries(
     names = list(dict.fromkeys(n for n, _, _ in merged if n))
     best: dict[str | None, CardDetails] = {}
     for name, card in cards_repo.best_by_names(session, names).items():
-        images = card.image_uris or {}
+        images = card_image_uris(card.image_uris, card.card_faces)  # a double-faced card's front
         best[name] = {
             "name": name,
             "type_line": card.type_line,
@@ -418,6 +422,8 @@ def _builder_row(row: DeckRow, status: dict[str, OwnStatus]) -> DeckBuilderRow:
         line_value=line_value(row["price"], row["quantity"]),
         own=row["in_collection"],
         status=status.get(name, "not_found"),
+        # A whole card only: an art crop would need its artist credit next to it (C9).
+        image=row["image"] if is_full_card_image(row["image"]) else None,
     )
 
 

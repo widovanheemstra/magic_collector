@@ -288,6 +288,9 @@ class DeckBuilderRow(BaseModel):
     status: OwnStatus
     """``domain/deck_rules.deck_ownership``: owned when the collection holds every copy
     of the name in the deck, across both zones; not_found when the catalog lacks it."""
+    image: str | None
+    """The whole card's image (never an art crop), shown in the preview while the row is
+    hovered; None keeps the deck's preview."""
 
 
 class DeckBuilderGroup(BaseModel):

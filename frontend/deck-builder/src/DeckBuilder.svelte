@@ -55,6 +55,8 @@
     // svelte-ignore state_referenced_locally (the page options are read once, at mount)
     let groupMode = $state(options.group);
     let showMissing = $state(false);
+    // The deck row under the pointer (or focus): the preview shows its card (owner request).
+    let hovered: { name: string; isSideboard: boolean } | null = $state(null);
     let pending = $state(0);
     // Set when a new deck is dropped on purpose (Delete), so the leave guard lets go.
     let dropped = $state(false);
@@ -67,6 +69,12 @@
     // can never hide every row with its button gone (DeckOverview shows it only then).
     const hasMissing = $derived(view.ownership.short.length > 0 || view.ownership.not_found.length > 0);
     const filtering = $derived(showMissing && hasMissing);
+    const preview = $derived.by(() => {
+        const zone = hovered?.isSideboard ? view.sideboard : view.main;
+        const row = hovered ? zone.find((r) => r.name === hovered?.name) : undefined;
+        if (row?.image) return { src: row.image, name: row.name };
+        return view.preview ? { src: view.preview, name: view.name } : null;
+    });
 
     const CHANGE_FAILED = 'Change failed, try again.';
     // svelte-ignore state_referenced_locally (the page options are read once, at mount)
@@ -514,6 +522,7 @@
                 isSideboard={false}
                 {busy}
                 onaction={(row, action) => onaction(row, false, action)}
+                onhover={(row) => (hovered = row && { name: row.name, isSideboard: false })}
             />
         </div>
         <div class="mc-db-list-panel" role="tabpanel" hidden={tab !== 'side'}>
@@ -526,10 +535,11 @@
                 isSideboard={true}
                 {busy}
                 onaction={(row, action) => onaction(row, true, action)}
+                onhover={(row) => (hovered = row && { name: row.name, isSideboard: true })}
             />
         </div>
     </div>
-    <DeckOverview {view} showMissing={filtering} ontogglemissing={() => (showMissing = !filtering)} />
+    <DeckOverview {view} {preview} showMissing={filtering} ontogglemissing={() => (showMissing = !filtering)} />
 </div>
 
 <EditDeckModal

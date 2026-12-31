@@ -8,11 +8,11 @@
 
 **Blocked by:** 05 (Editing the deck list in the Svelte builder)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every remaining checklist item passes in the new builder, for a saved deck and (where it applies) for a new deck
-- [ ] Web tests cover any endpoint that was added or changed, including CSRF and another user's deck
-- [ ] Checked in a browser; `uv run pytest --cov`, ruff, mypy and the type check pass
+- [x] Every remaining checklist item passes in the new builder, for a saved deck and (where it applies) for a new deck
+- [x] Web tests cover any endpoint that was added or changed, including CSRF and another user's deck
+- [x] Checked in a browser; `uv run pytest --cov`, ruff, mypy and the type check pass
 
 ## Comments
 
@@ -49,3 +49,13 @@ Kept, for the owner to confirm at the browser check (not covered by an owner dec
 ### 2026-12-31: browser check, first run
 
 The owner's run of `check_07.py` passed 64 checks and found one real bug. Going back right after a dialog opened left its backdrop over the next page, and it blocked every click. `spa.js` asks Bootstrap to hide open dialogs on leaving, but Bootstrap ignores `hide()` while a dialog is still fading in. That affects every dialog in the app, the old ones too. Fix: `spa.js` closes such a dialog on `shown.bs.modal`. An earlier crash in the script was its own fault: two elements matched the "Format" label.
+
+### 2026-12-31: browser check passed
+
+The owner ran `browser-check/check_07.py` again after d54ec44: no problems. Covered: 1.1, 1.6, 2.2, 2.3, 2.7, 4.1–4.5, 5.2, 5.3, 6.1–6.7 on a saved deck and a new deck. Also covered: the dialogs after an SPA round trip, leaving with a dialog open, no failed answers beyond the expected one, no CSP violations and no console errors. Not covered: a cover upload in the browser (web tests cover the route).
+
+The owner confirmed the changes listed under "Kept, for the owner to confirm" by closing the ticket. They also asked for one addition: the preview follows the hovered row (see the next comment).
+
+### 2026-12-31: addition, the preview follows the hovered row
+
+Owner request: hovering a card row shows that card in the preview on the right; with no row hovered, the main card shows. Each `DeckBuilderRow` now carries `image`: the card's full image (the front face of a double-faced card), never an art crop, so C8/C9 hold. A row without one (a card not in the catalog) shows the main card. The rows are wrapped in `role="list"` per group (Svelte asks for a role on an element with mouse handlers). Hover only: the row buttons are hidden until hovered, so a keyboard cannot reach a row. That is an existing gap, not changed here. Web test: `test_each_row_has_its_cards_image_for_the_preview`; browser: three new steps in `check_07.py`.

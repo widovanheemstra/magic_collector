@@ -17,6 +17,8 @@ export interface DeckBuilderRow {
     /** Copies of this name in the collection. */
     own: number;
     status: OwnStatus;
+    /** The whole card's image for the preview while the row is hovered (never an art crop). */
+    image: string | null;
 }
 
 export interface DeckBuilderGroup {

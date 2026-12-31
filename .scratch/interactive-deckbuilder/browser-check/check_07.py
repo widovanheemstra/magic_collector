@@ -29,7 +29,11 @@ world.execute(
     "UPDATE cards SET artist = 'Test Artist', "
     "image_uris = '{\"normal\": \"https://cards.scryfall.io/normal/front/e/b/c1.jpg\"}' WHERE id = 'c1'"
 )
-world.execute("UPDATE cards SET artist = 'Tide Painter' WHERE id = 'c2'")
+TIDE = "https://cards.scryfall.io/normal/front/0/a/0a1b2c3d-0000-4000-8000-0000000000c2.jpg"
+world.execute(
+    "UPDATE cards SET artist = 'Tide Painter', image_uris = ? WHERE id = 'c2'",
+    '{"normal": "%s"}' % TIDE,
+)
 world.execute("UPDATE decks SET image_url = ?, image_card_id = 'c2' WHERE id = 1", ART)
 r = Results()
 console = []
@@ -181,6 +185,26 @@ with sync_playwright() as p:
         "4.1 the preview shows the card popup on hover",
     )
     page.mouse.move(0, 0)
+
+    # Owner request: the preview follows the hovered row, else the deck's main card.
+    preview_img = overview.locator(".mc-db-preview-img")
+    main_card = preview_img.get_attribute("src")
+    row("Tide Caller").hover()
+    waits(
+        lambda: expect(preview_img).to_have_attribute("src", TIDE, timeout=5000),
+        "preview: hovering a row shows its card",
+    )
+    r.check(preview_img.get_attribute("alt") == "Tide Caller", "preview: ... with its name")
+    row("Nowhere Card").hover()
+    waits(
+        lambda: expect(preview_img).to_have_attribute("src", main_card, timeout=5000),
+        "preview: a row without an image shows the main card",
+    )
+    page.mouse.move(0, 0)
+    waits(
+        lambda: expect(preview_img).to_have_attribute("src", main_card, timeout=5000),
+        "preview: leaving the rows shows the main card again",
+    )
 
     # Show missing only (4.2), grouping (2.3).
     overview.get_by_role("button", name="Show missing only").click()

@@ -181,6 +181,32 @@ def test_a_cover_from_a_card_carries_the_artist_credit(client, seed, db):
     }
 
 
+def test_each_row_has_its_cards_image_for_the_preview(client, sample_data, db):
+    # Owner request after ticket 07: the preview shows the card of the hovered row.
+    normal = "https://cards.scryfall.io/normal/front/0/a/0a1b2c3d-0000-4000-8000-00000000000a.jpg"
+    art = "https://cards.scryfall.io/art_crop/front/0/a/0a1b2c3d-0000-4000-8000-00000000000b.jpg"
+    db.execute(
+        "UPDATE cards SET image_uris = ? WHERE name = 'Tide Caller'",
+        (json.dumps({"normal": normal}),),
+    )
+    # A double-faced card has its images on the faces.
+    db.execute(
+        "UPDATE cards SET image_uris = '{}', card_faces = ? WHERE name = 'Steel Guardian'",
+        (json.dumps([{"image_uris": {"normal": normal}}, {"image_uris": {}}]),),
+    )
+    # Only an art crop: never shown as the preview, which carries no artist credit (C9).
+    db.execute(
+        "UPDATE cards SET image_uris = ? WHERE name = 'Ember Bolt'",
+        (json.dumps({"art_crop": art}),),
+    )
+    db.commit()
+    view = _view(client, sample_data.deck_id)
+    main = _by_name(view["main"])
+    assert main["Tide Caller"]["image"] == normal
+    assert _by_name(view["sideboard"])["Steel Guardian"]["image"] == normal
+    assert main["Ember Bolt"]["image"] is None  # the preview keeps the deck's own
+
+
 def test_the_view_has_the_formats_warnings(client, seed):
     seed.card("Bad Card", legalities={"standard": "banned"})
     deck_id = seed.deck("Banned", main=[("Bad Card", 4)], format="standard")

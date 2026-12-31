@@ -6,9 +6,16 @@
 
     let {
         view,
+        preview,
         showMissing,
         ontogglemissing,
-    }: { view: DeckBuilderView; showMissing: boolean; ontogglemissing: () => void } = $props();
+    }: {
+        view: DeckBuilderView;
+        /** The image to show: the hovered row's card, else the deck's main card. */
+        preview: { src: string; name: string } | null;
+        showMissing: boolean;
+        ontogglemissing: () => void;
+    } = $props();
 
     const own = $derived(view.ownership);
     const complete = $derived(own.total_copies > 0 && own.owned_copies >= own.total_copies);
@@ -16,14 +23,14 @@
 </script>
 
 <aside class="mc-db-preview" aria-label="Deck overview">
-    {#if view.preview}
+    {#if preview}
         <!-- core.js shows the full card on hover (data-preview-src); shown whole, never cropped. -->
         <img
             class="mc-db-preview-img"
-            src={view.preview}
-            alt={view.name}
-            data-preview-src={view.preview}
-            data-preview-name={view.name}
+            src={preview.src}
+            alt={preview.name}
+            data-preview-src={preview.src}
+            data-preview-name={preview.name}
         />
     {:else}
         <div class="mc-db-preview-img mc-db-preview-empty" aria-hidden="true"></div>

@@ -16,6 +16,7 @@
         isSideboard,
         busy,
         onaction,
+        onhover,
     }: {
         rows: DeckBuilderRow[];
         groups: DeckBuilderGroup[];
@@ -25,6 +26,8 @@
         isSideboard: boolean;
         busy: boolean;
         onaction: (row: DeckBuilderRow, action: RowAction) => void;
+        /** The row under the pointer or keyboard focus, or null when it leaves. */
+        onhover: (row: DeckBuilderRow | null) => void;
     } = $props();
 
     const moveTitle = $derived(isSideboard ? 'Move to main deck' : 'Move to sideboard');
@@ -46,57 +49,64 @@
 {#each shown as group (group.title)}
     <div class="mc-db-group">
         <div class="mc-db-group-head"><span>{group.title}</span><span>{group.rows.length}</span></div>
-        {#each group.rows as row (row.name)}
-            <div class={['mc-db-row', 'zone-row', { 'is-missing': row.status === 'not_found' }]}>
-                <span class="mc-db-row-qty">{row.quantity}</span>
-                <span class="mc-db-row-name" title={row.name}>{row.name}</span>
-                <span class="mc-db-row-cost">
-                    {#each manaSymbols(row.mana_cost) as pip, i (i)}
-                        <img class="mc-mana" src={pip.src} alt={pip.text} width="13" height="13" />
-                    {/each}
-                </span>
-                <span class="line-value" title={row.price === null ? 'No price' : undefined}>
-                    {row.price === null ? '—' : formatMoney(symbol, row.line_value)}
-                </span>
-                <span class={['mc-db-row-own', { 'is-miss': row.status === 'not_found' }]}>
-                    {rowOwnLabel(row.status, row.own)}
-                </span>
-                <span class="mc-db-row-actions">
-                    <button
-                        type="button"
-                        class="mc-icobtn"
-                        title="One fewer"
-                        aria-label={`One fewer ${row.name}`}
-                        disabled={busy}
-                        onclick={() => onaction(row, 'minus')}>−</button
-                    >
-                    <button
-                        type="button"
-                        class="mc-icobtn"
-                        title="One more"
-                        aria-label={`One more ${row.name}`}
-                        disabled={busy}
-                        onclick={() => onaction(row, 'plus')}>+</button
-                    >
-                    <button
-                        type="button"
-                        class="mc-icobtn"
-                        title={moveTitle}
-                        aria-label={`${moveTitle}: ${row.name}`}
-                        disabled={busy}
-                        onclick={() => onaction(row, 'move')}>⇄</button
-                    >
-                    <button
-                        type="button"
-                        class="mc-icobtn"
-                        title="Remove"
-                        aria-label={`Remove ${row.name}`}
-                        disabled={busy}
-                        onclick={() => onaction(row, 'remove')}>×</button
-                    >
-                </span>
-            </div>
-        {/each}
+        <div role="list" aria-label={group.title}>
+            {#each group.rows as row (row.name)}
+                <div
+                    class={['mc-db-row', 'zone-row', { 'is-missing': row.status === 'not_found' }]}
+                    role="listitem"
+                    onmouseenter={() => onhover(row)}
+                    onmouseleave={() => onhover(null)}
+                >
+                    <span class="mc-db-row-qty">{row.quantity}</span>
+                    <span class="mc-db-row-name" title={row.name}>{row.name}</span>
+                    <span class="mc-db-row-cost">
+                        {#each manaSymbols(row.mana_cost) as pip, i (i)}
+                            <img class="mc-mana" src={pip.src} alt={pip.text} width="13" height="13" />
+                        {/each}
+                    </span>
+                    <span class="line-value" title={row.price === null ? 'No price' : undefined}>
+                        {row.price === null ? '—' : formatMoney(symbol, row.line_value)}
+                    </span>
+                    <span class={['mc-db-row-own', { 'is-miss': row.status === 'not_found' }]}>
+                        {rowOwnLabel(row.status, row.own)}
+                    </span>
+                    <span class="mc-db-row-actions">
+                        <button
+                            type="button"
+                            class="mc-icobtn"
+                            title="One fewer"
+                            aria-label={`One fewer ${row.name}`}
+                            disabled={busy}
+                            onclick={() => onaction(row, 'minus')}>−</button
+                        >
+                        <button
+                            type="button"
+                            class="mc-icobtn"
+                            title="One more"
+                            aria-label={`One more ${row.name}`}
+                            disabled={busy}
+                            onclick={() => onaction(row, 'plus')}>+</button
+                        >
+                        <button
+                            type="button"
+                            class="mc-icobtn"
+                            title={moveTitle}
+                            aria-label={`${moveTitle}: ${row.name}`}
+                            disabled={busy}
+                            onclick={() => onaction(row, 'move')}>⇄</button
+                        >
+                        <button
+                            type="button"
+                            class="mc-icobtn"
+                            title="Remove"
+                            aria-label={`Remove ${row.name}`}
+                            disabled={busy}
+                            onclick={() => onaction(row, 'remove')}>×</button
+                        >
+                    </span>
+                </div>
+            {/each}
+        </div>
     </div>
 {:else}
     <p class="mc-muted small">{rows.length > 0 ? 'You own every card here.' : empty}</p>
