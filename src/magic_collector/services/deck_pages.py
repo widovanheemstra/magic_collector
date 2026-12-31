@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from magic_collector.domain.card_images import is_full_card_image
 from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.deck_rules import (
     DECK_GROUP_LABELS,
@@ -18,12 +19,15 @@ from magic_collector.domain.deck_rules import (
     UNTITLED_DECK_NAME,
     CardDetails,
     DeckRow,
+    OwnStatus,
     apply_card_change,
     build_card_info,
     build_deck_rows,
     clean_deck_lines,
     color_letters_from_identities,
+    deck_checks,
     deck_curve,
+    deck_ownership,
     deck_value,
     deck_warnings,
     format_display_name,
@@ -32,6 +36,7 @@ from magic_collector.domain.deck_rules import (
     merge_deck_entries,
     order_formats,
 )
+from magic_collector.domain.decklist import parse_decklist_text
 from magic_collector.domain.jsonfields import parse_json_or_none
 from magic_collector.domain.mana import COLOR_ORDER
 from magic_collector.models import Deck
@@ -41,8 +46,15 @@ from magic_collector.repositories import decks as repo
 from magic_collector.repositories import search as search_repo
 from magic_collector.schemas.requests import DraftViewRequest
 from magic_collector.schemas.responses import (
+    DeckBuilderCover,
+    DeckBuilderCurveBar,
+    DeckBuilderGroup,
+    DeckBuilderOption,
+    DeckBuilderOptions,
+    DeckBuilderOwnership,
     DeckBuilderRow,
     DeckBuilderView,
+    DeckBuilderZoneGroups,
     DeckWarningsResponse,
     DraftLine,
     DraftViewResponse,
@@ -223,6 +235,15 @@ def stored_formats(session: Session) -> list[str]:
     return order_formats(cards_repo.stored_format_keys(session))
 
 
+def format_choices(session: Session, current: str | None) -> list[tuple[str, str]]:
+    """The Edit dialog's formats: the stored ones, plus the deck's own when none matches."""
+    stored = stored_formats(session)
+    choices = [(f, format_display_name(f)) for f in stored]
+    if current and not any(current.lower() == f.lower() for f in stored):
+        choices.append((current, current))
+    return choices
+
+
 def warnings_for(
     session: Session,
     format_name: str | None,
@@ -285,10 +306,7 @@ def deck_page(
         (r["image"] for r in sorted(rows, key=lambda r: -r["quantity"]) if r["image"]),
         deck.image_url,
     )
-    stored = stored_formats(session)
-    format_options = [(f, format_display_name(f)) for f in stored]
-    if deck.format and not any(deck.format.lower() == f.lower() for f in stored):
-        format_options.append((deck.format, deck.format))
+    format_options = format_choices(session, deck.format)
     deck_data = {
         "id": deck.id,
         "name": deck.name,
@@ -390,7 +408,7 @@ def warnings_preview(
 # --- The deck builder view (ADR 0009) ---------------------------------------------------------
 
 
-def _builder_row(row: DeckRow) -> DeckBuilderRow:
+def _builder_row(row: DeckRow, status: dict[str, OwnStatus]) -> DeckBuilderRow:
     name = row["name"] or ""
     return DeckBuilderRow(
         name=name,
@@ -399,22 +417,63 @@ def _builder_row(row: DeckRow) -> DeckBuilderRow:
         type_line=row["type_line"],
         price=row["price"],
         line_value=line_value(row["price"], row["quantity"]),
+        own=row["in_collection"],
+        status=status.get(name, "not_found"),
+    )
+
+
+def _zone_groups(rows: Sequence[DeckRow], mode: str) -> list[DeckBuilderGroup]:
+    return [
+        DeckBuilderGroup(title=g["title"], names=[r["name"] or "" for r in g["rows"]])
+        for g in group_deck_rows(rows, mode)
+    ]
+
+
+def _cover(deck: Deck, artist: str | None) -> DeckBuilderCover | None:
+    if not deck.image_url:
+        return None
+    credit = None
+    if deck.image_card_id:  # a card's image: credit the artist (C9), as _credit.html does
+        credit = (
+            f"Illustrated by {artist} · © Wizards of the Coast"
+            if artist
+            else ("© Wizards of the Coast")
+        )
+    return DeckBuilderCover(
+        url=deck.image_url, is_full_card=is_full_card_image(deck.image_url), credit=credit
     )
 
 
 def _assemble_view(
+    session: Session,
     rows: Sequence[DeckRow],
     *,
     deck_id: int | None,
     name: str,
     format_name: str,
+    description: str,
+    cover: DeckBuilderCover | None,
     value: float,
     currency: str,
 ) -> DeckBuilderView:
-    main = [_builder_row(r) for r in rows if not r["is_sideboard"]]
-    side = [_builder_row(r) for r in rows if r["is_sideboard"]]
+    """The builder view of some rows; every rule comes from ``domain/deck_rules``."""
+    ownership = deck_ownership(rows)
+    main_rows = [r for r in rows if not r["is_sideboard"]]
+    side_rows = [r for r in rows if r["is_sideboard"]]
+    main = [_builder_row(r, ownership["status"]) for r in main_rows]
+    side = [_builder_row(r, ownership["status"]) for r in side_rows]
     main_total = sum(r.quantity for r in main)
     side_total = sum(r.quantity for r in side)
+    names = list(dict.fromkeys(r["name"] for r in rows if r["name"]))
+    colors = (
+        color_letters_from_identities(cards_repo.distinct_color_identities(session, names))
+        if names
+        else ""
+    )
+    preview = next(
+        (r["image"] for r in sorted(rows, key=lambda r: -r["quantity"]) if r["image"]),
+        cover.url if cover else None,
+    )
     return DeckBuilderView(
         id=deck_id,
         is_new=deck_id is None,
@@ -427,6 +486,43 @@ def _assemble_view(
         total_cards=main_total + side_total,
         value=value,
         currency_symbol=CURRENCY_SYMBOLS[currency],
+        description=description,
+        cover=cover,
+        colors=list(colors),
+        groups={
+            mode: DeckBuilderZoneGroups(
+                main=_zone_groups(main_rows, mode), sideboard=_zone_groups(side_rows, mode)
+            )
+            for mode in DECK_GROUP_MODES
+        },
+        curve=[DeckBuilderCurveBar(**bar) for bar in deck_curve(rows)],
+        ownership=DeckBuilderOwnership(
+            owned_copies=ownership["owned_copies"],
+            total_copies=ownership["total_copies"],
+            pct=ownership["pct"],
+            short=ownership["short"],
+            not_found=ownership["not_found"],
+        ),
+        checks=deck_checks(ownership, unique=len(names), colors=colors),
+        warnings=warnings_for(session, format_name, main_rows, side_rows),
+        preview=preview,
+    )
+
+
+def builder_options(
+    session: Session, format_name: str | None, group: str, missing: Sequence[str]
+) -> DeckBuilderOptions:
+    """The page's fixed options: formats, group modes, the chosen mode and missing cards."""
+    return DeckBuilderOptions(
+        formats=[
+            DeckBuilderOption(value=v, label=label)
+            for v, label in format_choices(session, format_name)
+        ],
+        group_modes=[
+            DeckBuilderOption(value=m, label=DECK_GROUP_LABELS[m]) for m in DECK_GROUP_MODES
+        ],
+        group=group if group in DECK_GROUP_MODES else "type",
+        missing_cards=list(missing),
     )
 
 
@@ -434,28 +530,65 @@ def builder_view(
     session: Session, deck_id: int, currency: str, *, owner: int | None
 ) -> DeckBuilderView:
     """The builder view of a saved deck; raises :class:`DeckNotFound`."""
-    deck = require_deck(session, deck_id, owner)
+    found = repo.deck_with_artist(session, deck_id, owner=owner)
+    if found is None:
+        raise DeckNotFound
+    deck, artist = found
     return _assemble_view(
+        session,
         card_rows(session, deck_id, currency, owner=owner),
         deck_id=deck.id,
         name=deck.name,
         format_name=deck.format or "",
+        description=deck.description or "",
+        cover=_cover(deck, artist),
         value=value_of(session, deck_id, currency, owner=owner),
         currency=currency,
     )
 
 
+def builder_page(
+    session: Session,
+    deck_id: int,
+    currency: str,
+    group: str,
+    missing: Sequence[str],
+    *,
+    owner: int | None,
+) -> dict[str, Any]:
+    """Template context of ``/deck/<id>/builder``; raises :class:`DeckNotFound`."""
+    view = builder_view(session, deck_id, currency, owner=owner)
+    return {
+        "view": view.model_dump(),
+        "options": builder_options(session, view.format, group, missing).model_dump(),
+        "all_sets": set_picker(session, owner=owner),
+    }
+
+
 def draft_view(
     session: Session, request: DraftViewRequest, currency: str, *, owner: int | None
 ) -> DraftViewResponse:
-    """Apply one change to an unsaved deck's lines and build their view. Stores nothing.
+    """Apply one change (or a pasted list) to an unsaved deck's lines and build their view.
 
+    Stores nothing.
     Looks the names up in the local catalog only (never Scryfall): a name it does
     not know stays in the lines without a price, and ``save_draft`` reports it.
     """
     lines = [(c.name, c.quantity, c.is_sideboard) for c in request.cards]
     change = request.change
-    if change is None:
+    if request.paste is not None:
+        # A pasted list replaces the lines, as it replaces a saved deck's cards.
+        merged = clean_deck_lines(
+            [
+                (str(c["name"]), c["quantity"], False)
+                for c in parse_decklist_text(request.paste.main_deck_text)
+            ]
+            + [
+                (str(c["name"]), c["quantity"], True)
+                for c in parse_decklist_text(request.paste.sideboard_text)
+            ]
+        )
+    elif change is None:
         merged = clean_deck_lines(lines)
     else:
         merged = apply_card_change(
@@ -470,10 +603,13 @@ def draft_view(
     for name, q, _side in merged:
         totals[name] = totals.get(name, 0) + q
     view = _assemble_view(
+        session,
         rows_for_entries(session, merged, currency, owner=owner),
         deck_id=None,
         name=request.name,
         format_name=request.format,
+        description=request.description,
+        cover=None,  # a new deck shows no cover until it is saved (checklist 1.1)
         value=_value_of_totals(session, list(totals.items()), currency),
         currency=currency,
     )
@@ -483,8 +619,25 @@ def draft_view(
     )
 
 
-def new_builder_view(currency: str) -> DeckBuilderView:
+def new_builder_view(session: Session, currency: str) -> DeckBuilderView:
     """The builder view of an unsaved new deck: empty, stored nowhere."""
     return _assemble_view(
-        [], deck_id=None, name=UNTITLED_DECK_NAME, format_name="", value=0, currency=currency
+        session,
+        [],
+        deck_id=None,
+        name=UNTITLED_DECK_NAME,
+        format_name="",
+        description="",
+        cover=None,
+        value=0,
+        currency=currency,
     )
+
+
+def new_builder_page(session: Session, currency: str, *, owner: int | None) -> dict[str, Any]:
+    """Template context of ``/deck/new/builder``."""
+    return {
+        "view": new_builder_view(session, currency).model_dump(),
+        "options": builder_options(session, "", "type", []).model_dump(),
+        "all_sets": set_picker(session, owner=owner),
+    }

@@ -318,7 +318,8 @@ def test_card_names_without_a_query_answer_no_names(client, sample_data):
 
 def test_emptying_a_deck_removes_its_cards_and_keeps_the_deck(client, sample_data, db):
     resp = client.post(f"/deck/{sample_data.deck_id}/clear")
-    assert resp.get_json() == {"success": True, "message": "Deck emptied"}
+    answer = resp.get_json()
+    assert (answer["success"], answer["message"]) == (True, "Deck emptied")
     assert _rows(db, sample_data.deck_id) == {}
     name = db.execute("SELECT name FROM decks WHERE id = ?", (sample_data.deck_id,)).fetchone()
     assert name[0] == "Test Burn"
@@ -372,12 +373,9 @@ def test_the_edit_modal_saves_the_header_and_keeps_the_cards(client, sample_data
             "image_url": "",
         },
     )
-    assert resp.get_json() == {
-        "success": True,
-        "message": "Deck updated",
-        "deck_id": sample_data.deck_id,
-        "missing_cards": [],
-    }
+    answer = resp.get_json()
+    assert (answer["success"], answer["message"]) == (True, "Deck updated")
+    assert (answer["deck_id"], answer["missing_cards"]) == (sample_data.deck_id, [])
     row = db.execute(
         "SELECT name, description, format FROM decks WHERE id = ?", (sample_data.deck_id,)
     ).fetchone()

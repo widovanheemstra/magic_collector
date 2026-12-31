@@ -1,12 +1,16 @@
-<!-- The rows of one zone (main deck or sideboard): quantity, name, mana cost, the row's
-     value (price x quantity, from the server) and the row buttons. -->
+<!-- The rows of one zone (main deck or sideboard), under the titles of the chosen group
+     mode (checklist 2.3): quantity, name, mana cost, the row's value (price x quantity,
+     from the server), whether you own it (2.2) and the row buttons. With "Show missing
+     only" (4.2) the rows you own every copy of are hidden. -->
 <script lang="ts">
-    import type { DeckBuilderRow } from './lib/api.ts';
+    import type { DeckBuilderGroup, DeckBuilderRow } from './lib/api.ts';
     import type { RowAction } from './lib/changes.ts';
-    import { formatMoney, manaSymbols } from './lib/format.ts';
+    import { formatMoney, manaSymbols, rowOwnLabel } from './lib/format.ts';
 
     let {
         rows,
+        groups,
+        showMissing,
         symbol,
         empty,
         isSideboard,
@@ -14,6 +18,8 @@
         onaction,
     }: {
         rows: DeckBuilderRow[];
+        groups: DeckBuilderGroup[];
+        showMissing: boolean;
         symbol: string;
         empty: string;
         isSideboard: boolean;
@@ -22,60 +28,86 @@
     } = $props();
 
     const moveTitle = $derived(isSideboard ? 'Move to main deck' : 'Move to sideboard');
+    const byName = $derived(new Map(rows.map((row) => [row.name, row])));
+    // The groups with their rows, leaving out the rows (and groups) the filter hides.
+    const shown = $derived(
+        groups
+            .map((group) => ({
+                title: group.title,
+                rows: group.names
+                    .map((name) => byName.get(name))
+                    .filter((row): row is DeckBuilderRow => row !== undefined)
+                    .filter((row) => !showMissing || row.status !== 'owned'),
+            }))
+            .filter((group) => group.rows.length > 0),
+    );
 </script>
 
-{#each rows as row (row.name)}
-    <div class="mc-db-row">
-        <span class="mc-db-row-qty">{row.quantity}</span>
-        <span class="mc-db-row-name" title={row.name}>{row.name}</span>
-        <span class="mc-db-row-cost">
-            {#each manaSymbols(row.mana_cost) as pip, i (i)}
-                <img class="mc-mana" src={pip.src} alt={pip.text} width="13" height="13" />
-            {/each}
-        </span>
-        <span class="line-value" title={row.price === null ? 'No price' : undefined}>
-            {row.price === null ? '—' : formatMoney(symbol, row.line_value)}
-        </span>
-        <span class="mc-db-row-actions">
-            <button
-                type="button"
-                class="mc-icobtn"
-                title="One fewer"
-                aria-label={`One fewer ${row.name}`}
-                disabled={busy}
-                onclick={() => onaction(row, 'minus')}>−</button
-            >
-            <button
-                type="button"
-                class="mc-icobtn"
-                title="One more"
-                aria-label={`One more ${row.name}`}
-                disabled={busy}
-                onclick={() => onaction(row, 'plus')}>+</button
-            >
-            <button
-                type="button"
-                class="mc-icobtn"
-                title={moveTitle}
-                aria-label={`${moveTitle}: ${row.name}`}
-                disabled={busy}
-                onclick={() => onaction(row, 'move')}>⇄</button
-            >
-            <button
-                type="button"
-                class="mc-icobtn"
-                title="Remove"
-                aria-label={`Remove ${row.name}`}
-                disabled={busy}
-                onclick={() => onaction(row, 'remove')}>×</button
-            >
-        </span>
+{#each shown as group (group.title)}
+    <div class="mc-db-group">
+        <div class="mc-db-group-head"><span>{group.title}</span><span>{group.rows.length}</span></div>
+        {#each group.rows as row (row.name)}
+            <div class={['mc-db-row', 'zone-row', { 'is-missing': row.status === 'not_found' }]}>
+                <span class="mc-db-row-qty">{row.quantity}</span>
+                <span class="mc-db-row-name" title={row.name}>{row.name}</span>
+                <span class="mc-db-row-cost">
+                    {#each manaSymbols(row.mana_cost) as pip, i (i)}
+                        <img class="mc-mana" src={pip.src} alt={pip.text} width="13" height="13" />
+                    {/each}
+                </span>
+                <span class="line-value" title={row.price === null ? 'No price' : undefined}>
+                    {row.price === null ? '—' : formatMoney(symbol, row.line_value)}
+                </span>
+                <span class={['mc-db-row-own', { 'is-miss': row.status === 'not_found' }]}>
+                    {rowOwnLabel(row.status, row.own)}
+                </span>
+                <span class="mc-db-row-actions">
+                    <button
+                        type="button"
+                        class="mc-icobtn"
+                        title="One fewer"
+                        aria-label={`One fewer ${row.name}`}
+                        disabled={busy}
+                        onclick={() => onaction(row, 'minus')}>−</button
+                    >
+                    <button
+                        type="button"
+                        class="mc-icobtn"
+                        title="One more"
+                        aria-label={`One more ${row.name}`}
+                        disabled={busy}
+                        onclick={() => onaction(row, 'plus')}>+</button
+                    >
+                    <button
+                        type="button"
+                        class="mc-icobtn"
+                        title={moveTitle}
+                        aria-label={`${moveTitle}: ${row.name}`}
+                        disabled={busy}
+                        onclick={() => onaction(row, 'move')}>⇄</button
+                    >
+                    <button
+                        type="button"
+                        class="mc-icobtn"
+                        title="Remove"
+                        aria-label={`Remove ${row.name}`}
+                        disabled={busy}
+                        onclick={() => onaction(row, 'remove')}>×</button
+                    >
+                </span>
+            </div>
+        {/each}
     </div>
 {:else}
-    <p class="mc-muted small">{empty}</p>
+    <p class="mc-muted small">{rows.length > 0 ? 'You own every card here.' : empty}</p>
 {/each}
 
 <style>
+    /* app.css lays out five columns; the row's value is a sixth. */
+    .zone-row {
+        grid-template-columns: 26px minmax(0, 1fr) auto auto auto auto;
+    }
+
     .line-value {
         min-width: 4.5rem;
         text-align: right;

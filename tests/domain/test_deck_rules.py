@@ -7,7 +7,9 @@ from magic_collector.domain.deck_rules import (
     build_deck_rows,
     clean_deck_lines,
     color_letters_from_identities,
+    deck_checks,
     deck_curve,
+    deck_ownership,
     deck_value,
     deck_warnings,
     format_display_name,
@@ -235,4 +237,66 @@ def test_an_add_stops_at_the_row_limit():
     lines = [("Bolt", MAX_ROW_QUANTITY - 1, False)]
     assert apply_card_change(lines, "Bolt", 5, False, move=False, add=True) == [
         ("Bolt", MAX_ROW_QUANTITY, False)
+    ]
+
+
+# --- Ownership and checks (ticket 07, checklist 4.2 and 4.5 owner decision) -----------------
+
+
+def _owned_row(name, quantity, owned, *, side=False, missing=False):
+    return {
+        "name": name,
+        "quantity": quantity,
+        "is_sideboard": side,
+        "in_collection": owned,
+        "missing": missing,
+    }
+
+
+def test_ownership_counts_owned_copies_per_name_across_both_zones():
+    rows = [
+        _owned_row("Bolt", 4, 4),
+        _owned_row("Bolt", 2, 4, side=True),  # 6 copies needed, 4 owned
+        _owned_row("Guard", 2, 3),
+    ]
+    own = deck_ownership(rows)
+    assert (own["owned_copies"], own["total_copies"]) == (6, 8)
+    assert own["pct"] == 75.0
+    assert own["short"] == ["Bolt"] and own["not_found"] == []
+    assert own["status"] == {"Bolt": "partial", "Guard": "owned"}
+
+
+def test_ownership_names_unknown_cards_apart_and_counts_none_of_their_copies():
+    rows = [_owned_row("Zzz", 2, 0, missing=True), _owned_row("Elf", 1, 0), _owned_row("Ox", 3, 1)]
+    own = deck_ownership(rows)
+    assert (own["owned_copies"], own["total_copies"]) == (1, 6)
+    assert own["short"] == ["Elf", "Ox"]
+    assert own["not_found"] == ["Zzz"]
+    assert own["status"] == {"Zzz": "not_found", "Elf": "missing", "Ox": "partial"}
+
+
+def test_an_empty_deck_is_fully_owned_with_no_progress():
+    own = deck_ownership([])
+    assert (own["owned_copies"], own["total_copies"], own["pct"]) == (0, 0, 0)
+    assert own["short"] == [] and own["not_found"] == [] and own["status"] == {}
+
+
+def test_checks_say_all_cards_owned_only_when_every_copy_is_owned():
+    full = deck_ownership([_owned_row("Bolt", 4, 4)])
+    assert deck_checks(full, unique=1, colors="R") == [
+        "4 cards · 1 unique",
+        "Colors: R",
+        "All cards owned",
+    ]
+    partly = deck_ownership([_owned_row("Bolt", 4, 2), _owned_row("Zzz", 1, 0, missing=True)])
+    assert deck_checks(partly, unique=2, colors="") == [
+        "5 cards · 2 unique",
+        "Colorless deck",
+        "1 card short in your collection",
+        "1 card not found",
+    ]
+    two = deck_ownership([_owned_row("Bolt", 4, 0), _owned_row("Elf", 1, 0)])
+    assert deck_checks(two, unique=2, colors="RG")[1:] == [
+        "Colors: R · G",
+        "2 cards short in your collection",
     ]

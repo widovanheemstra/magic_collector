@@ -112,7 +112,7 @@ Note on 3.4 (**possible BUG**, the owner decides): **+ Main** for a card that is
 
 ## Owner decisions for the rebuild
 
-Taken during ticket 05 (2026-12-31). The new builder follows these instead of the old behaviour:
+Taken during tickets 05 to 07 (2026-12-31). The new builder follows these instead of the old behaviour:
 
 | Item | Decision |
 |---|---|
@@ -121,3 +121,7 @@ Taken during ticket 05 (2026-12-31). The new builder follows these instead of th
 | 2.8 | **Errors inline.** The server's message (or "Change failed, try again." on a network error) shows in a status line above the list; no `alert()`, no reload. |
 | 3.4 | **Adds one copy** (ticket 06). **+ Main** / **+ Side** add 1 to the row (4 → 5) or start it at 1, on a saved and a new deck, and the deck updates in place with no reload. Sent as `add: true` on `POST /deck/<id>/cards` and `/api/deck/draft_view`. |
 | 3.6 | **Fixed** (ticket 06). The autocomplete asks `/api/card_names?q=<typed text>`, so it offers names. |
+| 4.2, 4.5 | **Fixed** (ticket 07). Ownership counts per card name across both zones: a card is owned when you have at least as many copies as the deck holds in total. "Missing N: names" lists the known cards you own fewer copies of; cards not in the catalog are named separately as "Not found". **Show missing only** shows every row that is not fully owned. "All cards owned" only when every copy is owned. |
+| 6.4 | **Fixed** (ticket 07). **Paste list** replaces the deck's cards, on a saved and a new deck alike; the server parses the text (`/update_deck`, and `/api/deck/draft_view` for a new deck) and unknown names are reported inline. |
+| 6.1, 6.4, 6.6 | **Update in place** (ticket 07). After Edit deck, Paste list or Empty deck the server's answer carries the builder view, and the page does not reopen. |
+| 2.3, 4.2, 4.4 on a new deck | **Shown** (ticket 07). A new deck gets grouping, ownership and warnings too, from `draft_view`. Alerts (export with no cards, add to collection before Save) become inline messages, as decided for 2.8. |

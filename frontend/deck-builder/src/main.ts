@@ -9,16 +9,17 @@ import { mount, unmount } from 'svelte';
 
 import AdvancedResults from './AdvancedResults.svelte';
 import DeckBuilder from './DeckBuilder.svelte';
-import type { DeckBuilderView } from './lib/api.ts';
+import type { DeckBuilderOptions, DeckBuilderView } from './lib/api.ts';
 import { BuilderLink } from './lib/builder-link.ts';
 
 const target = document.getElementById('deckBuilderRoot');
 if (target) {
-    // The server always renders the block with the page (deck_builder.html).
+    // The server always renders both blocks with the page (deck_builder.html).
     const view = window.mcPageData('deck-builder-data') as DeckBuilderView;
+    const options = window.mcPageData('deck-builder-options') as DeckBuilderOptions;
     const link = new BuilderLink();
     target.replaceChildren(); // drop the <noscript> fallback
-    const apps = [mount(DeckBuilder, { target, props: { view, link } })];
+    const apps = [mount(DeckBuilder, { target, props: { view, options, link } })];
     const results = document.getElementById('deckAdvancedResults');
     const form = document.getElementById('deckAdvancedForm');
     if (results && form instanceof HTMLFormElement) {

@@ -12,7 +12,20 @@ declare global {
         discard?(): void;
     }
 
+    /** The part of Bootstrap's Modal (static/vendor) the builder's dialogs use. */
+    interface BootstrapModal {
+        hide(): void;
+        dispose(): void;
+    }
+
+    // Bootstrap's bundle, loaded by base.html.
+    var bootstrap: {
+        Modal: { getInstance(element: Element): BootstrapModal | null };
+    };
+
     interface Window {
+        /** spa.js: go to a page of the app (after the leave-page guard). */
+        spaNavigate?(url: string, push?: boolean): void;
         /** The parsed JSON of a <script type="application/json"> block, or {} (dom-utils.js). */
         mcPageData(id: string, doc?: Document): unknown;
         mcNavigationGuard?: McNavigationGuard | null;

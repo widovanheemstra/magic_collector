@@ -94,7 +94,7 @@ Pure helpers are exposed on `window` in the browser and on `globalThis` in Node.
 
 ## Deck builder (Svelte)
 
-The new deck builder is a Svelte 5 component in TypeScript, mounted inside a normal Jinja page ([ADR 0009](../adr/0009-svelte-deck-builder.md)). Until cut-over (ticket 08) it runs on `/deck/<id>/builder` and `/deck/new/builder`; the old builder stays on `/deck/<id>`. So far it shows the deck list and edits it (steppers, move, remove, the tabs, inline rename and Save; tickets 04 and 05) and adds cards from the quick search and the advanced search (ticket 06).
+The new deck builder is a Svelte 5 component in TypeScript, mounted inside a normal Jinja page ([ADR 0009](../adr/0009-svelte-deck-builder.md)). Until cut-over (ticket 08) it runs on `/deck/<id>/builder` and `/deck/new/builder`; the old builder stays on `/deck/<id>`. So far it shows the deck list and edits it (steppers, move, remove, the tabs, inline rename and Save; tickets 04 and 05) adds cards from the quick search and the advanced search (ticket 06), and has the right column, grouping, export and the deck menu (ticket 07).
 
 ```
 frontend/deck-builder/
@@ -107,10 +107,14 @@ frontend/deck-builder/
   src/AddButtons.svelte      + Main / + Side, shared by both result lists
   src/AdvancedResults.svelte the advanced search's results, in the modal under the shared form
   src/lib/builder-link.ts    BuilderLink: how the modal's results reach the builder
-  src/ZoneList.svelte        the rows of one zone, with the row buttons
+  src/ZoneList.svelte        the rows of one zone under the group titles, with the row buttons
   src/DeckTitle.svelte       the deck name with inline rename
+  src/DeckOverview.svelte    the right column: preview, ownership, curve, checks, warnings
+  src/EditDeckModal.svelte, PasteListModal.svelte, ConfirmModal.svelte   the deck menu's dialogs
+  src/lib/modal.ts           refills a dialog when it opens, closes it, disposes its Bootstrap instance
+  src/lib/export.ts          the export list's text and file name
   src/lib/api.ts             the JSON from the server (mirrors DeckBuilderView in schemas/responses.py)
-  src/globals.d.ts           the shared window helpers it uses (mcPageData)
+  src/globals.d.ts           the shared window helpers it uses (mcPageData, spaNavigate, bootstrap.Modal)
   src/lib/changes.ts         the request each row button sends (the rule is the server's)
   src/lib/requests.ts        postJson, getJson and the message a failed answer shows
   src/lib/search.ts          the search URLs, the scopes, "Have N" / "Missing", the count line
@@ -123,11 +127,13 @@ npm run build:watch    # rebuild on every change while Flask serves the files
 npm run typecheck      # also runs svelte-check over frontend/deck-builder
 ```
 
-- **Data.** The page (`templates/deck_builder.html`) renders `#deckBuilderRoot`, the builder view in a `deck-builder-data` JSON block (`services/deck_pages.builder_view`, model `DeckBuilderView`), the stylesheet and the script. Every number the component shows (prices, line values, totals, the deck value) comes from the server; the component only formats it (`lib/format.ts`). Change `api.ts` and the Pydantic model together.
+- **Data.** The page (`templates/deck_builder.html`, context from `services/deck_pages.builder_page` / `new_builder_page`) renders `#deckBuilderRoot`, the builder view in a `deck-builder-data` JSON block (model `DeckBuilderView`), the page's fixed options in `deck-builder-options` (`DeckBuilderOptions`: the Edit dialog's formats, the group modes, the `?group=` mode and the `?missing=` names), the stylesheet and the script. Every number and rule the component shows comes from the server: prices, line values, totals, the deck value, each row's ownership (`status`, from `domain/deck_rules.deck_ownership`), the groups (for every mode, so switching the mode needs no request), the curve, the checks, the warnings, the preview and the cover with its artist credit. The component only formats it (`lib/format.ts`). Change `api.ts` and the Pydantic models together.
 - **Changes.** A row button sends one change (`lib/changes.ts`) and the component shows the view the server answers with; it never computes a quantity, total or price itself.
   - Saved deck: `POST /deck/<id>/cards` stores the change and answers with the new view; the inline rename goes to `POST /api/deck/<id>/rename` at once. A saved deck is therefore never unsaved and has no Save button (owner decision, ticket 05).
   - New deck: the component keeps the lines the server last returned. `POST /api/deck/draft_view` takes them with one change, applies the stored deck's rule (`domain/deck_rules.apply_card_change`) and answers with the new lines and their view; it stores nothing and looks names up in the local catalog only. **Save deck** posts the lines to `POST /api/deck/save_draft`, whose answer carries the stored deck's view; the URL becomes `/deck/<id>/builder`. Until then `window.mcNavigationGuard` makes `spa.js` offer Save / Cancel / Drop on leaving.
   - Adding: **+ Main** / **+ Side** send a change with `add: true` (quantity 1), which adds one copy to the row (4 → 5) or starts it, on a saved and a new deck alike (owner decision, ticket 06). The server refuses an add with a quantity below 1 or with `move`, and a row never grows past 100,000 copies (`domain/deck_rules.MAX_ROW_QUANTITY`).
+  - Deck actions update the page in place too (owner decision, ticket 07): **Edit deck** and **Paste list** post the form to `POST /update_deck` and **Empty deck** posts `POST /deck/<id>/clear`; both answers carry the view. Paste list replaces the cards and sends the header fields with it (the route stores them all); the server parses the text (`domain/decklist.parse_decklist_text`, which skips `//` lines and a trailing set code). On a new deck the same actions go to `draft_view` (`paste`, or the new name, format and description); its cover URL is kept until Save. The Edit dialog previews a format's warnings with `GET /api/deck/<id>/warnings?format=` (a new deck: `draft_view` with that format). **Add deck to collection** goes to the deck's binder, **Delete deck** to `/decks`; export builds the text in the browser (`lib/export.ts`).
+  - The dialogs are Bootstrap modals rendered by the components, opened by `data-bs-toggle` on the menu items. `lib/modal.ts` refills them on `show.bs.modal` and disposes the Bootstrap instance on unmount (after `hidden.bs.modal` when one is still open, since `spa.js` hides it on leaving).
   - One request runs at a time (the buttons are disabled meanwhile). A failure shows the server's `message` inline, or "Change failed, try again." for a network error; no `alert()`, no reload. The CSRF token comes from `csrf.js`, which wraps `fetch`.
 - **Search.** The quick search (`AddPanel.svelte`) asks `GET /api/card_search?q=&scope=` 180 ms after the last key, from 2 characters, and fills the `<datalist>` from `GET /api/card_names?q=`; a newer search aborts the older one. The advanced search keeps the shared server-rendered form (`_advanced_search_form.html`) in a Bootstrap modal on the page; `AdvancedResults.svelte` takes over its submit and `mc-search-reset` events, asks `GET /api/deck_advanced_search` and shows the results below the form. Card images are shown whole, never cropped (C8).
 - **Mount.** The bundle is a classic script, so it runs on every visit like the other page scripts. `main.ts` reads the data with `mcPageData`, mounts `DeckBuilder` into the root and `AdvancedResults` into `#deckAdvancedResults`, and registers one `mc:page-leave` listener that unmounts both. They share one `BuilderLink`: the builder fills in `link.busy()` (a function over its own state, so there is one source of truth) and `link.add(name, isSideboard)`, which resolves to null or the failure message; the results show that message in the modal, and the builder shows it above the list. Listeners on `window` or `document` go through `<svelte:window>` / `<svelte:document>` or an `$effect` with a cleanup, so the unmount removes them. Requests still running are aborted on unmount (one `AbortController` per instance).

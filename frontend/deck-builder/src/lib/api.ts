@@ -1,8 +1,11 @@
 /* The JSON the server sends the deck builder.
  *
- * Mirrors DeckBuilderView and DeckBuilderRow in src/magic_collector/schemas/responses.py:
- * change both together.
+ * Mirrors DeckBuilderView, DeckBuilderRow and DeckBuilderOptions (and the models they use)
+ * in src/magic_collector/schemas/responses.py: change both together.
  */
+
+/** domain/deck_rules.deck_ownership: whether the collection holds every copy of a name. */
+export type OwnStatus = 'owned' | 'partial' | 'missing' | 'not_found';
 
 export interface DeckBuilderRow {
     name: string;
@@ -11,6 +14,41 @@ export interface DeckBuilderRow {
     type_line: string;
     price: number | null;
     line_value: number;
+    /** Copies of this name in the collection. */
+    own: number;
+    status: OwnStatus;
+}
+
+export interface DeckBuilderGroup {
+    title: string;
+    /** The names of the group's rows, in order. */
+    names: string[];
+}
+
+export interface DeckBuilderZoneGroups {
+    main: DeckBuilderGroup[];
+    sideboard: DeckBuilderGroup[];
+}
+
+export interface DeckBuilderCurveBar {
+    label: string;
+    count: number;
+    pct: number;
+}
+
+export interface DeckBuilderOwnership {
+    owned_copies: number;
+    total_copies: number;
+    pct: number;
+    short: string[];
+    not_found: string[];
+}
+
+export interface DeckBuilderCover {
+    url: string;
+    is_full_card: boolean;
+    /** The artist credit when the cover is a card's image (C9). */
+    credit: string | null;
 }
 
 export interface DeckBuilderView {
@@ -25,6 +63,29 @@ export interface DeckBuilderView {
     total_cards: number;
     value: number;
     currency_symbol: string;
+    description: string;
+    cover: DeckBuilderCover | null;
+    colors: string[];
+    /** The groups of every mode (type, color, cmc, name), so switching needs no request. */
+    groups: Record<string, DeckBuilderZoneGroups>;
+    curve: DeckBuilderCurveBar[];
+    ownership: DeckBuilderOwnership;
+    checks: string[];
+    warnings: string[];
+    preview: string | null;
+}
+
+export interface DeckBuilderOption {
+    value: string;
+    label: string;
+}
+
+/** The page's fixed options (deck-builder-options). */
+export interface DeckBuilderOptions {
+    formats: DeckBuilderOption[];
+    group_modes: DeckBuilderOption[];
+    group: string;
+    missing_cards: string[];
 }
 
 /** A row change: POST /deck/<id>/cards, or the `change` of POST /api/deck/draft_view
@@ -66,6 +127,31 @@ export interface DraftSavedResponse {
     missing_cards: string[];
     name: string;
     view: DeckBuilderView;
+}
+
+/** POST /update_deck (DeckSavedResponse): Edit deck and Paste list on a saved deck. */
+export interface DeckSavedResponse {
+    success: true;
+    deck_id: number | null;
+    missing_cards: string[];
+    view: DeckBuilderView | null;
+}
+
+/** POST /deck/<id>/clear (DeckClearedResponse). */
+export interface DeckClearedResponse {
+    success: true;
+    view: DeckBuilderView;
+}
+
+/** POST /deck/<id>/add_to_collection (DeckCollectionResponse). */
+export interface DeckCollectionResponse {
+    success: true;
+    group_id: number;
+}
+
+/** GET /api/deck/<id>/warnings?format= (DeckWarningsResponse). */
+export interface DeckWarningsResponse {
+    warnings: string[];
 }
 
 /** POST /api/deck/<id>/rename (DeckRenamedResponse). */
@@ -111,4 +197,14 @@ export interface DeckSearchResponse {
     results: DeckSearchResult[];
     total_results: number;
     engine: string;
+}
+
+/** What the Edit deck dialog saves (POST /update_deck fields; a new deck keeps them). */
+export interface DeckEdit {
+    name: string;
+    description: string;
+    format: string;
+    image_url: string;
+    /** An uploaded cover; a saved deck only. */
+    image_file: File | null;
 }

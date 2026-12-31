@@ -34,7 +34,7 @@ A binder or deck tile can show:
 - The side panel shows the mana curve, the deck value, and warnings for the chosen format (deck size, banned cards, Commander colour identity). Warnings never block saving.
 - **Add to collection** makes My Collection hold the deck's cards (in a "Deck: <name>" binder) without counting cards you already own twice.
 - **Make a deck** on a binder page creates a deck from that binder's cards.
-- Paste a decklist (`4 Lightning Bolt`) to create a deck; unknown names are looked up on Scryfall, and names it does not know are reported.
+- Paste a decklist (`4 Lightning Bolt`) to create a deck; unknown names are looked up on Scryfall, and names it does not know are reported. Lines starting with `//` (as in an exported list) and a set code with a collector number after the name (`4 Lightning Bolt (M10) 146`) are ignored.
 
 ## Search
 

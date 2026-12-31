@@ -1,44 +1,72 @@
-<!-- The deck builder (ADR 0009). Ticket 05: edit the deck list (steppers, move, remove),
-     rename inline and save. Every number comes from the server: after each change the
-     component shows the view the server answers with.
+<!-- The deck builder (ADR 0009). Every number and rule comes from the server: after each
+     change or deck action the component shows the view the server answers with.
 
      A saved deck stores every change at once, the rename too, so it is never unsaved.
      A new deck keeps its lines here until Save; the server applies each change to them
-     (POST /api/deck/draft_view) and stores nothing until POST /api/deck/save_draft. -->
+     (POST /api/deck/draft_view) and stores nothing until POST /api/deck/save_draft.
+     Ticket 07: the right column, grouping, export and the deck menu (Edit, Paste, Add to
+     collection, Empty, Delete), each updating the page in place (owner decision). -->
 <script lang="ts">
     import { onDestroy } from 'svelte';
 
     import AddPanel from './AddPanel.svelte';
+    import ConfirmModal from './ConfirmModal.svelte';
+    import DeckOverview from './DeckOverview.svelte';
     import DeckTitle from './DeckTitle.svelte';
+    import EditDeckModal from './EditDeckModal.svelte';
+    import PasteListModal from './PasteListModal.svelte';
     import ZoneList from './ZoneList.svelte';
     import type {
+        DeckBuilderOptions,
         DeckBuilderRow,
         DeckBuilderView,
         DeckCardChange,
         DeckCardSavedResponse,
+        DeckClearedResponse,
+        DeckCollectionResponse,
+        DeckEdit,
         DeckRenamedResponse,
+        DeckSavedResponse,
+        DeckWarningsResponse,
         DraftLine,
         DraftSavedResponse,
         DraftViewResponse,
     } from './lib/api.ts';
     import type { BuilderLink } from './lib/builder-link.ts';
     import { addChange, rowChange, type RowAction } from './lib/changes.ts';
-    import { deckMetaLine } from './lib/format.ts';
-    import { postJson, RequestFailed } from './lib/requests.ts';
+    import { exportFileName, exportText } from './lib/export.ts';
+    import { colorSymbols, deckMetaLine, missingCardsMessage } from './lib/format.ts';
+    import { getJson, postForm, postJson, RequestFailed } from './lib/requests.ts';
 
-    let { view: initial, link }: { view: DeckBuilderView; link: BuilderLink } = $props();
+    type Notice = { text: string; kind: 'error' | 'info' };
+
+    let {
+        view: initial,
+        options,
+        link,
+    }: { view: DeckBuilderView; options: DeckBuilderOptions; link: BuilderLink } = $props();
 
     // svelte-ignore state_referenced_locally (the page data is read once, at mount)
     let view: DeckBuilderView = $state(initial);
     let draft: DraftLine[] = $state([]);
+    // A new deck's cover URL, stored with it at Save (a new deck shows no cover, 1.1).
+    let draftCover = $state('');
     let tab: 'main' | 'side' = $state('main');
+    // svelte-ignore state_referenced_locally (the page options are read once, at mount)
+    let groupMode = $state(options.group);
+    let showMissing = $state(false);
     let pending = $state(0);
+    // Set when a new deck is dropped on purpose (Delete), so the leave guard lets go.
+    let dropped = $state(false);
     const busy = $derived(pending > 0);
     // A new deck has no id until Save (the server's view also says is_new).
     const isNew = $derived(view.id === null);
+    const groups = $derived(view.groups[groupMode] ?? view.groups['type']);
+    const groupLabel = $derived(options.group_modes.find((m) => m.value === groupMode)?.label ?? '');
 
     const CHANGE_FAILED = 'Change failed, try again.';
-    let notice: { text: string; kind: 'error' | 'info' } | null = $state(null);
+    // svelte-ignore state_referenced_locally (the page options are read once, at mount)
+    let notice: Notice | null = $state(missingNotice(options.missing_cards));
 
     // Every request of this instance; aborted on unmount, so none finishes after leaving.
     const requests = new AbortController();
@@ -48,7 +76,8 @@
     // ignores `busy`) waits for a change still in flight and sends its result.
     let queue: Promise<unknown> = Promise.resolve();
 
-    /** Queue one request; show its failure inline (never exception text). */
+    /** Queue one request; show its failure inline (never exception text). The notice is
+     *  cleared when the request starts, so `work` may set a new one. */
     function run(work: () => Promise<void>): Promise<boolean> {
         pending += 1;
         const next = queue.then(async () => {
@@ -71,15 +100,26 @@
         return next;
     }
 
+    /** The banner for cards a pasted list could not find (checklist 1.6). */
+    function missingNotice(names: string[]): Notice | null {
+        const text = missingCardsMessage(names);
+        return text === null ? null : { text, kind: 'error' };
+    }
+
+    /** POST /api/deck/draft_view for a new deck: its lines with one edit, and their view. */
+    function draftView(edit: Record<string, unknown>): Promise<DraftViewResponse> {
+        return postJson<DraftViewResponse>(
+            '/api/deck/draft_view',
+            { name: view.name, format: view.format, description: view.description, cards: draft, ...edit },
+            requests.signal,
+            CHANGE_FAILED,
+        );
+    }
+
     function applyChange(change: DeckCardChange): Promise<boolean> {
         return run(async () => {
             if (view.id === null) {
-                const answer = await postJson<DraftViewResponse>(
-                    '/api/deck/draft_view',
-                    { name: view.name, format: view.format, cards: draft, change },
-                    requests.signal,
-                    CHANGE_FAILED,
-                );
+                const answer = await draftView({ change });
                 draft = answer.cards;
                 view = answer.view;
             } else {
@@ -132,13 +172,20 @@
         return run(async () => {
             const answer = await postJson<DraftSavedResponse>(
                 '/api/deck/save_draft',
-                { name: view.name, format: view.format, cards: draft },
+                {
+                    name: view.name,
+                    description: view.description,
+                    format: view.format,
+                    image_url: draftCover || null,
+                    cards: draft,
+                },
                 requests.signal,
                 'Saving failed, try again.',
             );
             view = answer.view;
             draft = [];
-            history.replaceState(history.state, '', `/deck/${answer.deck_id}/builder`);
+            draftCover = '';
+            history.replaceState(history.state, '', `/deck/${answer.deck_id}/builder${location.search}`);
             if (answer.missing_cards.length > 0) {
                 notice = {
                     text: `Not found, so left out: ${answer.missing_cards.join(', ')}`,
@@ -146,6 +193,163 @@
                 };
             }
         });
+    }
+
+    // --- Edit deck (checklist 6.1, 6.2) ------------------------------------------------------
+
+    /** The fields the Edit dialog starts from. */
+    function currentEdit(): Omit<DeckEdit, 'image_file'> {
+        return {
+            name: view.name,
+            description: view.description,
+            format: view.format,
+            image_url: isNew ? draftCover : (view.cover?.url ?? ''),
+        };
+    }
+
+    /** The header fields of POST /update_deck; it stores them all, so Paste list sends them too. */
+    function headerForm(edit: Omit<DeckEdit, 'image_file'>, deckId: number): FormData {
+        const form = new FormData();
+        form.set('deck_id', String(deckId));
+        form.set('name', edit.name);
+        form.set('description', edit.description);
+        form.set('format', edit.format);
+        form.set('image_url', edit.image_url);
+        return form;
+    }
+
+    function editDeck(edit: DeckEdit): Promise<boolean> {
+        const deckId = view.id;
+        return run(async () => {
+            if (deckId === null) {
+                draftCover = edit.image_url;
+                const answer = await draftView({
+                    name: edit.name,
+                    format: edit.format,
+                    description: edit.description,
+                });
+                draft = answer.cards;
+                view = answer.view;
+                return;
+            }
+            const form = headerForm(edit, deckId);
+            if (edit.image_file) form.set('image_file', edit.image_file);
+            const answer = await postForm<DeckSavedResponse>('/update_deck', form, requests.signal, CHANGE_FAILED);
+            if (answer.view) view = answer.view;
+        });
+    }
+
+    /** The warnings a format would give, without saving (6.2). A read, so not queued. */
+    async function previewFormat(format: string): Promise<string[]> {
+        try {
+            if (view.id === null) return (await draftView({ format })).view.warnings;
+            const url = `/api/deck/${view.id}/warnings?format=${encodeURIComponent(format)}`;
+            return (await getJson<DeckWarningsResponse>(url, requests.signal, '')).warnings;
+        } catch {
+            return [];
+        }
+    }
+
+    // --- The deck menu: Paste list, Add to collection, Empty, Delete (6.3-6.7) --------------
+
+    function pasteList(main: string, sideboard: string): Promise<boolean> {
+        const deckId = view.id;
+        return run(async () => {
+            if (deckId === null) {
+                const answer = await draftView({ paste: { main_deck_text: main, sideboard_text: sideboard } });
+                draft = answer.cards;
+                view = answer.view;
+                return;
+            }
+            const form = headerForm(currentEdit(), deckId);
+            form.set('main_deck_text', main);
+            form.set('sideboard_text', sideboard);
+            const answer = await postForm<DeckSavedResponse>('/update_deck', form, requests.signal, CHANGE_FAILED);
+            if (answer.view) view = answer.view;
+            notice = missingNotice(answer.missing_cards);
+        });
+    }
+
+    function navigate(url: string): void {
+        if (window.spaNavigate) window.spaNavigate(url);
+        else location.href = url;
+    }
+
+    function addToCollection(): void {
+        const deckId = view.id;
+        if (deckId === null) {
+            notice = { text: 'Save the deck first to add it to your collection.', kind: 'info' };
+            return;
+        }
+        void run(async () => {
+            const answer = await postJson<DeckCollectionResponse>(
+                `/deck/${deckId}/add_to_collection`,
+                {},
+                requests.signal,
+                'Adding to your collection failed, try again.',
+            );
+            navigate(`/collection/${answer.group_id}`);
+        });
+    }
+
+    function emptyDeck(): Promise<boolean> {
+        const deckId = view.id;
+        return run(async () => {
+            if (deckId === null) {
+                const answer = await draftView({ cards: [] });
+                draft = answer.cards;
+                view = answer.view;
+                return;
+            }
+            view = (
+                await postJson<DeckClearedResponse>(`/deck/${deckId}/clear`, {}, requests.signal, CHANGE_FAILED)
+            ).view;
+        });
+    }
+
+    function deleteDeck(): Promise<boolean> {
+        const deckId = view.id;
+        if (deckId === null) {
+            dropped = true; // nothing was stored: just leave
+            navigate('/decks');
+            return Promise.resolve(true);
+        }
+        return run(async () => {
+            await postJson('/delete_deck', { deck_id: deckId }, requests.signal, 'Deleting failed, try again.');
+            navigate('/decks');
+        });
+    }
+
+    // --- Export list (5.3) and grouping (2.3) ------------------------------------------------
+
+    /** A zone's rows in the order the list shows them. */
+    function shownOrder(rows: DeckBuilderRow[], zone: 'main' | 'sideboard'): DeckBuilderRow[] {
+        const byName = new Map(rows.map((row) => [row.name, row]));
+        return groups[zone].flatMap((group) => group.names.flatMap((name) => byName.get(name) ?? []));
+    }
+
+    function exportList(): void {
+        const text = exportText(view.name, shownOrder(view.main, 'main'), shownOrder(view.sideboard, 'sideboard'));
+        if (text === null) {
+            notice = { text: 'This deck has no cards to export.', kind: 'info' };
+            return;
+        }
+        const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = exportFileName(view.name);
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+
+    /** Switch the group mode; the URL keeps it, so a reload shows the same grouping. */
+    function chooseGroup(mode: string): void {
+        groupMode = mode;
+        const url = new URL(location.href);
+        url.searchParams.set('group', mode);
+        history.replaceState(history.state, '', url);
     }
 
     $effect(() => {
@@ -156,7 +360,7 @@
     $effect(() => {
         if (!isNew) return;
         const guard: McNavigationGuard = {
-            isDirty: () => true,
+            isDirty: () => !dropped,
             message: () => 'This new deck has not been saved yet. Save it before leaving?',
             save,
         };
@@ -169,6 +373,13 @@
 
 <div class="mc-db-head">
     <div class="mc-db-head-info mc-db-head-lead">
+        {#if view.cover}
+            <img
+                class={['mc-head-cover', { 'mc-head-cover-card': view.cover.is_full_card }]}
+                src={view.cover.url}
+                alt=""
+            />
+        {/if}
         <div class="mc-db-head-text">
             <nav class="mc-breadcrumb">
                 <a href="/decks">Decks</a>
@@ -177,22 +388,56 @@
             </nav>
             <div class="mc-db-title-row">
                 <DeckTitle name={view.name} disabled={busy} onrename={rename} />
+                {#each colorSymbols(view.colors) as pip (pip.text)}
+                    <img class="mc-mana mc-mana-sm" src={pip.src} alt={pip.text} width="15" height="15" />
+                {/each}
                 <span class="mc-db-meta">
                     {deckMetaLine(view.format, view.total_cards, view.currency_symbol, view.value)}
                 </span>
             </div>
+            {#if view.cover?.credit}
+                <p class="mc-credit mb-0">{view.cover.credit}</p>
+            {/if}
         </div>
     </div>
     <div class="mc-db-head-actions">
         {#if isNew}
-            <button
-                class="mc-btn mc-btn-primary"
-                type="button"
-                disabled={busy}
-                onclick={() => void save()}>Save deck</button
+            <button class="mc-btn mc-btn-primary" type="button" disabled={busy} onclick={() => void save()}
+                >Save deck</button
             >
         {/if}
         <span class="mc-db-saved" role="status">{isNew ? 'Not saved' : 'Saved'}</span>
+        <button class="mc-btn mc-btn-secondary" type="button" onclick={exportList}>Export list</button>
+        <div class="dropdown mc-db-menu">
+            <button
+                class="mc-btn mc-btn-secondary mc-btn-icon"
+                type="button"
+                data-bs-toggle="dropdown"
+                aria-label="Deck menu"
+                aria-expanded="false">⋯</button
+            >
+            <div class="dropdown-menu dropdown-menu-end rounded-0 border-0 shadow">
+                <button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#editDeckModal"
+                    >Edit deck</button
+                >
+                <button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#pasteListModal"
+                    >Paste list</button
+                >
+                <button class="dropdown-item" type="button" disabled={busy} onclick={addToCollection}
+                    >Add deck to collection</button
+                >
+                <div class="dropdown-divider"></div>
+                <button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#emptyDeckModal"
+                    >Empty deck</button
+                >
+                <button
+                    class="dropdown-item text-danger"
+                    type="button"
+                    data-bs-toggle="modal"
+                    data-bs-target="#deleteDeckModal">Delete deck</button
+                >
+            </div>
+        </div>
     </div>
 </div>
 
@@ -205,57 +450,98 @@
     </div>
 {/if}
 
-<div class="mc-db-body builder-body">
-<AddPanel {busy} onadd={(name, isSideboard) => void addCard(name, isSideboard)} />
-<div class="mc-db-list" aria-label="Deck list">
-    <div class="mc-db-tabs" role="tablist">
-        <button
-            type="button"
-            role="tab"
-            class={['mc-db-tab', { 'is-active': tab === 'main' }]}
-            aria-selected={tab === 'main'}
-            onclick={() => (tab = 'main')}>Main · {view.main_total}</button
-        >
-        <button
-            type="button"
-            role="tab"
-            class={['mc-db-tab', { 'is-active': tab === 'side' }]}
-            aria-selected={tab === 'side'}
-            onclick={() => (tab = 'side')}>Sideboard · {view.side_total}</button
-        >
+<div class="mc-db-body">
+    <AddPanel {busy} onadd={(name, isSideboard) => void addCard(name, isSideboard)} />
+    <div class="mc-db-list" aria-label="Deck list">
+        <div class="mc-db-tabs" role="tablist">
+            <button
+                type="button"
+                role="tab"
+                class={['mc-db-tab', { 'is-active': tab === 'main' }]}
+                aria-selected={tab === 'main'}
+                onclick={() => (tab = 'main')}>Main · {view.main_total}</button
+            >
+            <button
+                type="button"
+                role="tab"
+                class={['mc-db-tab', { 'is-active': tab === 'side' }]}
+                aria-selected={tab === 'side'}
+                onclick={() => (tab = 'side')}>Sideboard · {view.side_total}</button
+            >
+            <span class="mc-db-tab-extra">
+                <span class="dropdown mc-db-groupby">
+                    <button
+                        type="button"
+                        class="mc-db-groupby-btn"
+                        data-bs-toggle="dropdown"
+                        aria-label="Group cards by"
+                        aria-expanded="false">Group: {groupLabel}</button
+                    >
+                    <div class="dropdown-menu dropdown-menu-end rounded-0 border-0 shadow">
+                        {#each options.group_modes as mode (mode.value)}
+                            <button
+                                type="button"
+                                class={['dropdown-item', { 'is-active': mode.value === groupMode }]}
+                                aria-pressed={mode.value === groupMode}
+                                onclick={() => chooseGroup(mode.value)}>{mode.label}</button
+                            >
+                        {/each}
+                    </div>
+                </span>
+            </span>
+        </div>
+        <div class="mc-db-list-panel" role="tabpanel" hidden={tab !== 'main'}>
+            <ZoneList
+                rows={view.main}
+                groups={groups.main}
+                {showMissing}
+                symbol={view.currency_symbol}
+                empty="No cards in the main deck yet. Search on the left to add one."
+                isSideboard={false}
+                {busy}
+                onaction={(row, action) => onaction(row, false, action)}
+            />
+        </div>
+        <div class="mc-db-list-panel" role="tabpanel" hidden={tab !== 'side'}>
+            <ZoneList
+                rows={view.sideboard}
+                groups={groups.sideboard}
+                {showMissing}
+                symbol={view.currency_symbol}
+                empty="No cards in the sideboard yet."
+                isSideboard={true}
+                {busy}
+                onaction={(row, action) => onaction(row, true, action)}
+            />
+        </div>
     </div>
-    <div class="mc-db-list-panel" role="tabpanel" hidden={tab !== 'main'}>
-        <ZoneList
-            rows={view.main}
-            symbol={view.currency_symbol}
-            empty="No cards in the main deck yet."
-            isSideboard={false}
-            {busy}
-            onaction={(row, action) => onaction(row, false, action)}
-        />
-    </div>
-    <div class="mc-db-list-panel" role="tabpanel" hidden={tab !== 'side'}>
-        <ZoneList
-            rows={view.sideboard}
-            symbol={view.currency_symbol}
-            empty="No sideboard cards."
-            isSideboard={true}
-            {busy}
-            onaction={(row, action) => onaction(row, true, action)}
-        />
-    </div>
-</div>
+    <DeckOverview {view} {showMissing} ontogglemissing={() => (showMissing = !showMissing)} />
 </div>
 
-<style>
-    /* Two columns until the right column comes back (ticket 07). */
-    .builder-body {
-        grid-template-columns: 260px minmax(0, 1fr);
-    }
-
-    @media (max-width: 991.98px) {
-        .builder-body {
-            grid-template-columns: 1fr;
-        }
-    }
-</style>
+<EditDeckModal
+    current={currentEdit}
+    formats={options.formats}
+    {isNew}
+    {busy}
+    onsave={editDeck}
+    onpreview={previewFormat}
+/>
+<PasteListModal {busy} onpaste={pasteList} />
+<ConfirmModal
+    id="emptyDeckModal"
+    title={`Empty “${view.name}”?`}
+    text="All cards are removed from this deck. The deck itself and your collection are not affected."
+    confirmLabel="Empty deck"
+    {busy}
+    onconfirm={emptyDeck}
+/>
+<ConfirmModal
+    id="deleteDeckModal"
+    title={`Delete “${view.name}”?`}
+    text={isNew
+        ? 'This new deck is dropped. Nothing was saved yet.'
+        : 'The deck and its card list are removed. Your collection is not affected.'}
+    confirmLabel="Delete"
+    {busy}
+    onconfirm={deleteDeck}
+/>

@@ -31,5 +31,6 @@
   </div>
 </div>
 <script type="application/json" id="deck-builder-data">{{ view|tojson }}</script>
+<script type="application/json" id="deck-builder-options">{{ options|tojson }}</script>
 <script defer src="{{ url_for('static', filename='build/deck-builder.js') }}"></script>
 {% endblock %}

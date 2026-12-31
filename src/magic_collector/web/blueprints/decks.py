@@ -15,7 +15,11 @@ from magic_collector.schemas.requests import (
     SearchQuery,
     UpdateDeckForm,
 )
-from magic_collector.schemas.responses import DeckRenamedResponse, MessageResponse
+from magic_collector.schemas.responses import (
+    DeckClearedResponse,
+    DeckRenamedResponse,
+    MessageResponse,
+)
 from magic_collector.services import deck_pages, decks, search
 from magic_collector.services.errors import ServiceError
 from magic_collector.services.tile_images import TileImageRefused
@@ -90,12 +94,14 @@ def delete_all_decks() -> ResponseReturnValue:
 @bp.route("/deck/<int:deck_id>/clear", methods=["POST"])
 def clear_deck(deck_id: int) -> ResponseReturnValue:
     """Remove every card from a deck without deleting the deck."""
+    owner = current_owner_id()
     try:
         with db.unit_of_work() as session:
-            decks.clear(session, deck_id, owner=current_owner_id())
+            decks.clear(session, deck_id, owner=owner)
     except ServiceError as error:
         return service_failure(error)
-    return MessageResponse(success=True, message="Deck emptied").model_dump()
+    view = deck_pages.builder_view(db.get_session(), deck_id, current_currency(), owner=owner)
+    return DeckClearedResponse(view=view).model_dump()
 
 
 @bp.route("/api/deck/<int:deck_id>/warnings")
@@ -136,18 +142,19 @@ def deck_view(deck_id: int) -> ResponseReturnValue:
 @bp.route("/deck/<int:deck_id>/builder")
 def deck_builder(deck_id: int) -> ResponseReturnValue:
     """The new (Svelte) deck builder, on its own route until cut-over (ADR 0009)."""
-    session = db.get_session()
+    missing = [name for name in request.args.get("missing", "").split("|") if name]
     try:
-        view = deck_pages.builder_view(
-            session, deck_id, current_currency(), owner=current_owner_id()
+        context = deck_pages.builder_page(
+            db.get_session(),
+            deck_id,
+            current_currency(),
+            request.args.get("group", "type"),
+            missing,
+            owner=current_owner_id(),
         )
     except deck_pages.DeckNotFound:
         return "Deck not found", 404
-    return render_template(
-        "deck_builder.html",
-        view=view.model_dump(),
-        all_sets=deck_pages.set_picker(session, owner=current_owner_id()),
-    )
+    return render_template("deck_builder.html", **context)
 
 
 @bp.route("/deck/<int:deck_id>/edit")
@@ -166,12 +173,10 @@ def deck_new() -> ResponseReturnValue:
 @bp.route("/deck/new/builder")
 def deck_builder_new() -> ResponseReturnValue:
     """The new (Svelte) deck builder for an unsaved deck (not stored until saved)."""
-    view = deck_pages.new_builder_view(current_currency())
-    return render_template(
-        "deck_builder.html",
-        view=view.model_dump(),
-        all_sets=deck_pages.set_picker(db.get_session(), owner=current_owner_id()),
+    context = deck_pages.new_builder_page(
+        db.get_session(), current_currency(), owner=current_owner_id()
     )
+    return render_template("deck_builder.html", **context)
 
 
 @bp.route("/deck/<int:deck_id>/cards", methods=["POST"])
@@ -283,6 +288,12 @@ def update_deck() -> ResponseReturnValue:
         # The image was checked before the save and is written only after the
         # deck is committed, so a failed save never leaves an orphan file.
         _store_deck_upload(result.deck_id, image, owner=owner)
+    if result.deck_id is not None:
+        # The builder shows the saved deck at once (owner decision, ticket 07).
+        view = deck_pages.builder_view(
+            db.get_session(), result.deck_id, current_currency(), owner=owner
+        )
+        result = result.model_copy(update={"view": view})
     return result.model_dump()
 
 

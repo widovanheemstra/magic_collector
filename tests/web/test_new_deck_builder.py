@@ -82,6 +82,261 @@ def test_an_unknown_deck_is_404(client):
     assert client.get("/deck/999999/builder").status_code == 404
 
 
+# --- The rest of the view: rows' ownership, groups, right column, header (ticket 07) --------
+
+
+def _view(client, deck_id):
+    return _builder_data(client.get(f"/deck/{deck_id}/builder").get_data(as_text=True))
+
+
+def _short_deck(seed, sample_data):
+    """Ember Bolt 4 main + 2 side (4 owned), Tide Caller 2 (2 owned), an unknown card."""
+    return seed.deck(
+        "Short",
+        main=[("Ember Bolt", 4), ("Tide Caller", 2), ("Nowhere Card", 1)],
+        sideboard=[("Ember Bolt", 2)],
+    )
+
+
+def test_rows_say_how_many_you_own_and_whether_that_is_enough(client, seed, sample_data):
+    view = _view(client, _short_deck(seed, sample_data))
+    main = _by_name(view["main"])
+    # Ember Bolt: 6 copies across both zones, 4 owned, so not owned in either zone.
+    assert (main["Ember Bolt"]["own"], main["Ember Bolt"]["status"]) == (4, "partial")
+    assert _by_name(view["sideboard"])["Ember Bolt"]["status"] == "partial"
+    assert (main["Tide Caller"]["own"], main["Tide Caller"]["status"]) == (2, "owned")
+    assert main["Nowhere Card"]["status"] == "not_found"
+
+
+def test_the_ownership_block_counts_copies_and_names_short_and_unknown_cards(
+    client, seed, sample_data
+):
+    view = _view(client, _short_deck(seed, sample_data))
+    own = view["ownership"]
+    assert (own["owned_copies"], own["total_copies"]) == (6, 9)
+    assert round(own["pct"], 1) == 66.7
+    assert own["short"] == ["Ember Bolt"] and own["not_found"] == ["Nowhere Card"]
+    assert view["checks"] == [
+        "9 cards · 3 unique",
+        "Colors: U · R",
+        "1 card short in your collection",
+        "1 card not found",
+    ]
+
+
+def test_a_deck_you_fully_own_says_so(client, sample_data):
+    view = _view(client, sample_data.deck_id)
+    assert view["ownership"]["short"] == [] and view["ownership"]["not_found"] == []
+    assert view["ownership"]["pct"] == 100
+    assert view["checks"][-1] == "All cards owned"
+
+
+def test_the_view_groups_each_zone_for_every_mode(client, sample_data):
+    groups = _view(client, sample_data.deck_id)["groups"]
+    assert set(groups) == {"type", "color", "cmc", "name"}
+    assert groups["type"]["main"] == [
+        {"title": "Creatures", "names": ["Tide Caller"]},
+        {"title": "Instants", "names": ["Ember Bolt"]},
+    ]
+    assert groups["type"]["sideboard"] == [{"title": "Artifacts", "names": ["Steel Guardian"]}]
+    assert [g["title"] for g in groups["color"]["main"]] == ["Blue", "Red"]
+    assert [g["title"] for g in groups["cmc"]["main"]] == ["Mana value 1", "Mana value 2"]
+    assert groups["name"]["main"] == [
+        {"title": "E", "names": ["Ember Bolt"]},
+        {"title": "T", "names": ["Tide Caller"]},
+    ]
+
+
+def test_the_view_has_the_curve_preview_colours_and_header(client, seed, sample_data, db):
+    db.execute(
+        "UPDATE cards SET image_uris = ? WHERE name = 'Ember Bolt'",
+        ('{"normal": "https://cards.scryfall.io/normal/front/e/b/ember.jpg"}',),
+    )
+    db.execute("UPDATE decks SET description = 'Burn them' WHERE id = ?", (sample_data.deck_id,))
+    db.commit()
+    view = _view(client, sample_data.deck_id)
+    assert view["curve"] == [
+        {"label": "1", "count": 4, "pct": 100},
+        {"label": "2", "count": 2, "pct": 50},
+    ]
+    assert view["preview"] == "https://cards.scryfall.io/normal/front/e/b/ember.jpg"
+    assert view["colors"] == ["U", "R"]
+    assert view["description"] == "Burn them"
+    assert view["cover"] is None
+
+
+def test_a_cover_from_a_card_carries_the_artist_credit(client, seed, db):
+    seed.set("art")
+    card = seed.card("Painted Drake", set_code="art", artist="Rebecca Guay")
+    art = f"https://cards.scryfall.io/art_crop/front/0/a/{card}.jpg?1700000000"
+    deck_id = seed.deck("Covered", main=[("Painted Drake", 1)])
+    db.execute(
+        "UPDATE decks SET image_url = ?, image_card_id = ? WHERE id = ?", (art, card, deck_id)
+    )
+    db.commit()
+    assert _view(client, deck_id)["cover"] == {
+        "url": art,
+        "is_full_card": False,
+        "credit": "Illustrated by Rebecca Guay · © Wizards of the Coast",
+    }
+
+
+def test_the_view_has_the_formats_warnings(client, seed):
+    seed.card("Bad Card", legalities={"standard": "banned"})
+    deck_id = seed.deck("Banned", main=[("Bad Card", 4)], format="standard")
+    warnings = _view(client, deck_id)["warnings"]
+    assert any("Bad Card" in w and "banned" in w.lower() for w in warnings)
+
+
+def test_a_draft_view_has_ownership_groups_and_warnings_too(client, seed, sample_data):
+    seed.card("Bad Card", legalities={"standard": "banned"})
+    answer = client.post(
+        "/api/deck/draft_view",
+        json={"format": "standard", "cards": [{"name": "Bad Card", "quantity": 2}]},
+    ).get_json()
+    view = answer["view"]
+    assert view["main"][0]["status"] == "missing"
+    assert view["ownership"]["short"] == ["Bad Card"]
+    assert view["groups"]["type"]["main"] == [{"title": "Cards", "names": ["Bad Card"]}]
+    assert any("Bad Card" in w for w in view["warnings"])
+    assert view["cover"] is None and view["preview"] is None
+
+
+def _options(html):
+    match = re.search(
+        r'<script type="application/json" id="deck-builder-options">(.*?)</script>', html, re.S
+    )
+    assert match, "deck-builder-options block not found"
+    return json.loads(match.group(1))
+
+
+def test_the_page_options_have_the_formats_group_modes_and_missing_cards(client, seed, sample_data):
+    seed.card("Old Card", legalities={"modern": "legal"})
+    html = client.get(f"/deck/{sample_data.deck_id}/builder?group=cmc&missing=Foo|Bar").get_data(
+        as_text=True
+    )
+    options = _options(html)
+    assert options["group"] == "cmc"
+    assert options["group_modes"] == [
+        {"value": "type", "label": "Type"},
+        {"value": "color", "label": "Color"},
+        {"value": "cmc", "label": "Mana value"},
+        {"value": "name", "label": "Card name"},
+    ]
+    assert options["missing_cards"] == ["Foo", "Bar"]
+    # The stored formats, plus the deck's own format when no card has it (as the Edit dialog).
+    assert options["formats"] == [
+        {"value": "modern", "label": "Modern"},
+        {"value": "standard", "label": "standard"},
+    ]
+
+
+def test_an_unknown_group_mode_falls_back_to_type(client, sample_data):
+    html = client.get(f"/deck/{sample_data.deck_id}/builder?group=zzz").get_data(as_text=True)
+    assert _options(html)["group"] == "type"
+
+
+def test_the_new_deck_page_has_options_too(client, sample_data):
+    options = _options(client.get("/deck/new/builder").get_data(as_text=True))
+    assert options["group"] == "type" and options["missing_cards"] == []
+
+
+# --- Deck actions answer with the view, so the page updates in place (ticket 07) ----------
+
+
+def test_editing_the_header_answers_with_the_updated_view(client, sample_data):
+    response = client.post(
+        "/update_deck",
+        data={
+            "deck_id": sample_data.deck_id,
+            "name": "Hot Burn",
+            "description": "Fast",
+            "format": "modern",
+        },
+    )
+    assert response.status_code == 200
+    view = response.get_json()["view"]
+    assert (view["name"], view["description"], view["format"]) == ("Hot Burn", "Fast", "modern")
+    assert view["main_total"] == 6  # the cards are kept
+    assert DeckBuilderView.model_validate(view).model_dump() == view
+
+
+def test_a_pasted_list_replaces_the_cards_and_answers_with_the_view(client, sample_data, scryfall):
+    response = client.post(
+        "/update_deck",
+        data={
+            "deck_id": sample_data.deck_id,
+            "name": "Test Burn",
+            "format": "standard",
+            "main_deck_text": "// Main deck\n3 Tide Caller (XYZ) 17\n1 Nowhere Card",
+            "sideboard_text": "2 Ember Bolt",
+        },
+    )
+    answer = response.get_json()
+    assert answer["missing_cards"] == ["Nowhere Card"]
+    view = answer["view"]
+    assert [(r["name"], r["quantity"]) for r in view["main"]] == [("Tide Caller", 3)]
+    assert [(r["name"], r["quantity"]) for r in view["sideboard"]] == [("Ember Bolt", 2)]
+
+
+def test_emptying_a_deck_answers_with_the_empty_view(client, sample_data):
+    response = client.post(f"/deck/{sample_data.deck_id}/clear")
+    assert response.status_code == 200
+    view = response.get_json()["view"]
+    assert view["main"] == [] and view["sideboard"] == [] and view["name"] == "Test Burn"
+
+
+def test_a_pasted_list_replaces_a_drafts_lines(client, sample_data):
+    response = client.post(
+        "/api/deck/draft_view",
+        json={
+            "cards": [{"name": "Steel Guardian", "quantity": 2}],
+            "paste": {
+                "main_deck_text": "// Main deck\n4 Ember Bolt (TST) 1\n1 Nowhere Card",
+                "sideboard_text": "2 Tide Caller",
+            },
+        },
+    )
+    assert response.status_code == 200
+    answer = response.get_json()
+    assert answer["cards"] == [
+        {"name": "Ember Bolt", "quantity": 4, "is_sideboard": False},
+        {"name": "Nowhere Card", "quantity": 1, "is_sideboard": False},
+        {"name": "Tide Caller", "quantity": 2, "is_sideboard": True},
+    ]
+    # Unknown names stay until Save, which reports them; the view says "not found".
+    assert answer["view"]["ownership"]["not_found"] == ["Nowhere Card"]
+
+
+def test_a_draft_cannot_take_a_paste_and_a_change_at_once(client, sample_data):
+    response = client.post(
+        "/api/deck/draft_view",
+        json={
+            "paste": {"main_deck_text": "1 Ember Bolt"},
+            "change": {"name": "Ember Bolt", "quantity": 1},
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_pasting_into_another_users_deck_is_404_and_changes_nothing(client, seed, sample_data, db):
+    client.login_as(seed.user("intruder"))
+    response = client.post(
+        "/update_deck",
+        data={"deck_id": sample_data.deck_id, "name": "Mine", "main_deck_text": "1 Tide Caller"},
+    )
+    assert response.status_code == 404 and "view" not in response.get_json()
+    rows = db.execute(
+        "SELECT card_name, quantity FROM deck_cards WHERE deck_id = ? ORDER BY card_name",
+        (sample_data.deck_id,),
+    ).fetchall()
+    assert [tuple(r) for r in rows] == [
+        ("Ember Bolt", 4),
+        ("Steel Guardian", 1),
+        ("Tide Caller", 2),
+    ]
+
+
 # --- The bundle (ADR 0009, sections 3 and 7) ------------------------------------------------
 
 ROOT = Path(__file__).resolve().parents[2]

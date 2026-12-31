@@ -70,6 +70,32 @@ class World:
             )
             conn.commit()
 
+    def scryfall_offline(self):
+        """Make every Scryfall API call answer 404 in-process, so a check never reaches it."""
+        from magic_collector.integrations import scryfall as scryfall_client
+
+        class NotFound:
+            status_code = 404
+            headers: dict = {}
+
+            def json(self):
+                return {"object": "error"}
+
+            def raise_for_status(self):
+                raise scryfall_client.requests.HTTPError("HTTP 404", response=self)
+
+        scryfall_client.requests.request = lambda *a, **k: NotFound()
+        scryfall_client._limiter = scryfall_client.RateLimiter(sleep=lambda s: None)
+
+    def add_deck_row(self, deck_id, name, quantity, is_sideboard=False):
+        """Put a row in a seeded deck (a name need not be in the catalog)."""
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute(
+                "INSERT INTO deck_cards (deck_id, card_name, quantity, is_sideboard) VALUES (?, ?, ?, ?)",
+                (deck_id, name, quantity, int(is_sideboard)),
+            )
+            conn.commit()
+
     def own(self, card_id, quantity):
         """Put copies of a seeded card (c1..c4) in the local user's collection."""
         with closing(sqlite3.connect(self.db_path)) as conn:
@@ -78,6 +104,12 @@ class World:
                 "INSERT INTO user_collection (card_id, quantity, owner_id) VALUES (?, ?, ?)",
                 (card_id, quantity, owner),
             )
+            conn.commit()
+
+    def execute(self, sql, *args):
+        """Change the check's database (set-up only)."""
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute(sql, args)
             conn.commit()
 
     def query(self, sql, *args):

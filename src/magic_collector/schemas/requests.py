@@ -645,6 +645,15 @@ class DraftDeckRequest(BaseModel):
         return [] if value is None else value
 
 
+class DraftPaste(BaseModel):
+    """A pasted deck list for an unsaved deck: it replaces the deck's lines."""
+
+    model_config = ConfigDict(frozen=True)
+
+    main_deck_text: str = Field(default="", max_length=200_000)
+    sideboard_text: str = Field(default="", max_length=200_000)
+
+
 class DraftViewRequest(BaseModel):
     """``POST /api/deck/draft_view``: the lines of an unsaved deck, and one change to apply."""
 
@@ -652,10 +661,18 @@ class DraftViewRequest(BaseModel):
 
     name: str = Field(default="Untitled deck", max_length=200)
     format: str = Field(default="", max_length=100)
+    description: str = Field(default="", max_length=5000)
     cards: list[DeckLine] = Field(default_factory=list, max_length=MAX_DECK_ROWS)
     change: DeckCardChange | None = None
+    paste: DraftPaste | None = None
 
-    _clean = field_validator("format", mode="before")(_strip)
+    _clean = field_validator("format", "description", mode="before")(_strip)
+
+    @model_validator(mode="after")
+    def _one_edit(self) -> "DraftViewRequest":
+        if self.change is not None and self.paste is not None:
+            raise ValueError("send a change or a pasted list, not both")
+        return self
 
     @field_validator("name", mode="before")
     @classmethod

@@ -415,6 +415,97 @@ def deck_curve(rows: Iterable[Row]) -> list[CurveBucket]:
     ]
 
 
+OwnStatus = Literal["owned", "partial", "missing", "not_found"]
+
+
+class DeckOwnership(TypedDict):
+    """How much of a deck the owner has (checklist 4.2, fixed per the 4.5 decision)."""
+
+    owned_copies: int
+    total_copies: int
+    pct: float
+    short: list[str]
+    not_found: list[str]
+    status: dict[str, OwnStatus]
+
+
+def deck_ownership(rows: Iterable[Row]) -> DeckOwnership:
+    """Ownership of a deck, per card name across both zones.
+
+    A card is owned when the collection has at least as many copies as the deck
+    holds in total (main deck and sideboard together).
+
+    Args:
+        rows: Deck rows with ``name``, ``quantity``, ``in_collection`` (copies
+            owned of that name) and ``missing`` (not in the card catalog).
+
+    Returns:
+        Copies owned (capped per name at the copies needed) of all copies, the
+        percentage, the known cards you own fewer copies of (``short``), the
+        names not in the catalog (``not_found``), and a status per name, in
+        first-seen order.
+    """
+    needed: dict[str, int] = {}
+    owned: dict[str, int] = {}
+    unknown: set[str] = set()
+    for row in rows:
+        name = row["name"]
+        if not name:
+            continue
+        needed[name] = needed.get(name, 0) + row["quantity"]
+        owned[name] = row["in_collection"]
+        if row["missing"]:
+            unknown.add(name)
+    status: dict[str, OwnStatus] = {}
+    for name, count in needed.items():
+        if name in unknown:
+            status[name] = "not_found"
+        elif owned[name] >= count:
+            status[name] = "owned"
+        else:
+            status[name] = "partial" if owned[name] > 0 else "missing"
+    owned_copies = sum(min(owned[n], c) for n, c in needed.items() if n not in unknown)
+    total = sum(needed.values())
+    return {
+        "owned_copies": owned_copies,
+        "total_copies": total,
+        "pct": owned_copies / total * 100 if total else 0,
+        "short": [n for n, st in status.items() if st in ("partial", "missing")],
+        "not_found": [n for n, st in status.items() if st == "not_found"],
+        "status": status,
+    }
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def deck_checks(ownership: DeckOwnership, *, unique: int, colors: str) -> list[str]:
+    """The builder's "Checks" lines: size, colours and ownership.
+
+    Args:
+        ownership: The deck's ownership (``deck_ownership``).
+        unique: The number of distinct card names.
+        colors: The deck's WUBRG colour letters, in order.
+
+    Returns:
+        "N cards · U unique", the colours, then "All cards owned" or how many
+        cards are short in the collection and how many were not found.
+    """
+    lines = [
+        f"{ownership['total_copies']} cards · {unique} unique",
+        f"Colors: {' · '.join(colors)}" if colors else "Colorless deck",
+    ]
+    short, not_found = len(ownership["short"]), len(ownership["not_found"])
+    if not short and not not_found:
+        lines.append("All cards owned")
+    if short:
+        lines.append(f"{_count(short, 'card')} short in your collection")
+    if not_found:
+        lines.append(f"{_count(not_found, 'card')} not found")
+    return lines
+
+
 UNTITLED_DECK_NAME = "Untitled deck"
 
 #: The most copies one deck row holds; the request schemas use the same limit.

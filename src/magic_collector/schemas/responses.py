@@ -1,6 +1,6 @@
 """Response schemas: JSON bodies are built from these, never from ad-hoc dicts."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -270,15 +270,6 @@ class SelectionResultResponse(BaseModel):
 # --- Decks ------------------------------------------------------------------------------------------
 
 
-class DeckSavedResponse(BaseModel):
-    """A deck was created or updated."""
-
-    success: bool = True
-    message: str
-    deck_id: int | None = None
-    missing_cards: list[str] = []
-
-
 # --- The deck builder view (ADR 0009) ---------------------------------------------------------
 
 
@@ -291,6 +282,51 @@ class DeckBuilderRow(BaseModel):
     type_line: str
     price: float | None
     line_value: float
+    own: int
+    """Copies of this name in the collection (both zones share them)."""
+    status: Literal["owned", "partial", "missing", "not_found"]
+    """``domain/deck_rules.deck_ownership``: owned when the collection holds every copy
+    of the name in the deck, across both zones; not_found when the catalog lacks it."""
+
+
+class DeckBuilderGroup(BaseModel):
+    """One titled group of a zone's rows, by the names of its rows (in order)."""
+
+    title: str
+    names: list[str]
+
+
+class DeckBuilderZoneGroups(BaseModel):
+    """The groups of both zones for one group mode."""
+
+    main: list[DeckBuilderGroup]
+    sideboard: list[DeckBuilderGroup]
+
+
+class DeckBuilderCurveBar(BaseModel):
+    """One bar of the mana curve (main deck copies by mana value)."""
+
+    label: str
+    count: int
+    pct: int
+
+
+class DeckBuilderOwnership(BaseModel):
+    """The ownership block: copies owned of all copies, and the cards that are short."""
+
+    owned_copies: int
+    total_copies: int
+    pct: float
+    short: list[str]
+    not_found: list[str]
+
+
+class DeckBuilderCover(BaseModel):
+    """The deck's cover image; ``credit`` is set when it came from a card (C9)."""
+
+    url: str
+    is_full_card: bool
+    credit: str | None
 
 
 class DeckBuilderView(BaseModel):
@@ -311,6 +347,33 @@ class DeckBuilderView(BaseModel):
     total_cards: int
     value: float
     currency_symbol: str
+    description: str
+    cover: DeckBuilderCover | None
+    colors: list[str]
+    groups: dict[str, DeckBuilderZoneGroups]
+    """The groups of each mode in ``DECK_GROUP_MODES``, so switching needs no request."""
+    curve: list[DeckBuilderCurveBar]
+    ownership: DeckBuilderOwnership
+    checks: list[str]
+    warnings: list[str]
+    preview: str | None
+    """The image of the card with the most copies, else the cover."""
+
+
+class DeckBuilderOption(BaseModel):
+    """One choice of a menu: its value and its label."""
+
+    value: str
+    label: str
+
+
+class DeckBuilderOptions(BaseModel):
+    """The page's options for the builder (``deck-builder-options``), fixed for one visit."""
+
+    formats: list[DeckBuilderOption]
+    group_modes: list[DeckBuilderOption]
+    group: str
+    missing_cards: list[str]
 
 
 class DraftLine(BaseModel):
@@ -342,6 +405,24 @@ class DeckCardSavedResponse(BaseModel):
     value: float
     view: DeckBuilderView
     message: str = "Saved"
+
+
+class DeckSavedResponse(BaseModel):
+    """A deck was created or updated (``POST /update_deck``), with its builder view."""
+
+    success: bool = True
+    message: str
+    deck_id: int | None = None
+    missing_cards: list[str] = []
+    view: DeckBuilderView | None = None
+
+
+class DeckClearedResponse(BaseModel):
+    """``POST /deck/<id>/clear``: the deck is empty; its builder view."""
+
+    success: bool = True
+    message: str = "Deck emptied"
+    view: DeckBuilderView
 
 
 class DeckCollectionResponse(BaseModel):

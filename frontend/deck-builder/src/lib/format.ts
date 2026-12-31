@@ -30,3 +30,29 @@ export function deckMetaLine(format: string, totalCards: number, symbol: string,
     const parts = [format, `${totalCards} cards`, value ? formatMoney(symbol, value) : ''];
     return parts.filter((part) => part !== '').join(' · ');
 }
+
+/** How a deck row's ownership reads (checklist 2.2); the status is the server's. */
+export function rowOwnLabel(status: 'owned' | 'partial' | 'missing' | 'not_found', own: number): string {
+    switch (status) {
+        case 'owned':
+            return 'Owned';
+        case 'partial':
+            return `Have ${own}`;
+        case 'missing':
+            return 'Missing';
+        case 'not_found':
+            return 'Not found';
+    }
+}
+
+/** The colour pips of the header, one Scryfall symbol per WUBRG letter. */
+export function colorSymbols(letters: string[]): ManaSymbol[] {
+    return letters.map((text) => ({ text, src: `${SYMBOL_BASE}${text}.svg` }));
+}
+
+/** The banner for cards a pasted list could not find (checklist 1.6); null for none. */
+export function missingCardsMessage(names: string[]): string | null {
+    if (names.length === 0) return null;
+    const cards = names.length === 1 ? '1 card' : `${names.length} cards`;
+    return `${cards} couldn't be found: ${names.join(', ')}`;
+}

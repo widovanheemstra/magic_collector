@@ -18,6 +18,25 @@ def test_decklist_unicode_digit_is_part_of_the_name():
     assert parse_decklist_text("² Bolt") == [{"name": "² Bolt", "quantity": 1}]
 
 
+def test_decklist_skips_comment_lines_like_an_exported_list():
+    text = "// Test Burn\n\n// Main deck\n4 Ember Bolt\n\n// Sideboard\n1 Steel Guardian"
+    assert parse_decklist_text(text) == [
+        {"name": "Ember Bolt", "quantity": 4},
+        {"name": "Steel Guardian", "quantity": 1},
+    ]
+
+
+def test_decklist_ignores_a_set_code_and_collector_number():
+    assert parse_decklist_text("4 Ember Bolt (TST) 12\n2 Tide Caller (XYZ)") == [
+        {"name": "Ember Bolt", "quantity": 4},
+        {"name": "Tide Caller", "quantity": 2},
+    ]
+    # A name with words in brackets is a name, not a printing.
+    assert parse_decklist_text("1 B.F.M. (Big Furry Monster)") == [
+        {"name": "B.F.M. (Big Furry Monster)", "quantity": 1}
+    ]
+
+
 def test_bulk_line_full_syntax():
     assert parse_bulk_add_line("3 Lightning Bolt (m10) 146 *F*") == {
         "quantity": 3,
