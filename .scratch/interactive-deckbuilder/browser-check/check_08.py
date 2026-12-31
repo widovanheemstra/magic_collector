@@ -93,8 +93,13 @@ with sync_playwright() as p:
     builder("New deck tile", r"/deck/new$", "Untitled deck", rows=False)
     spa("New deck tile")
 
-    page.goto(f"{BASE}/deck/1/edit")
-    builder("/deck/1/edit", r"/deck/1$", "Test Burn")
+    # Chromium follows a redirect that page.route fulfilled outside the routing (a real
+    # DNS lookup of mc.test), so the redirect is checked in-process and its target opened.
+    moved = world.client.get("/deck/1/edit")
+    target = moved.headers.get("Location", "")
+    r.check(moved.status_code == 302 and target == "/deck/1", f"/deck/1/edit redirects ({target})")
+    page.goto(f"{BASE}{target}")
+    builder("/deck/1/edit's target", r"/deck/1$", "Test Burn")
 
     page.goto(f"{BASE}/card/c1?from=deck&deck_id=1")
     page.evaluate("window.__mcSpaMarker = 1")
