@@ -41,3 +41,17 @@ export async function postJson<T>(
     if (failed) throw new RequestFailed(failureMessage(answer, fallback));
     return answer as T;
 }
+
+/** GET a JSON answer; throws RequestFailed on any failure (an abort is rethrown as is). */
+export async function getJson<T>(url: string, signal: AbortSignal, fallback: string): Promise<T> {
+    let response: Response;
+    try {
+        response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+    } catch (error) {
+        if (signal.aborted) throw error;
+        throw new RequestFailed(fallback);
+    }
+    const answer: unknown = await response.json().catch(() => null);
+    if (!response.ok || answer === null) throw new RequestFailed(failureMessage(answer, fallback));
+    return answer as T;
+}

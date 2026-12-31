@@ -119,3 +119,5 @@ Taken during ticket 05 (2026-12-31). The new builder follows these instead of th
 | 2.10, 2.11 | **Fixed.** No reload after a change; the header line, tabs and rows follow the server's answer. |
 | 1.5, 2.7, 5.1, 5.2, 5.4 | **A saved deck is never unsaved.** Card changes and the inline rename are stored at once (`/api/deck/<id>/rename` on Enter or blur), the status says "Saved", there is no Save button, and the leave guard only guards a new deck. |
 | 2.8 | **Errors inline.** The server's message (or "Change failed, try again." on a network error) shows in a status line above the list; no `alert()`, no reload. |
+| 3.4 | **Adds one copy** (ticket 06). **+ Main** / **+ Side** add 1 to the row (4 → 5) or start it at 1, on a saved and a new deck, and the deck updates in place with no reload. Sent as `add: true` on `POST /deck/<id>/cards` and `/api/deck/draft_view`. |
+| 3.6 | **Fixed** (ticket 06). The autocomplete asks `/api/card_names?q=<typed text>`, so it offers names. |

@@ -70,6 +70,16 @@ class World:
             )
             conn.commit()
 
+    def own(self, card_id, quantity):
+        """Put copies of a seeded card (c1..c4) in the local user's collection."""
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            owner = conn.execute("SELECT id FROM users").fetchone()[0]
+            conn.execute(
+                "INSERT INTO user_collection (card_id, quantity, owner_id) VALUES (?, ?, ?)",
+                (card_id, quantity, owner),
+            )
+            conn.commit()
+
     def query(self, sql, *args):
         """Rows of a read-only query on the check's database."""
         with closing(sqlite3.connect(self.db_path)) as conn:

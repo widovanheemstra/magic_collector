@@ -239,7 +239,8 @@ def warnings_for(
     return deck_warnings(format_name, main_cards, side_cards, info)
 
 
-def _set_picker(session: Session, *, owner: int | None) -> list[dict[str, Any]]:
+def set_picker(session: Session, *, owner: int | None) -> list[dict[str, Any]]:
+    """The sets of the advanced-search form's set picker, with whether the owner has cards."""
     return [
         {"code": code, "name": name, "owned": owned}
         for code, name, owned in search_repo.set_picker_rows(session, owner=owner)
@@ -329,7 +330,7 @@ def deck_page(
     return {
         "deck": deck_data,
         "missing_cards": missing,
-        "all_sets": _set_picker(session, owner=owner),
+        "all_sets": set_picker(session, owner=owner),
     }
 
 
@@ -364,7 +365,7 @@ def new_deck_page(session: Session, *, owner: int | None) -> dict[str, Any]:
         "is_new": True,
         **_empty_checks("type"),
     }
-    return {"deck": deck_data, "missing_cards": [], "all_sets": _set_picker(session, owner=owner)}
+    return {"deck": deck_data, "missing_cards": [], "all_sets": set_picker(session, owner=owner)}
 
 
 def warnings_preview(
@@ -458,7 +459,12 @@ def draft_view(
         merged = clean_deck_lines(lines)
     else:
         merged = apply_card_change(
-            lines, change.name, change.quantity, change.is_sideboard, move=change.move
+            lines,
+            change.name,
+            change.quantity,
+            change.is_sideboard,
+            move=change.move,
+            add=change.add,
         )
     totals: dict[str, int] = {}
     for name, q, _side in merged:

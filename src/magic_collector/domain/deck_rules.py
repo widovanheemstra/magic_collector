@@ -483,13 +483,14 @@ def apply_card_change(
     is_sideboard: bool,
     *,
     move: bool,
+    add: bool = False,
 ) -> list[tuple[str, int, bool]]:
     """Apply one row change to the card lines of an unsaved deck.
 
     The same rule ``services/decks.set_card`` applies to a stored deck: a
     quantity of 0 or less removes the row, any other quantity sets it (a new
-    card gets a row at the end), and ``move`` also drops the card from the
-    other zone. Names are normalized and duplicate lines merged first; lines
+    card gets a row at the end), ``add`` puts the copies on top of the row, and
+    ``move`` also drops the card from the other zone. Names are normalized and duplicate lines merged first; lines
     with no copies are dropped.
 
     Args:
@@ -498,13 +499,16 @@ def apply_card_change(
         quantity: The row's new quantity.
         is_sideboard: The zone of the row that changes.
         move: Whether the card moves here from the other zone.
+        add: Whether ``quantity`` copies go on top of the row instead of replacing it.
 
     Returns:
         The new lines, in their old order.
     """
     rows = {(line_name, side): q for line_name, q, side in clean_deck_lines(lines)}
     key = (normalize_card_name(name) or "", is_sideboard)
-    if quantity <= 0:
+    if add:
+        rows[key] = rows.get(key, 0) + quantity
+    elif quantity <= 0:
         rows.pop(key, None)
     else:
         rows[key] = quantity

@@ -8,6 +8,7 @@
 <script lang="ts">
     import { onDestroy } from 'svelte';
 
+    import AddPanel from './AddPanel.svelte';
     import DeckTitle from './DeckTitle.svelte';
     import ZoneList from './ZoneList.svelte';
     import type {
@@ -20,11 +21,12 @@
         DraftSavedResponse,
         DraftViewResponse,
     } from './lib/api.ts';
-    import { rowChange, type RowAction } from './lib/changes.ts';
+    import type { BuilderLink } from './lib/builder-link.svelte.ts';
+    import { addChange, rowChange, type RowAction } from './lib/changes.ts';
     import { deckMetaLine } from './lib/format.ts';
     import { postJson, RequestFailed } from './lib/requests.ts';
 
-    let { view: initial }: { view: DeckBuilderView } = $props();
+    let { view: initial, link }: { view: DeckBuilderView; link: BuilderLink } = $props();
 
     // svelte-ignore state_referenced_locally (the page data is read once, at mount)
     let view: DeckBuilderView = $state(initial);
@@ -96,6 +98,19 @@
         const change = rowChange(row, isSideboard, action);
         if (change !== null) void applyChange(change);
     }
+
+    /** "+ Main" / "+ Side" from either search: one copy more (checklist 3.4 decision). */
+    function addCard(name: string, isSideboard: boolean): Promise<boolean> {
+        return applyChange(addChange(name, isSideboard));
+    }
+
+    // The advanced-search results live in the modal, outside this component.
+    // svelte-ignore state_referenced_locally (link is created once, in main.ts)
+    link.add = addCard;
+    $effect(() => {
+        link.busy = busy;
+        link.notice = notice;
+    });
 
     function rename(name: string): void {
         const deckId = view.id;
@@ -193,7 +208,9 @@
     </div>
 {/if}
 
-<div class="mc-db-list builder-list" aria-label="Deck list">
+<div class="mc-db-body builder-body">
+<AddPanel {busy} onadd={(name, isSideboard) => void addCard(name, isSideboard)} />
+<div class="mc-db-list" aria-label="Deck list">
     <div class="mc-db-tabs" role="tablist">
         <button
             type="button"
@@ -231,9 +248,17 @@
         />
     </div>
 </div>
+</div>
 
 <style>
-    .builder-list {
-        max-width: 48rem;
+    /* Two columns until the right column comes back (ticket 07). */
+    .builder-body {
+        grid-template-columns: 260px minmax(0, 1fr);
+    }
+
+    @media (max-width: 991.98px) {
+        .builder-body {
+            grid-template-columns: 1fr;
+        }
     }
 </style>

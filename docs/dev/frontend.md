@@ -94,20 +94,25 @@ Pure helpers are exposed on `window` in the browser and on `globalThis` in Node.
 
 ## Deck builder (Svelte)
 
-The new deck builder is a Svelte 5 component in TypeScript, mounted inside a normal Jinja page ([ADR 0009](../adr/0009-svelte-deck-builder.md)). Until cut-over (ticket 08) it runs on `/deck/<id>/builder` and `/deck/new/builder`; the old builder stays on `/deck/<id>`. So far it shows the deck list and edits it: steppers, move, remove, the tabs, inline rename and Save (tickets 04 and 05).
+The new deck builder is a Svelte 5 component in TypeScript, mounted inside a normal Jinja page ([ADR 0009](../adr/0009-svelte-deck-builder.md)). Until cut-over (ticket 08) it runs on `/deck/<id>/builder` and `/deck/new/builder`; the old builder stays on `/deck/<id>`. So far it shows the deck list and edits it (steppers, move, remove, the tabs, inline rename and Save; tickets 04 and 05) and adds cards from the quick search and the advanced search (ticket 06).
 
 ```
 frontend/deck-builder/
   vite.config.mts            the build: one IIFE script + one stylesheet into static/build/
   tsconfig.json              strict; svelte-check reads it (TypeScript 7 needs the content mapper)
-  src/main.ts                mounts the component, unmounts it on mc:page-leave
+  src/main.ts                mounts the two components, unmounts them on mc:page-leave
   src/DeckBuilder.svelte     the page component: state, changes, rename, save, leave guard
+  src/AddPanel.svelte        the quick search: scope buttons, autocomplete, results
+  src/SearchResult.svelte    one quick-search result with + Main / + Side
+  src/AdvancedResults.svelte the advanced search's results, in the modal under the shared form
+  src/lib/builder-link.svelte.ts  BuilderLink: how the modal's results reach the builder
   src/ZoneList.svelte        the rows of one zone, with the row buttons
   src/DeckTitle.svelte       the deck name with inline rename
   src/lib/api.ts             the JSON from the server (mirrors DeckBuilderView in schemas/responses.py)
   src/globals.d.ts           the shared window helpers it uses (mcPageData)
   src/lib/changes.ts         the request each row button sends (the rule is the server's)
-  src/lib/requests.ts        postJson and the message a failed answer shows
+  src/lib/requests.ts        postJson, getJson and the message a failed answer shows
+  src/lib/search.ts          the search URLs, the scopes, "Have N" / "Missing", the count line
   src/lib/*.ts               pure helpers, tested in tests/js/deck-builder/
 ```
 
@@ -121,8 +126,10 @@ npm run typecheck      # also runs svelte-check over frontend/deck-builder
 - **Changes.** A row button sends one change (`lib/changes.ts`) and the component shows the view the server answers with; it never computes a quantity, total or price itself.
   - Saved deck: `POST /deck/<id>/cards` stores the change and answers with the new view; the inline rename goes to `POST /api/deck/<id>/rename` at once. A saved deck is therefore never unsaved and has no Save button (owner decision, ticket 05).
   - New deck: the component keeps the lines the server last returned. `POST /api/deck/draft_view` takes them with one change, applies the stored deck's rule (`domain/deck_rules.apply_card_change`) and answers with the new lines and their view; it stores nothing and looks names up in the local catalog only. **Save deck** posts the lines to `POST /api/deck/save_draft`, whose answer carries the stored deck's view; the URL becomes `/deck/<id>/builder`. Until then `window.mcNavigationGuard` makes `spa.js` offer Save / Cancel / Drop on leaving.
+  - Adding: **+ Main** / **+ Side** send a change with `add: true` (quantity 1), which adds one copy to the row (4 → 5) or starts it, on a saved and a new deck alike (owner decision, ticket 06). The server refuses an add with a quantity below 1 or with `move`.
   - One request runs at a time (the buttons are disabled meanwhile). A failure shows the server's `message` inline, or "Change failed, try again." for a network error; no `alert()`, no reload. The CSRF token comes from `csrf.js`, which wraps `fetch`.
-- **Mount.** The bundle is a classic script, so it runs on every visit like the other page scripts. `main.ts` reads the data with `mcPageData`, mounts the component into the root and registers one `mc:page-leave` listener that unmounts it. Listeners on `window` or `document` go through `<svelte:window>` / `<svelte:document>` or an `$effect` with a cleanup, so the unmount removes them. Requests still running are aborted on unmount (one `AbortController` per instance).
+- **Search.** The quick search (`AddPanel.svelte`) asks `GET /api/card_search?q=&scope=` 180 ms after the last key, from 2 characters, and fills the `<datalist>` from `GET /api/card_names?q=`; a newer search aborts the older one. The advanced search keeps the shared server-rendered form (`_advanced_search_form.html`) in a Bootstrap modal on the page; `AdvancedResults.svelte` takes over its submit and `mc-search-reset` events, asks `GET /api/deck_advanced_search` and shows the results below the form. Card images are shown whole, never cropped (C8).
+- **Mount.** The bundle is a classic script, so it runs on every visit like the other page scripts. `main.ts` reads the data with `mcPageData`, mounts `DeckBuilder` into the root and `AdvancedResults` into `#deckAdvancedResults`, and registers one `mc:page-leave` listener that unmounts both. They share one `BuilderLink` (`$state` fields): the builder sets `link.add` and keeps `link.busy` and `link.notice` up to date; the results call `link.add(name, isSideboard)`. Listeners on `window` or `document` go through `<svelte:window>` / `<svelte:document>` or an `$effect` with a cleanup, so the unmount removes them. Requests still running are aborted on unmount (one `AbortController` per instance).
 - **Committed output.** `uv sync` and `magic-collector serve` need no Node: the bundle is in the repo and in the wheel. After changing `frontend/`, run `npm run build` and commit `static/build/` with the source. CI rebuilds it and fails when the result differs. `.gitattributes` marks the folder as generated.
 - **No dev server.** Vite's dev server injects inline scripts and styles, which the CSP forbids. Use `build:watch`.
 - **CSP rules for components.** Component `<style>` blocks go into `deck-builder.css` (`css: 'external'`). No `style=` attribute and no `{@html}` in a component (a test checks): use a class, or `style:property={value}` for a value computed at run time. Components import no assets (a test fails on a `data:` URL in the stylesheet). `svelte/transition` and `svelte/animate` are not used yet.

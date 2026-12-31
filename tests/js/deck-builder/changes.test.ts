@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { rowChange } from '../../../frontend/deck-builder/src/lib/changes.ts';
+import { addChange, rowChange } from '../../../frontend/deck-builder/src/lib/changes.ts';
 
 const bolt = { name: 'Ember Bolt', quantity: 4 };
 
@@ -33,4 +33,11 @@ test('⇄ asks to move every copy to the other zone', () => {
         name: 'Ember Bolt', quantity: 4, is_sideboard: true, move: true,
     });
     assert.equal(rowChange(bolt, true, 'move')?.is_sideboard, false);
+});
+
+test('+ Main and + Side ask to add one copy (3.4, owner decision)', () => {
+    assert.deepEqual(addChange('Ember Bolt', false), {
+        name: 'Ember Bolt', quantity: 1, is_sideboard: false, move: false, add: true,
+    });
+    assert.equal(addChange('Ember Bolt', true).is_sideboard, true);
 });

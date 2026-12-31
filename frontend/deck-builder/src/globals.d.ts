@@ -16,5 +16,7 @@ declare global {
         /** The parsed JSON of a <script type="application/json"> block, or {} (dom-utils.js). */
         mcPageData(id: string, doc?: Document): unknown;
         mcNavigationGuard?: McNavigationGuard | null;
+        /** advanced-search.js: binds the shared advanced-search form (idempotent). */
+        mcAdvancedSearch?: { init(form: HTMLFormElement | null): void };
     }
 }

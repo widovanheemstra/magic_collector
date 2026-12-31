@@ -1,24 +1,33 @@
 /* Entry of the deck builder bundle (ADR 0009, section 5).
  *
  * The bundle is a classic IIFE script inside #spaContent, so it runs on every visit
- * (spa.js recreates page scripts after each swap). Each run mounts one component and
- * unmounts it when spa.js announces that the page is left (`mc:page-leave`).
+ * (spa.js recreates page scripts after each swap). Each run mounts the builder and the
+ * advanced-search results (in the modal, outside the builder's root) and unmounts both
+ * when spa.js announces that the page is left (`mc:page-leave`).
  */
 import { mount, unmount } from 'svelte';
 
+import AdvancedResults from './AdvancedResults.svelte';
 import DeckBuilder from './DeckBuilder.svelte';
 import type { DeckBuilderView } from './lib/api.ts';
+import { BuilderLink } from './lib/builder-link.svelte.ts';
 
 const target = document.getElementById('deckBuilderRoot');
 if (target) {
     // The server always renders the block with the page (deck_builder.html).
     const view = window.mcPageData('deck-builder-data') as DeckBuilderView;
+    const link = new BuilderLink();
     target.replaceChildren(); // drop the <noscript> fallback
-    const app = mount(DeckBuilder, { target, props: { view } });
+    const apps = [mount(DeckBuilder, { target, props: { view, link } })];
+    const results = document.getElementById('deckAdvancedResults');
+    const form = document.getElementById('deckAdvancedForm');
+    if (results && form instanceof HTMLFormElement) {
+        apps.push(mount(AdvancedResults, { target: results, props: { form, link } }));
+    }
     document.addEventListener(
         'mc:page-leave',
         () => {
-            void unmount(app);
+            for (const app of apps) void unmount(app);
         },
         { once: true },
     );

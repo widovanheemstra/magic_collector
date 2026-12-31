@@ -208,3 +208,16 @@ def test_names_are_normalized_and_merged_before_the_change():
 def test_clean_deck_lines_normalizes_merges_and_drops_lines_without_copies():
     lines = [("A-Bolt", 1, False), ("Bolt", 2, False), ("Guard", 0, True), ("", 3, False)]
     assert clean_deck_lines(lines) == [("Bolt", 3, False)]
+
+
+def test_an_add_puts_copies_on_top_of_the_row():
+    # Ticket 06, owner decision on checklist 3.4: "+ Main" adds one copy.
+    lines = [("Bolt", 4, False)]
+    assert apply_card_change(lines, "Bolt", 1, False, move=False, add=True) == [("Bolt", 5, False)]
+
+
+def test_an_add_of_a_new_card_starts_its_row():
+    assert apply_card_change([("Bolt", 4, False)], "Guard", 1, True, move=False, add=True) == [
+        ("Bolt", 4, False),
+        ("Guard", 1, True),
+    ]

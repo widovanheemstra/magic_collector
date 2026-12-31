@@ -14,3 +14,14 @@
 - [ ] Web tests cover any endpoint that was added or changed
 - [ ] Checked in a browser; `uv run pytest --cov`, ruff, mypy and the type check pass
 - [ ] Carried from ticket 05: on a **new** deck with cards from the search, +, −, ⇄ and × work through `/api/deck/draft_view`, and Save stores the cards (add this to the browser check)
+
+## Comments
+
+### 2026-12-31: implemented, browser check pending
+
+Owner decision (recorded in `checklist.md`): **+ Main** / **+ Side** add one copy and the deck updates in place (3.4). 3.6 (the empty autocomplete) is fixed.
+
+- `DeckCardChange.add` (additive, default false): `services/decks.set_card` and `domain/deck_rules.apply_card_change` add the quantity to the row instead of setting it. An add needs quantity ≥ 1 and no `move` (400). No endpoint added; the search endpoints are reused as they are. The builder pages now render the advanced-search modal with its set picker (`deck_pages.set_picker`, made public).
+- Client: `AddPanel.svelte`, `SearchResult.svelte`, `AdvancedResults.svelte` (mounted in the modal), `lib/builder-link.svelte.ts`, `lib/search.ts`, `addChange` in `lib/changes.ts`, `getJson` in `lib/requests.ts`.
+- Tests: `tests/web/test_new_deck_builder.py` (add one copy, add to the other zone, draft add, invalid add, the modal on both routes), `tests/domain/test_deck_rules.py`, `tests/js/deck-builder/search.test.ts` and `changes.test.ts`.
+- Browser: `browser-check/check_06.py` for the owner to run. It covers 3.1–3.7 and the boxes carried from ticket 05 (+, −, ⇄, × and Save with cards on a new deck). Not covered: the 180 ms debounce timing itself.

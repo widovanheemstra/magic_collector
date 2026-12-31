@@ -16,6 +16,7 @@ from pydantic import (
     ValidationError,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 
 Currency = Literal["USD", "EUR"]
@@ -583,7 +584,11 @@ class DeckIdRequest(BaseModel):
 
 
 class DeckCardChange(BaseModel):
-    """``POST /deck/<id>/cards``: set one card row of a deck (quantity 0 removes it)."""
+    """``POST /deck/<id>/cards``: set one card row of a deck (quantity 0 removes it).
+
+    ``add`` puts ``quantity`` copies on top of the row instead (the builder's
+    "+ Main" / "+ Side"); it needs at least one copy and cannot be a ``move``.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -591,8 +596,17 @@ class DeckCardChange(BaseModel):
     quantity: int = Field(default=1, le=100_000)
     is_sideboard: bool = False
     move: bool = False
+    add: bool = False
 
     _clean = field_validator("name", mode="before")(_strip)
+
+    @model_validator(mode="after")
+    def _add_needs_copies(self) -> "DeckCardChange":
+        if self.add and self.quantity < 1:
+            raise ValueError("an add needs at least one copy")
+        if self.add and self.move:
+            raise ValueError("an add cannot also be a move")
+        return self
 
 
 class DraftDeckRequest(BaseModel):

@@ -137,7 +137,8 @@ def set_card(
 ) -> DeckCardSavedResponse:
     """Set, remove or move one card row of a deck, by name.
 
-    ``quantity <= 0`` removes the row. ``move`` relocates the card to the other
+    ``quantity <= 0`` removes the row; ``add`` puts the copies on top of the
+    row instead of setting it. ``move`` relocates the card to the other
     zone: the destination row is set and the source row deleted together. A name
     not yet stored locally is fetched from Scryfall first.
     """
@@ -149,7 +150,7 @@ def set_card(
     if _sync_missing(session, [name]):
         raise ServiceError(f'"{name}" not found on Scryfall')
 
-    if change.quantity <= 0:
+    if change.quantity <= 0 and not change.add:
         repo.delete_card_row(session, deck_id, name, change.is_sideboard, owner=owner)
     else:
         row = repo.get_card_row(session, deck_id, name, change.is_sideboard, owner=owner)
@@ -157,6 +158,8 @@ def set_card(
             repo.add_cards(
                 session, deck_id, [(name, change.quantity, change.is_sideboard)], owner=owner
             )
+        elif change.add:
+            row.quantity += change.quantity
         else:
             row.quantity = change.quantity
         if change.move:

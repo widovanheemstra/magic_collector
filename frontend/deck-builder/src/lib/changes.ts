@@ -31,3 +31,8 @@ export function rowChange(
             return change(row.quantity, !isSideboard, true);
     }
 }
+
+/** "+ Main" / "+ Side" on a search result: one copy more (owner decision on checklist 3.4). */
+export function addChange(name: string, isSideboard: boolean): DeckCardChange {
+    return { name, quantity: 1, is_sideboard: isSideboard, move: false, add: true };
+}

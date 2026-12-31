@@ -136,13 +136,18 @@ def deck_view(deck_id: int) -> ResponseReturnValue:
 @bp.route("/deck/<int:deck_id>/builder")
 def deck_builder(deck_id: int) -> ResponseReturnValue:
     """The new (Svelte) deck builder, on its own route until cut-over (ADR 0009)."""
+    session = db.get_session()
     try:
         view = deck_pages.builder_view(
-            db.get_session(), deck_id, current_currency(), owner=current_owner_id()
+            session, deck_id, current_currency(), owner=current_owner_id()
         )
     except deck_pages.DeckNotFound:
         return "Deck not found", 404
-    return render_template("deck_builder.html", view=view.model_dump())
+    return render_template(
+        "deck_builder.html",
+        view=view.model_dump(),
+        all_sets=deck_pages.set_picker(session, owner=current_owner_id()),
+    )
 
 
 @bp.route("/deck/<int:deck_id>/edit")
@@ -162,7 +167,11 @@ def deck_new() -> ResponseReturnValue:
 def deck_builder_new() -> ResponseReturnValue:
     """The new (Svelte) deck builder for an unsaved deck (not stored until saved)."""
     view = deck_pages.new_builder_view(current_currency())
-    return render_template("deck_builder.html", view=view.model_dump())
+    return render_template(
+        "deck_builder.html",
+        view=view.model_dump(),
+        all_sets=deck_pages.set_picker(db.get_session(), owner=current_owner_id()),
+    )
 
 
 @bp.route("/deck/<int:deck_id>/cards", methods=["POST"])

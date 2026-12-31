@@ -34,6 +34,8 @@ export interface DeckCardChange {
     quantity: number;
     is_sideboard: boolean;
     move: boolean;
+    /** Put `quantity` copies on top of the row instead of setting it. */
+    add?: boolean;
 }
 
 /** One line of an unsaved deck, as the server keeps it (DraftLine). */
@@ -70,4 +72,43 @@ export interface DraftSavedResponse {
 export interface DeckRenamedResponse {
     success: true;
     name: string;
+}
+
+/** GET /api/card_search (CardPickerResponse / PickerResult). */
+export interface PickerResult {
+    name: string | null;
+    mana_cost: string;
+    type_line: string;
+    own: number;
+    price: number | null;
+    image: string | null;
+    art_crop: string | null;
+}
+
+export interface CardPickerResponse {
+    results: PickerResult[];
+}
+
+/** GET /api/card_names (NamesResponse). */
+export interface NamesResponse {
+    names: string[];
+}
+
+/** GET /api/deck_advanced_search (DeckSearchResponse / DeckSearchResult). */
+export interface DeckSearchResult {
+    id: string;
+    name: string;
+    mana_cost: string;
+    type_line: string;
+    oracle_text: string;
+    abilities: string[];
+    own: number;
+    price: number | null;
+    image: string | null;
+}
+
+export interface DeckSearchResponse {
+    results: DeckSearchResult[];
+    total_results: number;
+    engine: string;
 }

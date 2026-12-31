@@ -11,6 +11,25 @@
 <div id="deckBuilderRoot" class="mc-deck-builder">
     <noscript><p class="mc-muted">The deck builder needs JavaScript.</p></noscript>
 </div>
+{# The shared advanced-search form (_advanced_search_form.html) stays server-rendered;
+   a second component (AdvancedResults.svelte) mounts in #deckAdvancedResults and
+   handles its submit and reset. #}
+<div class="modal fade" id="deckAdvancedSearchModal" tabindex="-1" aria-labelledby="deckAdvancedSearchTitle">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content rounded-0">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title" id="deckAdvancedSearchTitle">Advanced search</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        {% set search_action = url_for('decks.deck_advanced_search_api') %}
+        {% set form_id = 'deckAdvancedForm' %}
+        {% include "_advanced_search_form.html" %}
+        <div id="deckAdvancedResults"></div>
+      </div>
+    </div>
+  </div>
+</div>
 <script type="application/json" id="deck-builder-data">{{ view|tojson }}</script>
 <script defer src="{{ url_for('static', filename='build/deck-builder.js') }}"></script>
 {% endblock %}

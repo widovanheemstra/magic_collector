@@ -226,3 +226,59 @@ def test_saving_a_draft_answers_with_the_stored_decks_view(client, sample_data):
     assert view["id"] == answer["deck_id"] and view["is_new"] is False
     assert view["name"] == "Saved draft"
     assert (view["main_total"], view["side_total"], view["value"]) == (4, 1, 4.0)
+
+
+# --- Adding from the search: one copy more (ticket 06, checklist 3.4 decision) ----------------
+
+
+def test_adding_a_card_already_in_the_deck_adds_one_copy(client, sample_data, db):
+    response = client.post(
+        f"/deck/{sample_data.deck_id}/cards",
+        json={"name": "Ember Bolt", "quantity": 1, "add": True},
+    )
+    view = response.get_json()["view"]
+    assert _by_name(view["main"])["Ember Bolt"]["quantity"] == 5
+    assert view["main_total"] == 7
+
+
+def test_adding_a_card_to_the_other_zone_starts_a_row_there(client, sample_data):
+    response = client.post(
+        f"/deck/{sample_data.deck_id}/cards",
+        json={"name": "Steel Guardian", "quantity": 1, "is_sideboard": False, "add": True},
+    )
+    view = response.get_json()["view"]
+    assert _by_name(view["main"])["Steel Guardian"]["quantity"] == 1
+    assert _by_name(view["sideboard"])["Steel Guardian"]["quantity"] == 1
+
+
+def test_adding_to_a_draft_adds_one_copy(client, sample_data):
+    answer = _draft(client, name="Ember Bolt", quantity=1, add=True).get_json()
+    assert answer["cards"][0] == {"name": "Ember Bolt", "quantity": 5, "is_sideboard": False}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"name": "Ember Bolt", "quantity": 0, "add": True},
+        {"name": "Ember Bolt", "quantity": 1, "add": True, "move": True},
+    ],
+)
+def test_an_add_needs_copies_and_cannot_be_a_move(client, sample_data, db, change):
+    response = client.post(f"/deck/{sample_data.deck_id}/cards", json=change)
+    assert response.status_code == 400 and response.get_json()["success"] is False
+    rows = db.execute(
+        "SELECT quantity FROM deck_cards WHERE deck_id = ? AND card_name = 'Ember Bolt'",
+        (sample_data.deck_id,),
+    ).fetchall()
+    assert [r[0] for r in rows] == [4]
+
+
+@pytest.mark.parametrize("path", ["/deck/{id}/builder", "/deck/new/builder"])
+def test_the_page_has_the_shared_advanced_search_form_in_a_modal(client, sample_data, path):
+    html = client.get(path.format(id=sample_data.deck_id)).get_data(as_text=True)
+    assert 'id="deckAdvancedSearchModal"' in html
+    assert re.search(
+        r'<form[^>]+action="/api/deck_advanced_search"[^>]+id="deckAdvancedForm"', html
+    )
+    assert 'id="deckAdvancedResults"' in html  # the results component mounts here
+    assert 'value="tst"' in html and 'value="xyz"' in html  # the set picker lists the sets
