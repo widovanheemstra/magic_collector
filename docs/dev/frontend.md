@@ -61,7 +61,7 @@ The scripts in `<head>` without `defer` (`csrf.js`, `dom-utils.js`, `theme-init.
 
 ### The SPA router and page scripts
 
-`spa.js` catches same-origin link clicks, fetches the page, and swaps `#spaContent`. Just before the swap it dispatches `mc:page-leave` on `document`, on every SPA navigation (back and forward included); code that must clean up when its page is left listens with `{ once: true }`. Scripts in the new content do not run when set through `innerHTML`, so `runScripts()` recreates every `<script>` element (with `async = false` to keep their order). A page script therefore runs again on every visit. Write it so it can:
+`spa.js` catches same-origin link clicks, fetches the page, and swaps `#spaContent`. It first closes any open Bootstrap dialog; one that is still opening (Bootstrap ignores `hide()` during the fade-in) is closed once it is open, so no backdrop is left over the next page. Just before the swap it dispatches `mc:page-leave` on `document`, on every SPA navigation (back and forward included); code that must clean up when its page is left listens with `{ once: true }`. Scripts in the new content do not run when set through `innerHTML`, so `runScripts()` recreates every `<script>` element (with `async = false` to keep their order). A page script therefore runs again on every visit. Write it so it can:
 
 - Wrap the module in an IIFE (`(function () { ... })();`): top-level `const` and `let` live in a scope shared by all classic scripts, so a second run would throw "Identifier has already been declared".
 - Bind listeners to elements of the new content (they are new each time), or register `mcActions`, which are looked up at click time.

@@ -45,3 +45,7 @@ Kept, for the owner to confirm at the browser check (not covered by an owner dec
 - The format preview works on a new deck too (6.2 said "nothing on a new deck"). This follows the decision that a new deck gets warnings.
 - Text instead of lucide icons on the buttons.
 - `parse_decklist_text` skips `//` lines and a trailing set code for every caller: the old builder and the deck editor too. Its set-code rule is narrower than the old browser parser's, so a name like "B.F.M. (Big Furry Monster)" stays whole.
+
+### 2026-12-31: browser check, first run
+
+The owner's run of `check_07.py` passed 64 checks and found one real bug. Going back right after a dialog opened left its backdrop over the next page, and it blocked every click. `spa.js` asks Bootstrap to hide open dialogs on leaving, but Bootstrap ignores `hide()` while a dialog is still fading in. That affects every dialog in the app, the old ones too. Fix: `spa.js` closes such a dialog on `shown.bs.modal`. An earlier crash in the script was its own fault: two elements matched the "Format" label.

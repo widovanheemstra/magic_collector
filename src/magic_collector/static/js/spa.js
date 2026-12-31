@@ -58,8 +58,14 @@
         if (push === undefined) push = true;
         window.mcNavigationGuard = null;
         document.querySelectorAll('.modal.show').forEach(function(el) {
-            var m = bootstrap.Modal.getInstance(el);
-            if (m) m.hide();
+            var found = bootstrap.Modal.getInstance(el);
+            if (!found) return;
+            var m = found;
+            m.hide();
+            // Bootstrap ignores hide() while a dialog is still opening (its fade-in): close
+            // it once it is open, or its backdrop stays over the next page. A dialog that
+            // did close never fires this, and its element leaves with the page.
+            el.addEventListener('shown.bs.modal', function() { m.hide(); }, { once: true });
         });
 
         fetch(url)
