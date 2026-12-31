@@ -7,7 +7,8 @@ Run outside a sandbox that blocks Chromium (it needs macOS Mach ports):
 
 On a saved deck: ★ makes the card's art crop the cover with its artist credit, stored at
 once, with no reload; the cover's ★ is pressed; a card without an image is refused
-inline; a card not in the catalog has no ★. On a new deck there is no ★ at all.
+inline; a card not in the catalog has no ★; the cover's card is the preview whenever no row
+is hovered. On a new deck there is no ★ at all.
 """
 
 import sys
@@ -23,6 +24,12 @@ world.add_deck_row(1, "Nowhere Card", 1)  # not in the catalog
 world.execute(
     "UPDATE cards SET artist = 'Ember Artist', image_uris = ? WHERE id = 'c1'",
     '{"art_crop": "%s", "normal": "%s"}' % (ART, NORMAL),  # noqa: UP031
+)
+SPRITE_ART = "https://cards.scryfall.io/art_crop/front/0/a/0a1b2c3d-0000-4000-8000-0000000000c4.jpg"
+SPRITE = "https://cards.scryfall.io/normal/front/0/a/0a1b2c3d-0000-4000-8000-0000000000c4.jpg"
+world.execute(  # Hybrid Sprite: 1 copy, so it is never the most-copies preview
+    "UPDATE cards SET image_uris = ? WHERE id = 'c4'",
+    '{"art_crop": "%s", "normal": "%s"}' % (SPRITE_ART, SPRITE),  # noqa: UP031
 )
 r = Results()
 console = []
@@ -100,10 +107,45 @@ with sync_playwright() as p:
         "a card not in the catalog has no ★",
     )
 
+    # The cover's card is the preview whenever no row is hovered (owner request).
+    preview = page.locator(".mc-db-preview .mc-db-preview-img")
+    away = page.locator(".mc-db-title-row")
+    away.hover()
+    waits(
+        lambda: expect(preview).to_have_attribute("src", NORMAL, timeout=5000),
+        "preview: Ember Bolt (cover and most copies)",
+    )
+    star("Hybrid Sprite").click()
+    waits(
+        lambda: expect(cover).to_have_attribute("src", SPRITE_ART, timeout=5000),
+        "★ on a card with fewer copies sets the cover",
+    )
+    away.hover()
+    waits(
+        lambda: expect(preview).to_have_attribute("src", SPRITE, timeout=5000),
+        "preview: the cover's card, not the card with most copies",
+    )
+    row("Ember Bolt").hover()
+    waits(
+        lambda: expect(preview).to_have_attribute("src", NORMAL, timeout=5000),
+        "preview: a hovered row still shows its card",
+    )
+    away.hover()
+    waits(
+        lambda: expect(preview).to_have_attribute("src", SPRITE, timeout=5000),
+        "preview: leaving the rows shows the cover's card again",
+    )
+    page.reload()
+    page.wait_for_selector("#deckBuilderRoot .mc-db-row")
+    waits(
+        lambda: expect(preview).to_have_attribute("src", SPRITE, timeout=5000),
+        "preview: the cover's card after a reload",
+    )
+
     page.goto(f"{BASE}/decks")
     tile = page.locator(".mc-deck-card[href='/deck/1'] .mc-deck-cover")
     waits(
-        lambda: expect(tile).to_have_attribute("data-bg", ART, timeout=5000),
+        lambda: expect(tile).to_have_attribute("data-bg", SPRITE_ART, timeout=5000),
         "the deck list's tile shows the new cover",
     )
 

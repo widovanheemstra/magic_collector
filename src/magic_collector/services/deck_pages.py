@@ -341,7 +341,9 @@ def _assemble_view(
         if names
         else ""
     )
-    preview = deck_preview(rows, cover.url if cover else None)
+    preview = deck_preview(
+        rows, cover.url if cover else None, cover_card=cover.card_name if cover else None
+    )
     return DeckBuilderView(
         id=deck_id,
         is_new=deck_id is None,

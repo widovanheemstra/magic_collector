@@ -154,6 +154,20 @@ def test_deck_preview_is_the_image_of_the_card_with_most_copies():
     assert deck_preview(rows, "cover.jpg") == "drake.jpg"
 
 
+def test_deck_preview_is_the_cover_card_when_the_cover_came_from_a_card():
+    rows = [
+        _row("Plain Card", 4, image="plain.jpg"),
+        _row("Painted Drake", 2, image="drake.jpg"),
+    ]
+    assert deck_preview(rows, "drake-art.jpg", cover_card="Painted Drake") == "drake.jpg"
+
+
+def test_deck_preview_ignores_a_cover_card_without_an_image_or_no_longer_in_the_deck():
+    rows = [_row("Plain Card", 4, image="plain.jpg"), _row("Painted Drake", 2, image=None)]
+    assert deck_preview(rows, "art.jpg", cover_card="Painted Drake") == "plain.jpg"
+    assert deck_preview(rows, "art.jpg", cover_card="Gone Card") == "plain.jpg"
+
+
 def test_deck_preview_falls_back_to_the_cover_when_no_row_has_an_image():
     assert deck_preview([_row("Plain Card", 4, image=None)], "cover.jpg") == "cover.jpg"
     assert deck_preview([], None) is None

@@ -717,3 +717,23 @@ def test_a_cover_request_without_a_name_is_refused(client, sample_data):
     response = client.post(f"/deck/{sample_data.deck_id}/cover", json={"name": "  "})
     assert response.status_code == 400
     assert [e["field"] for e in response.get_json()["errors"]] == ["name"]
+
+
+def test_the_cover_card_is_the_default_preview(client, sample_data, db):
+    # Owner request: once a card is the cover, the preview shows it when no row is hovered.
+    tide = "https://cards.scryfall.io/normal/front/0/a/tide.jpg"
+    ember = "https://cards.scryfall.io/normal/front/0/a/ember.jpg"
+    db.execute(
+        "UPDATE cards SET image_uris = ? WHERE name = 'Tide Caller'",
+        (json.dumps({"normal": tide, "art_crop": tide.replace("normal", "art_crop")}),),
+    )
+    db.execute(
+        "UPDATE cards SET image_uris = ? WHERE name = 'Ember Bolt'",
+        (json.dumps({"normal": ember}),),
+    )
+    db.commit()
+    # Ember Bolt has the most copies (4 to 2), so it is the preview until Tide Caller is the cover.
+    assert builder_view(client, sample_data.deck_id)["preview"] == ember
+    answer = client.post(f"/deck/{sample_data.deck_id}/cover", json={"name": "Tide Caller"})
+    assert answer.get_json()["view"]["preview"] == tide
+    assert builder_view(client, sample_data.deck_id)["preview"] == tide

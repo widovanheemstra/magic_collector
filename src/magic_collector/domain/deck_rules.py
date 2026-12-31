@@ -476,19 +476,28 @@ def deck_ownership(rows: Iterable[Row]) -> DeckOwnership:
     }
 
 
-def deck_preview(rows: Iterable[Row], fallback: str | None) -> str | None:
-    """The builder's preview image: the card with the most copies, else ``fallback``.
+def deck_preview(
+    rows: Iterable[Row], fallback: str | None, *, cover_card: str | None = None
+) -> str | None:
+    """The builder's preview image: the cover's card, else the card with the most copies.
 
     Args:
-        rows: Deck rows with ``quantity`` and ``image``.
+        rows: Deck rows with ``name``, ``quantity`` and ``image``.
         fallback: The image to show when no row has one (the deck's cover).
+        cover_card: The card the cover came from, if any. Its row's image comes first
+            while the deck holds it and it has one.
 
     Returns:
         An image URL, or None.
     """
-    return next(
-        (r["image"] for r in sorted(rows, key=lambda r: -r["quantity"]) if r["image"]), fallback
-    )
+    by_copies = sorted(rows, key=lambda r: -r["quantity"])
+    if cover_card:
+        cover_image = next(
+            (r["image"] for r in by_copies if r["name"] == cover_card and r["image"]), None
+        )
+        if cover_image:
+            return cover_image
+    return next((r["image"] for r in by_copies if r["image"]), fallback)
 
 
 def _count(n: int, word: str) -> str:
