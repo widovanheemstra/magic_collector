@@ -22,6 +22,18 @@
 Owner decision (recorded in `checklist.md`): **+ Main** / **+ Side** add one copy and the deck updates in place (3.4). 3.6 (the empty autocomplete) is fixed.
 
 - `DeckCardChange.add` (additive, default false): `services/decks.set_card` and `domain/deck_rules.apply_card_change` add the quantity to the row instead of setting it. An add needs quantity ≥ 1 and no `move` (400). No endpoint added; the search endpoints are reused as they are. The builder pages now render the advanced-search modal with its set picker (`deck_pages.set_picker`, made public).
-- Client: `AddPanel.svelte`, `SearchResult.svelte`, `AdvancedResults.svelte` (mounted in the modal), `lib/builder-link.svelte.ts`, `lib/search.ts`, `addChange` in `lib/changes.ts`, `getJson` in `lib/requests.ts`.
+- Client: `AddPanel.svelte`, `SearchResult.svelte`, `AdvancedResults.svelte` (mounted in the modal), `AddButtons.svelte`, `lib/builder-link.ts`, `lib/search.ts`, `addChange` in `lib/changes.ts`, `getJson` in `lib/requests.ts`.
 - Tests: `tests/web/test_new_deck_builder.py` (add one copy, add to the other zone, draft add, invalid add, the modal on both routes), `tests/domain/test_deck_rules.py`, `tests/js/deck-builder/search.test.ts` and `changes.test.ts`.
 - Browser: `browser-check/check_06.py` for the owner to run. It covers 3.1–3.7 and the boxes carried from ticket 05 (+, −, ⇄, × and Save with cards on a new deck). Not covered: the 180 ms debounce timing itself.
+
+### 2026-12-31: review fixes
+
+Two-axis review of aad954a. Fixed:
+- an add never pushes a row past 100,000 copies (`deck_rules.added_quantity`, used by the domain and `set_card`; `MAX_ROW_QUANTITY` shared with the schemas), and in the domain an add of fewer than 1 copy changes nothing. Tests: domain plus web, with the stored rows.
+- an add failure shows only in the place where it was pressed (the modal or the notice above the list). The builder's error no longer leaks into the modal.
+- `BuilderLink` is a plain class: `busy()` is a function over the builder's state, not a copy kept up to date by an `$effect`.
+- the autocomplete names are cleared when the query gets shorter than 2 characters.
+- the shared `AddButtons.svelte` replaces two copies of the button pair. ADR 0009's route table notes `add`, and the `/api/card_names` line is updated.
+- `check_06.py` also checks the cleared names, and that leaving with the modal open leaves no backdrop.
+
+Kept: the "Added X to the main deck." line in the modal (the deck is behind the modal, so without it the user gets no feedback). The modal markup is still a copy of `deck_view.html`'s until ticket 08 removes the old builder. The hint "Or paste a list…" comes back with the paste ticket.

@@ -38,15 +38,15 @@ The layers stay **blueprint → service → repository**, and every rule stays o
 | Route | Status | Use |
 |---|---|---|
 | `GET /deck/<id>/builder`, `GET /deck/new/builder` | **new** page routes (section 6) | Jinja page with the first builder view in a `|tojson` block (`deck-builder-data`), so the first paint needs no fetch |
-| `POST /deck/<id>/cards` | reused, answer **extended** | set, remove and move rows. The answer also carries the new builder view (added fields, the old builder ignores them), so the component can show the result without a reload |
-| `POST /api/deck/draft_view` | **new** | the builder view for the rows of an unsaved new deck, which is stored nowhere. A read with a body, so it is a POST with CSRF. It looks names up in the catalog only, never calls Scryfall, caps the number of lines and has `@limits.public_api`, like the other deck read APIs. _Ticket 05:_ it also takes one row change and applies the stored deck's rule to the lines on the server (`domain/deck_rules.apply_card_change`), so no deck rule exists only in the client |
+| `POST /deck/<id>/cards` | reused, answer **extended** | set, remove and move rows. The answer also carries the new builder view (added fields, the old builder ignores them), so the component can show the result without a reload. _Ticket 06:_ a change may carry `add: true` (added field), which adds the copies to the row instead of setting it (**+ Main** / **+ Side**, owner decision on checklist 3.4); the row stays at most 100,000 |
+| `POST /api/deck/draft_view` | **new** | the builder view for the rows of an unsaved new deck, which is stored nowhere. A read with a body, so it is a POST with CSRF. It looks names up in the catalog only, never calls Scryfall, caps the number of lines and has `@limits.public_api`, like the other deck read APIs. _Ticket 05:_ it also takes one row change and applies the stored deck's rule to the lines on the server (`domain/deck_rules.apply_card_change`), so no deck rule exists only in the client. _Ticket 06:_ the change may carry `add: true` too |
 | `GET /api/deck/<id>/warnings?format=` | reused | format preview in the Edit dialog |
 | `GET /api/card_search`, `GET /api/deck_advanced_search` | reused | the add-cards search and the advanced search |
 | `POST /api/deck/save_draft`, `POST /api/deck/<id>/rename` | reused | Save, and the inline rename (stored at once, owner decision in ticket 05). _Ticket 05:_ the `save_draft` answer also carries the stored deck's builder view (added field) |
 | `POST /update_deck` | reused | Edit dialog and Paste list (form data through `fetch`, uploads through `storage/uploads.py`). It already answers JSON (`DeckSavedResponse`) |
 | `POST /deck/<id>/add_to_collection`, `POST /deck/<id>/clear`, `POST /delete_deck` | reused | deck menu |
 
-`GET /api/card_names` (autocomplete, checklist 3.6) is not used unless the owner decides to repair the autocomplete in ticket 06.
+`GET /api/card_names` (autocomplete, checklist 3.6) is reused as it is. _Ticket 06:_ the owner had the autocomplete repaired, so the builder now asks it with the typed text (`?q=`), from 2 characters.
 
 The page routes, `draft_view` and every deck route are private (login guard, not in `PUBLIC_ENDPOINTS`) and owner-scoped: another user's deck id answers like a missing deck. `GET /api/card_search` stays what it is today: public and rate-limited (`@limits.public_api`), as the search pages are (C11). Every write and `draft_view` need the CSRF token. Each body is parsed into a Pydantic schema. Errors never carry exception text. No route becomes an open card-data API (C13): the deck routes answer only about the user's own deck or draft, and the JSON read routes, `draft_view` included, are rate-limited.
 

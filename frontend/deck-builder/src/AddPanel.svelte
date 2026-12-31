@@ -51,7 +51,9 @@
     });
 
     $effect(() => {
-        return debounced(cardNamesUrl(query), async (namesUrl, signal) => {
+        const url = cardNamesUrl(query);
+        if (url === null) names = [];
+        return debounced(url, async (namesUrl, signal) => {
             try {
                 names = (await getJson<NamesResponse>(namesUrl, signal, '')).names;
             } catch {

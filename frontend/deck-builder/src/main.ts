@@ -10,7 +10,7 @@ import { mount, unmount } from 'svelte';
 import AdvancedResults from './AdvancedResults.svelte';
 import DeckBuilder from './DeckBuilder.svelte';
 import type { DeckBuilderView } from './lib/api.ts';
-import { BuilderLink } from './lib/builder-link.svelte.ts';
+import { BuilderLink } from './lib/builder-link.ts';
 
 const target = document.getElementById('deckBuilderRoot');
 if (target) {

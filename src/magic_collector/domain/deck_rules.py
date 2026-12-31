@@ -416,6 +416,24 @@ def deck_curve(rows: Iterable[Row]) -> list[CurveBucket]:
 
 
 UNTITLED_DECK_NAME = "Untitled deck"
+
+#: The most copies one deck row holds; the request schemas use the same limit.
+MAX_ROW_QUANTITY = 100_000
+
+
+def added_quantity(current: int, copies: int) -> int:
+    """The row's quantity after an add of ``copies``: never lower, never past the limit.
+
+    Args:
+        current: The row's quantity now (0 when the card has no row).
+        copies: The copies added; fewer than 1 adds nothing.
+
+    Returns:
+        The new quantity, at most ``MAX_ROW_QUANTITY``.
+    """
+    return min(current + max(copies, 0), MAX_ROW_QUANTITY)
+
+
 """The name of a new deck until the user gives it one."""
 
 
@@ -489,14 +507,16 @@ def apply_card_change(
 
     The same rule ``services/decks.set_card`` applies to a stored deck: a
     quantity of 0 or less removes the row, any other quantity sets it (a new
-    card gets a row at the end), ``add`` puts the copies on top of the row, and
-    ``move`` also drops the card from the other zone. Names are normalized and duplicate lines merged first; lines
+    card gets a row at the end), and ``move`` also drops the card from the
+    other zone. With ``add`` the copies go on top of the row instead
+    (``added_quantity``) and ``move`` is not used; the request schema refuses
+    that pair. Names are normalized and duplicate lines merged first; lines
     with no copies are dropped.
 
     Args:
         lines: The current (card name, quantity, is_sideboard) lines.
         name: The card the change is for.
-        quantity: The row's new quantity.
+        quantity: The row's new quantity, or the copies to add.
         is_sideboard: The zone of the row that changes.
         move: Whether the card moves here from the other zone.
         add: Whether ``quantity`` copies go on top of the row instead of replacing it.
@@ -507,7 +527,9 @@ def apply_card_change(
     rows = {(line_name, side): q for line_name, q, side in clean_deck_lines(lines)}
     key = (normalize_card_name(name) or "", is_sideboard)
     if add:
-        rows[key] = rows.get(key, 0) + quantity
+        new = added_quantity(rows.get(key, 0), quantity)
+        if new > 0:
+            rows[key] = new
     elif quantity <= 0:
         rows.pop(key, None)
     else:

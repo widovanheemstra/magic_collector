@@ -231,6 +231,13 @@ def test_saving_a_draft_answers_with_the_stored_decks_view(client, sample_data):
 # --- Adding from the search: one copy more (ticket 06, checklist 3.4 decision) ----------------
 
 
+def _ember_rows(db, deck_id):
+    return db.execute(
+        "SELECT quantity, is_sideboard FROM deck_cards WHERE deck_id = ? AND card_name = 'Ember Bolt'",
+        (deck_id,),
+    ).fetchall()
+
+
 def test_adding_a_card_already_in_the_deck_adds_one_copy(client, sample_data, db):
     response = client.post(
         f"/deck/{sample_data.deck_id}/cards",
@@ -239,6 +246,29 @@ def test_adding_a_card_already_in_the_deck_adds_one_copy(client, sample_data, db
     view = response.get_json()["view"]
     assert _by_name(view["main"])["Ember Bolt"]["quantity"] == 5
     assert view["main_total"] == 7
+    assert [tuple(r) for r in _ember_rows(db, sample_data.deck_id)] == [(5, 0)]
+
+
+def test_adding_stops_at_the_quantity_limit(client, sample_data, db):
+    client.post(
+        f"/deck/{sample_data.deck_id}/cards", json={"name": "Ember Bolt", "quantity": 100_000}
+    )
+    client.post(
+        f"/deck/{sample_data.deck_id}/cards",
+        json={"name": "Ember Bolt", "quantity": 5, "add": True},
+    )
+    assert [tuple(r) for r in _ember_rows(db, sample_data.deck_id)] == [(100_000, 0)]
+
+
+def test_adding_to_a_draft_stops_at_the_quantity_limit(client, sample_data):
+    response = client.post(
+        "/api/deck/draft_view",
+        json={
+            "cards": [{"name": "Ember Bolt", "quantity": 100_000}],
+            "change": {"name": "Ember Bolt", "quantity": 5, "add": True},
+        },
+    )
+    assert response.get_json()["cards"][0]["quantity"] == 100_000
 
 
 def test_adding_a_card_to_the_other_zone_starts_a_row_there(client, sample_data):
@@ -266,11 +296,7 @@ def test_adding_to_a_draft_adds_one_copy(client, sample_data):
 def test_an_add_needs_copies_and_cannot_be_a_move(client, sample_data, db, change):
     response = client.post(f"/deck/{sample_data.deck_id}/cards", json=change)
     assert response.status_code == 400 and response.get_json()["success"] is False
-    rows = db.execute(
-        "SELECT quantity FROM deck_cards WHERE deck_id = ? AND card_name = 'Ember Bolt'",
-        (sample_data.deck_id,),
-    ).fetchall()
-    assert [r[0] for r in rows] == [4]
+    assert [tuple(r) for r in _ember_rows(db, sample_data.deck_id)] == [(4, 0)]
 
 
 @pytest.mark.parametrize("path", ["/deck/{id}/builder", "/deck/new/builder"])

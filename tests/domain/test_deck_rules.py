@@ -1,6 +1,7 @@
 import json
 
 from magic_collector.domain.deck_rules import (
+    MAX_ROW_QUANTITY,
     apply_card_change,
     build_card_info,
     build_deck_rows,
@@ -220,4 +221,18 @@ def test_an_add_of_a_new_card_starts_its_row():
     assert apply_card_change([("Bolt", 4, False)], "Guard", 1, True, move=False, add=True) == [
         ("Bolt", 4, False),
         ("Guard", 1, True),
+    ]
+
+
+def test_an_add_of_no_copies_changes_nothing():
+    lines = [("Bolt", 4, False)]
+    assert apply_card_change(lines, "Bolt", 0, False, move=False, add=True) == [("Bolt", 4, False)]
+    assert apply_card_change(lines, "Bolt", -2, False, move=False, add=True) == [("Bolt", 4, False)]
+    assert apply_card_change(lines, "Guard", 0, False, move=False, add=True) == [("Bolt", 4, False)]
+
+
+def test_an_add_stops_at_the_row_limit():
+    lines = [("Bolt", MAX_ROW_QUANTITY - 1, False)]
+    assert apply_card_change(lines, "Bolt", 5, False, move=False, add=True) == [
+        ("Bolt", MAX_ROW_QUANTITY, False)
     ]

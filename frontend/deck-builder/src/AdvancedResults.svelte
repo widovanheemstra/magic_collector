@@ -4,7 +4,8 @@
      are the card's own Scryfall image, shown whole, never cropped. -->
 <script lang="ts">
     import type { DeckSearchResponse, DeckSearchResult } from './lib/api.ts';
-    import type { BuilderLink } from './lib/builder-link.svelte.ts';
+    import type { BuilderLink } from './lib/builder-link.ts';
+    import AddButtons from './AddButtons.svelte';
     import { manaSymbols } from './lib/format.ts';
     import { getJson } from './lib/requests.ts';
     import { advancedSearchUrl, ownLabel, resultCount, textLines } from './lib/search.ts';
@@ -14,6 +15,7 @@
     let results: DeckSearchResult[] | null = $state(null);
     let count = $state('');
     let failed = $state(false);
+    // The outcome of this list's last "+ Main" / "+ Side": "Added ..." or why it failed.
     let added = $state('');
 
     $effect(() => {
@@ -62,18 +64,13 @@
 
     async function add(name: string, isSideboard: boolean): Promise<void> {
         added = '';
-        if (await link.add(name, isSideboard)) {
-            added = `Added ${name} to the ${isSideboard ? 'sideboard' : 'main deck'}.`;
-        }
+        const failure = await link.add(name, isSideboard);
+        added = failure ?? `Added ${name} to the ${isSideboard ? 'sideboard' : 'main deck'}.`;
     }
 </script>
 
 <p class="mc-muted small mb-1" role="status">
-    {#if link.notice?.kind === 'error'}
-        {link.notice.text}
-    {:else}
-        {added || count}
-    {/if}
+    {added || count}
 </p>
 {#if failed}
     <p class="mc-db-results-empty">Search failed.</p>
@@ -110,22 +107,7 @@
                 {#if result.abilities.length > 0}
                     <div class="mc-adv-card-abilities">{result.abilities.join(' · ')}</div>
                 {/if}
-                <div class="mc-db-result-acts">
-                    <button
-                        type="button"
-                        class="mc-tag-btn"
-                        aria-label={`Add ${result.name} to the main deck`}
-                        disabled={link.busy}
-                        onclick={() => void add(result.name, false)}>+ Main</button
-                    >
-                    <button
-                        type="button"
-                        class="mc-tag-btn"
-                        aria-label={`Add ${result.name} to the sideboard`}
-                        disabled={link.busy}
-                        onclick={() => void add(result.name, true)}>+ Side</button
-                    >
-                </div>
+                <AddButtons name={result.name} busy={link.busy()} onadd={(name, side) => void add(name, side)} />
             </div>
         {/each}
     </div>

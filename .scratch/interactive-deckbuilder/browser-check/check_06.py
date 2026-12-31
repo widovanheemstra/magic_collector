@@ -92,6 +92,9 @@ with sync_playwright() as p:
     search.fill("E")
     page.wait_for_timeout(400)
     r.check(results.locator(".mc-db-result").count() == 0, "3.1 one character does not search")
+    r.check(
+        page.locator("#deckBuilderCardNames option").count() == 0, "3.6 no names for one character"
+    )
     search.fill("Em")
     waits(
         lambda: expect(result("Ember Bolt")).to_be_visible(timeout=5000),
@@ -106,6 +109,11 @@ with sync_playwright() as p:
         "3.6 the autocomplete offers the name (fixed)",
     )
 
+    search.fill("E")
+    waits(
+        lambda: expect(page.locator("#deckBuilderCardNames option")).to_have_count(0, timeout=5000),
+        "3.6 the names clear when the text gets shorter than 2 characters",
+    )
     search.fill("Ti")
     waits(
         lambda: expect(result("Tide Caller")).to_be_visible(timeout=5000),
@@ -243,7 +251,15 @@ with sync_playwright() as p:
         f"one request per search after the round trip ({len(advanced_requests) - before})",
     )
     r.check(modal.locator(".mc-adv-card").count() == 1, "the results show once")
-    modal.locator(".btn-close").click()
+
+    # Leaving with the modal open (history back) leaves no backdrop behind.
+    page.go_back()
+    waits(lambda: page.wait_for_url("**/decks", timeout=5000), "back with the modal open")
+    waits(
+        lambda: page.wait_for_selector(".modal-backdrop", state="detached", timeout=5000),
+        "leaving with the modal open leaves no backdrop",
+    )
+    r.check(page.locator("body.modal-open").count() == 0, "the page scrolls again after leaving")
 
     # --- A new deck: adding, then the row buttons (carried from ticket 05) ------------------
     page.goto(f"{BASE}/deck/new/builder")

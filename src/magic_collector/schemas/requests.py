@@ -19,6 +19,8 @@ from pydantic import (
     model_validator,
 )
 
+from magic_collector.domain.deck_rules import MAX_ROW_QUANTITY
+
 Currency = Literal["USD", "EUR"]
 Theme = Literal["light", "dark", "system"]
 
@@ -550,7 +552,7 @@ class DeckLine(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: str = ""
-    quantity: int = Field(default=1, le=100_000)
+    quantity: int = Field(default=1, le=MAX_ROW_QUANTITY)
     is_sideboard: bool = False
 
     _clean_name = field_validator("name", mode="before")(_strip)
@@ -593,7 +595,7 @@ class DeckCardChange(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: str = Field(min_length=1, max_length=300)
-    quantity: int = Field(default=1, le=100_000)
+    quantity: int = Field(default=1, le=MAX_ROW_QUANTITY)
     is_sideboard: bool = False
     move: bool = False
     add: bool = False

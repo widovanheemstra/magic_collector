@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from magic_collector.domain.card_images import card_id_from_image_url
 from magic_collector.domain.card_names import normalize_card_name
+from magic_collector.domain.deck_rules import added_quantity
 from magic_collector.domain.decklist import parse_decklist_text
 from magic_collector.repositories import cards as cards_repo
 from magic_collector.repositories import decks as repo
@@ -159,7 +160,7 @@ def set_card(
                 session, deck_id, [(name, change.quantity, change.is_sideboard)], owner=owner
             )
         elif change.add:
-            row.quantity += change.quantity
+            row.quantity = added_quantity(row.quantity, change.quantity)
         else:
             row.quantity = change.quantity
         if change.move:

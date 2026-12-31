@@ -21,7 +21,7 @@
         DraftSavedResponse,
         DraftViewResponse,
     } from './lib/api.ts';
-    import type { BuilderLink } from './lib/builder-link.svelte.ts';
+    import type { BuilderLink } from './lib/builder-link.ts';
     import { addChange, rowChange, type RowAction } from './lib/changes.ts';
     import { deckMetaLine } from './lib/format.ts';
     import { postJson, RequestFailed } from './lib/requests.ts';
@@ -100,17 +100,14 @@
     }
 
     /** "+ Main" / "+ Side" from either search: one copy more (checklist 3.4 decision). */
-    function addCard(name: string, isSideboard: boolean): Promise<boolean> {
-        return applyChange(addChange(name, isSideboard));
+    async function addCard(name: string, isSideboard: boolean): Promise<string | null> {
+        if (await applyChange(addChange(name, isSideboard))) return null;
+        return notice?.text ?? CHANGE_FAILED;
     }
 
     // The advanced-search results live in the modal, outside this component.
     // svelte-ignore state_referenced_locally (link is created once, in main.ts)
-    link.add = addCard;
-    $effect(() => {
-        link.busy = busy;
-        link.notice = notice;
-    });
+    Object.assign(link, { add: addCard, busy: () => busy });
 
     function rename(name: string): void {
         const deckId = view.id;

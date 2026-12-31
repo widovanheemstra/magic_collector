@@ -2,6 +2,7 @@
      own, and "+ Main" / "+ Side". The image is the card's own Scryfall image, shown whole
      (object-fit: contain, app.css), never cropped. -->
 <script lang="ts">
+    import AddButtons from './AddButtons.svelte';
     import type { PickerResult } from './lib/api.ts';
     import { manaSymbols } from './lib/format.ts';
     import { ownLabel } from './lib/search.ts';
@@ -15,8 +16,6 @@
         busy: boolean;
         onadd: (name: string, isSideboard: boolean) => void;
     } = $props();
-
-    const name = $derived(result.name);
 </script>
 
 <div class="mc-db-result">
@@ -36,22 +35,7 @@
         </div>
         <span class="mc-db-result-own">{ownLabel(result.own)}</span>
     </div>
-    {#if name}
-        <div class="mc-db-result-acts">
-            <button
-                type="button"
-                class="mc-tag-btn"
-                aria-label={`Add ${name} to the main deck`}
-                disabled={busy}
-                onclick={() => onadd(name, false)}>+ Main</button
-            >
-            <button
-                type="button"
-                class="mc-tag-btn"
-                aria-label={`Add ${name} to the sideboard`}
-                disabled={busy}
-                onclick={() => onadd(name, true)}>+ Side</button
-            >
-        </div>
+    {#if result.name !== null}
+        <AddButtons name={result.name} {busy} {onadd} />
     {/if}
 </div>
