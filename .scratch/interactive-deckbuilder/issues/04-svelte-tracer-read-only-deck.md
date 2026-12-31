@@ -11,11 +11,11 @@ Spec: `../spec.md` (Part 2). Decisions: the ADR from ticket 03.
 
 **Blocked by:** 01 (Type-check every app script with tsc), 02 (Deck builder behaviour checklist), 03 (ADR: Svelte deck builder)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] The new route shows the main and sideboard lists with totals and prices for a saved deck and for a new deck
 - [x] The route is private, and another user's deck id answers like a missing deck (web tests, including the auth and ownership tests)
-- [ ] It mounts and unmounts correctly with SPA navigation (checked in a browser)
+- [x] It mounts and unmounts correctly with SPA navigation (checked in a browser)
 - [x] The inline-JS test, the CSP and the static-image test still pass; `uv run pytest --cov`, ruff, mypy and the type check pass
 - [x] `docs/dev/frontend.md` describes the build and the mount
 
@@ -28,3 +28,7 @@ Spec: `../spec.md` (Part 2). Decisions: the ADR from ticket 03.
 - `svelte-check` works with TypeScript 7.1.2 through `@sveltejs/ts-content-mapper` (official, MIT); no second TypeScript needed (ADR 0009 note added).
 - `spa.js` dispatches `mc:page-leave` before every swap; `main.ts` unmounts on it.
 - **Not verified in a browser.** The agent sandbox refuses port binding and Chromium's Mach ports. `browser-check/check_04.py` does the check without a port (the Flask app answers in-process): it checks the rows, prices, tabs, mana symbols, the new deck, five SPA round trips (one instance mounted, `document` listener count stable, no `mc:page-leave` listener left after leaving) and the console for CSP violations. The mount/unmount box stays open until it passes.
+
+### 2026-12-31: browser check passed
+
+The owner ran `browser-check/check_04.py` outside the sandbox: `PROBLEMS: none`. Rows, prices, tabs, mana symbols and the meta line are right. On five SPA round trips and on history back/forward, each swap was an SPA navigation, the old root was emptied by unmount, and the `document` listener count stayed at 28. The new deck page and the console (no CSP violations, no errors) are clean too. The first run found the meta line spacing bug (fixed in e4e2e05). Still to see: the first CI run on Linux (lockfile, build reproducibility).
