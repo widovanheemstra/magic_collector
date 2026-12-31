@@ -11,6 +11,7 @@ from magic_collector.schemas.requests import (
     DeckIdRequest,
     DeckRename,
     DraftDeckRequest,
+    DraftViewRequest,
     SearchQuery,
     UpdateDeckForm,
 )
@@ -201,9 +202,23 @@ def save_deck_draft() -> ResponseReturnValue:
         return json_errors(exc)
     try:
         with db.unit_of_work() as session:
-            result = decks.save_draft(session, body, owner=current_owner_id())
+            result = decks.save_draft(session, body, current_currency(), owner=current_owner_id())
     except TileImageRefused as error:
         return json_tile_refused(error)
+    return result.model_dump()
+
+
+@bp.route("/api/deck/draft_view", methods=["POST"])
+@limits.public_api
+def deck_draft_view() -> ResponseReturnValue:
+    """The new builder's view of an unsaved deck after one change (ADR 0009). Stores nothing."""
+    try:
+        body = DraftViewRequest.model_validate(json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    result = deck_pages.draft_view(
+        db.get_session(), body, current_currency(), owner=current_owner_id()
+    )
     return result.model_dump()
 
 

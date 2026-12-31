@@ -3,8 +3,18 @@
 export {};
 
 declare global {
+    /** spa.js asks this before it leaves a page with unsaved work. */
+    interface McNavigationGuard {
+        isDirty(): boolean;
+        message?(): string;
+        /** Resolves to true when the work is saved and navigation may go on. */
+        save?(): boolean | Promise<boolean>;
+        discard?(): void;
+    }
+
     interface Window {
         /** The parsed JSON of a <script type="application/json"> block, or {} (dom-utils.js). */
         mcPageData(id: string, doc?: Document): unknown;
+        mcNavigationGuard?: McNavigationGuard | null;
     }
 }

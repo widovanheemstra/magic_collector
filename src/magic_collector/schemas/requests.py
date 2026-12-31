@@ -629,6 +629,24 @@ class DraftDeckRequest(BaseModel):
         return [] if value is None else value
 
 
+class DraftViewRequest(BaseModel):
+    """``POST /api/deck/draft_view``: the lines of an unsaved deck, and one change to apply."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(default="Untitled deck", max_length=200)
+    format: str = Field(default="", max_length=100)
+    cards: list[DeckLine] = Field(default_factory=list, max_length=MAX_DECK_ROWS)
+    change: DeckCardChange | None = None
+
+    _clean = field_validator("format", mode="before")(_strip)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _default_name(cls, value: object) -> object:
+        return (value.strip() if isinstance(value, str) else "") or "Untitled deck"
+
+
 class DeckRename(BaseModel):
     """``POST /api/deck/<id>/rename``."""
 

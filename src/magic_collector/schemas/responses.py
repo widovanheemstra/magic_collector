@@ -279,51 +279,6 @@ class DeckSavedResponse(BaseModel):
     missing_cards: list[str] = []
 
 
-class DeckCardSavedResponse(BaseModel):
-    """``POST /deck/<id>/cards``: the new zone totals and deck value."""
-
-    success: bool = True
-    main_total: int
-    side_total: int
-    value: float
-    message: str = "Saved"
-
-
-class DeckCollectionResponse(BaseModel):
-    """``POST /deck/<id>/add_to_collection``."""
-
-    success: bool = True
-    group_id: int
-    group_name: str
-    added: int
-    missing_cards: list[str]
-    message: str
-
-
-class DraftSavedResponse(BaseModel):
-    """``POST /api/deck/save_draft``."""
-
-    success: bool = True
-    deck_id: int
-    missing_cards: list[str]
-    name: str
-
-
-class DeckRenamedResponse(BaseModel):
-    """``POST /api/deck/<id>/rename``."""
-
-    success: bool = True
-    name: str
-
-
-class DeckWarningsResponse(BaseModel):
-    """``GET /api/deck/<id>/warnings``."""
-
-    warnings: list[Any]
-    format: str | None = None
-    error: str | None = None
-
-
 # --- The deck builder view (ADR 0009) ---------------------------------------------------------
 
 
@@ -356,3 +311,66 @@ class DeckBuilderView(BaseModel):
     total_cards: int
     value: float
     currency_symbol: str
+
+
+class DraftLine(BaseModel):
+    """One card line of an unsaved deck, as the server keeps it (normalized, merged)."""
+
+    name: str
+    quantity: int
+    is_sideboard: bool
+
+
+class DraftViewResponse(BaseModel):
+    """``POST /api/deck/draft_view``: the draft's lines after the change, and their view."""
+
+    success: bool = True
+    cards: list[DraftLine]
+    view: DeckBuilderView
+
+
+class DeckCardSavedResponse(BaseModel):
+    """``POST /deck/<id>/cards``: the new zone totals and deck value, and the new builder view."""
+
+    success: bool = True
+    main_total: int
+    side_total: int
+    value: float
+    view: DeckBuilderView
+    message: str = "Saved"
+
+
+class DeckCollectionResponse(BaseModel):
+    """``POST /deck/<id>/add_to_collection``."""
+
+    success: bool = True
+    group_id: int
+    group_name: str
+    added: int
+    missing_cards: list[str]
+    message: str
+
+
+class DraftSavedResponse(BaseModel):
+    """``POST /api/deck/save_draft``, with the builder view of the stored deck."""
+
+    success: bool = True
+    deck_id: int
+    missing_cards: list[str]
+    name: str
+    view: DeckBuilderView
+
+
+class DeckRenamedResponse(BaseModel):
+    """``POST /api/deck/<id>/rename``."""
+
+    success: bool = True
+    name: str
+
+
+class DeckWarningsResponse(BaseModel):
+    """``GET /api/deck/<id>/warnings``."""
+
+    warnings: list[Any]
+    format: str | None = None
+    error: str | None = None

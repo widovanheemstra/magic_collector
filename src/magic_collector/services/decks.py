@@ -30,7 +30,7 @@ from magic_collector.schemas.responses import (
     DraftSavedResponse,
 )
 from magic_collector.services import catalog_sync, collection, tile_images
-from magic_collector.services.deck_pages import DeckNotFound, require_deck, value_of
+from magic_collector.services.deck_pages import DeckNotFound, builder_view, require_deck
 from magic_collector.services.errors import ServiceError
 
 __all__ = ["DeckNotFound"]
@@ -168,15 +168,15 @@ def set_card(
         # The first added card's art becomes the cover until the user changes it.
         _cover_from_card(session, deck_id, name, owner=owner)
     repo.touch_deck(session, deck_id, owner=owner)
-    main_total, side_total = repo.zone_totals(session, deck_id, owner=owner)
+    view = builder_view(session, deck_id, currency, owner=owner)
     return DeckCardSavedResponse(
-        main_total=main_total,
-        side_total=side_total,
-        value=value_of(session, deck_id, currency, owner=owner),
+        main_total=view.main_total, side_total=view.side_total, value=view.value, view=view
     )
 
 
-def save_draft(session: Session, request: DraftDeckRequest, *, owner: int) -> DraftSavedResponse:
+def save_draft(
+    session: Session, request: DraftDeckRequest, currency: str = "USD", *, owner: int
+) -> DraftSavedResponse:
     """Persist the unsaved template deck. Cards Scryfall does not know are dropped and reported.
 
     Raises :class:`TileImageRefused` for an upload URL that is not the owner's.
@@ -204,7 +204,10 @@ def save_draft(session: Session, request: DraftDeckRequest, *, owner: int) -> Dr
     if not request.image_url and merged:
         _cover_from_card(session, deck_id, sorted({key[0] for key in merged})[0], owner=owner)
     return DraftSavedResponse(
-        deck_id=deck_id, missing_cards=sorted(still_missing), name=request.name
+        deck_id=deck_id,
+        missing_cards=sorted(still_missing),
+        name=request.name,
+        view=builder_view(session, deck_id, currency, owner=owner),
     )
 
 

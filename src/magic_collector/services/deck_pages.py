@@ -18,6 +18,7 @@ from magic_collector.domain.deck_rules import (
     UNTITLED_DECK_NAME,
     CardDetails,
     DeckRow,
+    apply_card_change,
     build_card_info,
     build_deck_rows,
     color_letters_from_identities,
@@ -37,10 +38,13 @@ from magic_collector.repositories import cards as cards_repo
 from magic_collector.repositories import collection as collection_repo
 from magic_collector.repositories import decks as repo
 from magic_collector.repositories import search as search_repo
+from magic_collector.schemas.requests import DraftViewRequest
 from magic_collector.schemas.responses import (
     DeckBuilderRow,
     DeckBuilderView,
     DeckWarningsResponse,
+    DraftLine,
+    DraftViewResponse,
 )
 from magic_collector.services.errors import ServiceError
 from magic_collector.services.preferences import CURRENCY_SYMBOLS
@@ -156,7 +160,19 @@ def card_rows(
 ) -> list[DeckRow]:
     """Rows of the deck builder: per (name, zone) with the best printing's details,
     copies owned by name, price and cover image."""
-    entries = repo.card_entries(session, deck_id, owner=owner)
+    return rows_for_entries(
+        session, repo.card_entries(session, deck_id, owner=owner), currency, owner=owner
+    )
+
+
+def rows_for_entries(
+    session: Session,
+    entries: Sequence[tuple[str, int, int | bool]],
+    currency: str = "USD",
+    *,
+    owner: int | None,
+) -> list[DeckRow]:
+    """Builder rows for (name, quantity, is_sideboard) entries, stored or not."""
     if not entries:
         return []
     merged = merge_deck_entries(entries)
@@ -381,43 +397,86 @@ def _builder_row(row: DeckRow) -> DeckBuilderRow:
     )
 
 
-def builder_view(
-    session: Session, deck_id: int, currency: str, *, owner: int | None
+def _view(
+    rows: Sequence[DeckRow],
+    *,
+    deck_id: int | None,
+    name: str,
+    format_name: str,
+    value: float,
+    currency: str,
 ) -> DeckBuilderView:
-    """The builder view of a saved deck; raises :class:`DeckNotFound`."""
-    deck = require_deck(session, deck_id, owner)
-    rows = card_rows(session, deck_id, currency, owner=owner)
     main = [_builder_row(r) for r in rows if not r["is_sideboard"]]
     side = [_builder_row(r) for r in rows if r["is_sideboard"]]
     main_total = sum(r.quantity for r in main)
     side_total = sum(r.quantity for r in side)
     return DeckBuilderView(
-        id=deck.id,
-        is_new=False,
-        name=deck.name,
-        format=deck.format or "",
+        id=deck_id,
+        is_new=deck_id is None,
+        name=name,
+        format=format_name,
         main=main,
         sideboard=side,
         main_total=main_total,
         side_total=side_total,
         total_cards=main_total + side_total,
-        value=value_of(session, deck_id, currency, owner=owner),
+        value=value,
         currency_symbol=CURRENCY_SYMBOLS[currency],
+    )
+
+
+def builder_view(
+    session: Session, deck_id: int, currency: str, *, owner: int | None
+) -> DeckBuilderView:
+    """The builder view of a saved deck; raises :class:`DeckNotFound`."""
+    deck = require_deck(session, deck_id, owner)
+    return _view(
+        card_rows(session, deck_id, currency, owner=owner),
+        deck_id=deck.id,
+        name=deck.name,
+        format_name=deck.format or "",
+        value=value_of(session, deck_id, currency, owner=owner),
+        currency=currency,
+    )
+
+
+def draft_view(
+    session: Session, request: DraftViewRequest, currency: str, *, owner: int | None
+) -> DraftViewResponse:
+    """Apply one change to an unsaved deck's lines and build their view. Stores nothing.
+
+    Looks the names up in the local catalog only (never Scryfall): a name it does
+    not know stays in the lines without a price, and ``save_draft`` reports it.
+    """
+    lines = [(c.name, c.quantity, c.is_sideboard) for c in request.cards]
+    change = request.change
+    if change is None:
+        merged = [(name, q, side) for name, q, side in merge_deck_entries(lines) if name and q > 0]
+    else:
+        merged = apply_card_change(
+            lines, change.name, change.quantity, change.is_sideboard, move=change.move
+        )
+    rows = rows_for_entries(session, merged, currency, owner=owner)
+    totals: dict[str, int] = {}
+    for name, q, _side in merged:
+        totals[name] = totals.get(name, 0) + q
+    value = deck_value(totals.items(), best_prices(session, list(totals), currency))
+    view = _view(
+        rows,
+        deck_id=None,
+        name=request.name,
+        format_name=request.format,
+        value=value,
+        currency=currency,
+    )
+    return DraftViewResponse(
+        cards=[DraftLine(name=n, quantity=q, is_sideboard=side) for n, q, side in merged],
+        view=view,
     )
 
 
 def new_builder_view(currency: str) -> DeckBuilderView:
     """The builder view of an unsaved new deck: empty, stored nowhere."""
-    return DeckBuilderView(
-        id=None,
-        is_new=True,
-        name=UNTITLED_DECK_NAME,
-        format="",
-        main=[],
-        sideboard=[],
-        main_total=0,
-        side_total=0,
-        total_cards=0,
-        value=0,
-        currency_symbol=CURRENCY_SYMBOLS[currency],
+    return _view(
+        [], deck_id=None, name=UNTITLED_DECK_NAME, format_name="", value=0, currency=currency
     )

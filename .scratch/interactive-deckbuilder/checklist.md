@@ -109,3 +109,13 @@ Note on 3.4 (**possible BUG**, the owner decides): **+ Main** for a card that is
 | `POST /deck/<id>/add_to_collection` | Add deck to collection | `test_single_pool.py`, `test_deck_builder.py`, `test_ownership.py` |
 | `POST /deck/<id>/clear` | Empty deck | `test_deck_builder.py`, `test_ownership.py` |
 | `POST /delete_deck` | Delete deck | `test_deck_builder.py`, `test_ownership.py`, `test_tile_uploads.py` |
+
+## Owner decisions for the rebuild
+
+Taken during ticket 05 (2026-12-31). The new builder follows these instead of the old behaviour:
+
+| Item | Decision |
+|---|---|
+| 2.10, 2.11 | **Fixed.** No reload after a change; the header line, tabs and rows follow the server's answer. |
+| 1.5, 2.7, 5.1, 5.2, 5.4 | **A saved deck is never unsaved.** Card changes and the inline rename are stored at once (`/api/deck/<id>/rename` on Enter or blur), the status says "Saved", there is no Save button, and the leave guard only guards a new deck. |
+| 2.8 | **Errors inline.** The server's message (or "Change failed, try again." on a network error) shows in a status line above the list; no `alert()`, no reload. |

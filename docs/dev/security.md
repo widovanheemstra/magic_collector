@@ -109,7 +109,7 @@ The deck builder bundle (`static/build/`, ADR 0009) is not a vendored release: i
 
 ## Rate limits
 
-`web/limits.py` (Flask-Limiter, per client address) limits the routes that call Scryfall (`/fetch_sets`, `/fetch_cards/<set>`, `/refresh_card/<id>`, `/update_collection_prices`, `/add_set_to_collection/<set>`; `RATE_LIMIT_SCRYFALL`) and the public JSON endpoints (`/api/card_names`, `/api/card_by_name`, `/api/card_search`, `/api/deck_advanced_search`, deck warnings, selection options, database stats; `RATE_LIMIT_API`). This keeps the app inside Scryfall's rules (C3) and stops the JSON endpoints from serving as an open card-data API (C13). Over the limit, the answer is 429 with `Retry-After`. Login and sign-up posts have `@limits.login` (`RATE_LIMIT_LOGIN`). Decorate a new route of either kind with `@limits.scryfall` or `@limits.public_api`.
+`web/limits.py` (Flask-Limiter, per client address) limits the routes that call Scryfall (`/fetch_sets`, `/fetch_cards/<set>`, `/refresh_card/<id>`, `/update_collection_prices`, `/add_set_to_collection/<set>`; `RATE_LIMIT_SCRYFALL`) and the public JSON endpoints (`/api/card_names`, `/api/card_by_name`, `/api/card_search`, `/api/deck_advanced_search`, deck warnings, the deck builder's draft view, selection options, database stats; `RATE_LIMIT_API`). This keeps the app inside Scryfall's rules (C3) and stops the JSON endpoints from serving as an open card-data API (C13). Over the limit, the answer is 429 with `Retry-After`. Login and sign-up posts have `@limits.login` (`RATE_LIMIT_LOGIN`). Decorate a new route of either kind with `@limits.scryfall` or `@limits.public_api`.
 
 ## Production server
 

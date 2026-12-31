@@ -1,6 +1,7 @@
 import json
 
 from magic_collector.domain.deck_rules import (
+    apply_card_change,
     build_card_info,
     build_deck_rows,
     color_letters_from_identities,
@@ -169,3 +170,35 @@ def test_build_deck_rows_marks_unknown_cards_and_ownership():
     assert bolt["fully_owned"] and not bolt["missing"] and bolt["in_collection"] == 4
     assert ghost["missing"] and not ghost["fully_owned"]
     assert ghost["type_line"] == "Unknown" and ghost["is_sideboard"] is True
+
+
+# --- apply_card_change: one row change on a draft's lines (same rule as a saved deck) ---------
+
+
+def test_a_change_sets_the_rows_quantity_and_keeps_the_order():
+    lines = [("Bolt", 4, False), ("Guard", 1, True)]
+    assert apply_card_change(lines, "Bolt", 2, False, move=False) == [
+        ("Bolt", 2, False),
+        ("Guard", 1, True),
+    ]
+
+
+def test_a_new_card_gets_a_row_at_the_end():
+    assert apply_card_change([("Bolt", 4, False)], "Guard", 1, True, move=False) == [
+        ("Bolt", 4, False),
+        ("Guard", 1, True),
+    ]
+
+
+def test_quantity_zero_removes_the_row():
+    assert apply_card_change([("Bolt", 4, False)], "Bolt", 0, False, move=False) == []
+
+
+def test_a_move_sets_the_destination_and_drops_the_source():
+    lines = [("Bolt", 4, False), ("Bolt", 1, True)]
+    assert apply_card_change(lines, "Bolt", 4, True, move=True) == [("Bolt", 4, True)]
+
+
+def test_names_are_normalized_and_merged_before_the_change():
+    lines = [("A-Bolt", 1, False), ("Bolt", 2, False)]
+    assert apply_card_change(lines, "A-Bolt", 5, False, move=False) == [("Bolt", 5, False)]

@@ -459,6 +459,47 @@ def merge_deck_entries(
     return [(name, quantity, is_sideboard) for (name, is_sideboard), quantity in totals.items()]
 
 
+def apply_card_change(
+    lines: Iterable[tuple[str, int, int | bool]],
+    name: str,
+    quantity: int,
+    is_sideboard: bool,
+    *,
+    move: bool,
+) -> list[tuple[str, int, bool]]:
+    """Apply one row change to the card lines of an unsaved deck.
+
+    The same rule ``services/decks.set_card`` applies to a stored deck: a
+    quantity of 0 or less removes the row, any other quantity sets it (a new
+    card gets a row at the end), and ``move`` also drops the card from the
+    other zone. Names are normalized and duplicate lines merged first; lines
+    with no copies are dropped.
+
+    Args:
+        lines: The current (card name, quantity, is_sideboard) lines.
+        name: The card the change is for.
+        quantity: The row's new quantity.
+        is_sideboard: The zone of the row that changes.
+        move: Whether the card moves here from the other zone.
+
+    Returns:
+        The new lines, in their old order.
+    """
+    rows: dict[tuple[str, bool], int] = {
+        (line_name, side): q
+        for line_name, q, side in merge_deck_entries(lines)
+        if line_name and q > 0
+    }
+    key = (normalize_card_name(name) or "", is_sideboard)
+    if quantity <= 0:
+        rows.pop(key, None)
+    else:
+        rows[key] = quantity
+        if move:
+            rows.pop((key[0], not is_sideboard), None)
+    return [(card, q, side) for (card, side), q in rows.items()]
+
+
 def build_deck_rows(
     entries: Iterable[tuple[str | None, int, bool]],
     best: Mapping[str | None, CardDetails],

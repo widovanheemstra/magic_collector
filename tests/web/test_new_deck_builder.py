@@ -112,3 +112,117 @@ def test_components_use_no_style_attribute_and_no_raw_html():
         if re.search(r"\sstyle\s*=", text) or "{@html" in text:
             offenders.append(path.name)
     assert offenders == []
+
+
+# --- Editing a saved deck: the card-row answer carries the new view (ticket 05) -------------
+
+
+def test_a_card_change_answers_with_the_updated_view(client, sample_data):
+    response = client.post(
+        f"/deck/{sample_data.deck_id}/cards", json={"name": "Ember Bolt", "quantity": 2}
+    )
+    assert response.status_code == 200
+    view = response.get_json()["view"]
+    assert _by_name(view["main"])["Ember Bolt"]["quantity"] == 2
+    assert _by_name(view["main"])["Ember Bolt"]["line_value"] == 0.5
+    assert (view["main_total"], view["side_total"], view["total_cards"]) == (4, 1, 5)
+    assert view["value"] == 6.5
+    assert DeckBuilderView.model_validate(view).model_dump() == view
+
+
+def test_a_move_answers_with_the_card_in_its_new_zone_only(client, sample_data):
+    response = client.post(
+        f"/deck/{sample_data.deck_id}/cards",
+        json={"name": "Steel Guardian", "quantity": 1, "is_sideboard": False, "move": True},
+    )
+    view = response.get_json()["view"]
+    assert "Steel Guardian" in _by_name(view["main"]) and view["sideboard"] == []
+    assert (view["main_total"], view["side_total"]) == (7, 0)
+
+
+# --- Editing a new deck: the draft view (ticket 05) -----------------------------------------
+
+DRAFT = {
+    "name": "My draft",
+    "format": "standard",
+    "cards": [
+        {"name": "Ember Bolt", "quantity": 4},
+        {"name": "Steel Guardian", "quantity": 1, "is_sideboard": True},
+    ],
+}
+
+
+def _draft(client, **change):
+    body = {**DRAFT, "change": change} if change else DRAFT
+    return client.post("/api/deck/draft_view", json=body)
+
+
+def test_the_draft_view_shows_the_lines_with_prices_and_stores_nothing(client, sample_data, db):
+    response = _draft(client)
+    assert response.status_code == 200
+    answer = response.get_json()
+    view = answer["view"]
+    assert view["id"] is None and view["is_new"] is True
+    assert view["name"] == "My draft" and view["format"] == "standard"
+    assert _by_name(view["main"])["Ember Bolt"]["line_value"] == 1.0
+    assert _by_name(view["sideboard"])["Steel Guardian"]["price"] == 3.0
+    assert (view["main_total"], view["side_total"], view["value"]) == (4, 1, 4.0)
+    assert answer["cards"] == [
+        {"name": "Ember Bolt", "quantity": 4, "is_sideboard": False},
+        {"name": "Steel Guardian", "quantity": 1, "is_sideboard": True},
+    ]
+    assert db.execute("SELECT COUNT(*) FROM decks").fetchone()[0] == 1  # only sample_data's
+
+
+def test_a_draft_change_sets_a_quantity(client, sample_data):
+    answer = _draft(client, name="Ember Bolt", quantity=2).get_json()
+    assert answer["cards"][0] == {"name": "Ember Bolt", "quantity": 2, "is_sideboard": False}
+    assert answer["view"]["main_total"] == 2 and answer["view"]["value"] == 3.5
+
+
+def test_a_draft_change_to_zero_removes_the_line(client, sample_data):
+    answer = _draft(client, name="Ember Bolt", quantity=0).get_json()
+    assert [c["name"] for c in answer["cards"]] == ["Steel Guardian"]
+    assert answer["view"]["main"] == []
+
+
+def test_a_draft_move_sets_the_destination_and_drops_the_source(client, sample_data):
+    answer = _draft(client, name="Steel Guardian", quantity=1, is_sideboard=False, move=True)
+    view = answer.get_json()["view"]
+    assert set(_by_name(view["main"])) == {"Ember Bolt", "Steel Guardian"}
+    assert view["sideboard"] == []
+
+
+def test_a_card_the_catalog_does_not_know_stays_without_a_price(client, sample_data):
+    body = {**DRAFT, "cards": [{"name": "Nowhere Card", "quantity": 2}]}
+    view = client.post("/api/deck/draft_view", json=body).get_json()["view"]
+    assert view["main"][0]["name"] == "Nowhere Card" and view["main"][0]["price"] is None
+    assert view["value"] == 0
+
+
+def test_a_malformed_draft_is_refused_with_a_field_error(client):
+    response = client.post("/api/deck/draft_view", json={"cards": [{"quantity": "many"}]})
+    assert response.status_code in (400, 422)
+    assert response.get_json()["success"] is False
+
+
+def test_the_draft_view_needs_the_csrf_token(raw_client):
+    response = raw_client.post("/api/deck/draft_view", json=DRAFT)
+    assert response.status_code == 400 and response.get_json()["success"] is False
+
+
+def test_the_draft_view_needs_a_login(anon_client):
+    response = anon_client.post("/api/deck/draft_view", json=DRAFT)
+    assert response.status_code == 401
+
+
+def test_saving_a_draft_answers_with_the_stored_decks_view(client, sample_data):
+    response = client.post(
+        "/api/deck/save_draft",
+        json={"name": "Saved draft", "cards": DRAFT["cards"]},
+    )
+    answer = response.get_json()
+    view = answer["view"]
+    assert view["id"] == answer["deck_id"] and view["is_new"] is False
+    assert view["name"] == "Saved draft"
+    assert (view["main_total"], view["side_total"], view["value"]) == (4, 1, 4.0)

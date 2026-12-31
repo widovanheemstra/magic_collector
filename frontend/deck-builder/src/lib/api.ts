@@ -26,3 +26,47 @@ export interface DeckBuilderView {
     value: number;
     currency_symbol: string;
 }
+
+/** A row change: POST /deck/<id>/cards, or the `change` of POST /api/deck/draft_view
+ *  (DeckCardChange in schemas/requests.py). */
+export interface DeckCardChange {
+    name: string;
+    quantity: number;
+    is_sideboard: boolean;
+    move: boolean;
+}
+
+/** One line of an unsaved deck, as the server keeps it (DraftLine). */
+export interface DraftLine {
+    name: string;
+    quantity: number;
+    is_sideboard: boolean;
+}
+
+/** POST /deck/<id>/cards (DeckCardSavedResponse). */
+export interface DeckCardSavedResponse {
+    success: true;
+    view: DeckBuilderView;
+}
+
+/** POST /api/deck/draft_view (DraftViewResponse). */
+export interface DraftViewResponse {
+    success: true;
+    cards: DraftLine[];
+    view: DeckBuilderView;
+}
+
+/** POST /api/deck/save_draft (DraftSavedResponse). */
+export interface DraftSavedResponse {
+    success: true;
+    deck_id: number;
+    missing_cards: string[];
+    name: string;
+    view: DeckBuilderView;
+}
+
+/** POST /api/deck/<id>/rename (DeckRenamedResponse). */
+export interface DeckRenamedResponse {
+    success: true;
+    name: string;
+}
