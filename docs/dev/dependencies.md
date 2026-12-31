@@ -24,7 +24,7 @@ Dependabot opens weekly pull requests for uv, npm and the GitHub Actions (pinned
 
 ## Node tooling
 
-TypeScript type-checks `static/js/` (`docs/dev/frontend.md`, Type checks). It is a dev tool only: the app, `uv sync` and `magic-collector serve` never need Node.
+TypeScript type-checks `static/js/` (`docs/dev/frontend.md`, Type checks). It is a dev tool only: the app, `uv sync` and `magic-collector serve` never need Node. The choice, and the Svelte deck builder built with the same tooling, are recorded in [ADR 0009](../adr/0009-svelte-deck-builder.md).
 
 - `package.json` lists it under `devDependencies` with an exact version; `package-lock.json` pins the whole tree. Node 22 is pinned by `.nvmrc` and `engines`.
 - Install with `npm ci` (never `npm install` in CI). Add or upgrade with `npm install --save-dev --save-exact <package>@<version>`, then commit both files and run `npm run typecheck` and `uv run pytest`.
