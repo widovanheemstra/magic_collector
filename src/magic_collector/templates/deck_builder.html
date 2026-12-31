@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{#- The new deck builder (ADR 0009): a Svelte component mounts in #deckBuilderRoot.
+    Sources: frontend/deck-builder/. The bundle in static/build/ is built by
+    `npm run build` and committed. Until cut-over the old builder stays on /deck/<id>. -#}
+
+{% block title %}{{ view.name }} - Magic Collector{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='build/deck-builder.css') }}">
+<div id="deckBuilderRoot" class="mc-deck-builder">
+    <noscript><p class="mc-muted">The deck builder needs JavaScript.</p></noscript>
+</div>
+<script type="application/json" id="deck-builder-data">{{ view|tojson }}</script>
+<script defer src="{{ url_for('static', filename='build/deck-builder.js') }}"></script>
+{% endblock %}

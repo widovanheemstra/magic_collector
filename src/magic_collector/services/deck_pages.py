@@ -36,9 +36,12 @@ from magic_collector.repositories import collection as collection_repo
 from magic_collector.repositories import decks as repo
 from magic_collector.repositories import search as search_repo
 from magic_collector.schemas.responses import (
+    DeckBuilderRow,
+    DeckBuilderView,
     DeckWarningsResponse,
 )
 from magic_collector.services.errors import ServiceError
+from magic_collector.services.preferences import CURRENCY_SYMBOLS
 from magic_collector.services.pricing import price_with_fallback
 
 
@@ -358,4 +361,61 @@ def warnings_preview(
     side_cards = [r for r in rows if r["is_sideboard"]]
     return DeckWarningsResponse(
         warnings=warnings_for(session, format_name, main_cards, side_cards), format=format_name
+    )
+
+
+# --- The deck builder view (ADR 0009) ---------------------------------------------------------
+
+
+def _builder_row(row: DeckRow) -> DeckBuilderRow:
+    name = row["name"] or ""
+    return DeckBuilderRow(
+        name=name,
+        quantity=row["quantity"],
+        mana_cost=row["mana_cost"],
+        type_line=row["type_line"],
+        price=row["price"],
+        line_value=deck_value([(name, row["quantity"])], {name: row["price"]}),
+    )
+
+
+def builder_view(
+    session: Session, deck_id: int, currency: str, *, owner: int | None
+) -> DeckBuilderView:
+    """The builder view of a saved deck; raises :class:`DeckNotFound`."""
+    deck = require_deck(session, deck_id, owner)
+    rows = card_rows(session, deck_id, currency, owner=owner)
+    main = [_builder_row(r) for r in rows if not r["is_sideboard"]]
+    side = [_builder_row(r) for r in rows if r["is_sideboard"]]
+    main_total = sum(r.quantity for r in main)
+    side_total = sum(r.quantity for r in side)
+    return DeckBuilderView(
+        id=deck.id,
+        is_new=False,
+        name=deck.name,
+        format=deck.format or "",
+        main=main,
+        sideboard=side,
+        main_total=main_total,
+        side_total=side_total,
+        total_cards=main_total + side_total,
+        value=value_of(session, deck_id, currency, owner=owner),
+        currency_symbol=CURRENCY_SYMBOLS[currency],
+    )
+
+
+def new_builder_view(currency: str) -> DeckBuilderView:
+    """The builder view of an unsaved new deck: empty, stored nowhere."""
+    return DeckBuilderView(
+        id=None,
+        is_new=True,
+        name="Untitled deck",
+        format="",
+        main=[],
+        sideboard=[],
+        main_total=0,
+        side_total=0,
+        total_cards=0,
+        value=0,
+        currency_symbol=CURRENCY_SYMBOLS[currency],
     )

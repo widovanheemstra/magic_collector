@@ -13,8 +13,18 @@ Spec: `../spec.md` (Part 2). Decisions: the ADR from ticket 03.
 
 **Status:** ready-for-agent
 
-- [ ] The new route shows the main and sideboard lists with totals and prices for a saved deck and for a new deck
-- [ ] The route is private, and another user's deck id answers like a missing deck (web tests, including the auth and ownership tests)
+- [x] The new route shows the main and sideboard lists with totals and prices for a saved deck and for a new deck
+- [x] The route is private, and another user's deck id answers like a missing deck (web tests, including the auth and ownership tests)
 - [ ] It mounts and unmounts correctly with SPA navigation (checked in a browser)
-- [ ] The inline-JS test, the CSP and the static-image test still pass; `uv run pytest --cov`, ruff, mypy and the type check pass
-- [ ] `docs/dev/frontend.md` describes the build and the mount
+- [x] The inline-JS test, the CSP and the static-image test still pass; `uv run pytest --cov`, ruff, mypy and the type check pass
+- [x] `docs/dev/frontend.md` describes the build and the mount
+
+## Comments
+
+### 2026-12-31: implemented, browser check pending
+
+- Routes `/deck/<id>/builder` and `/deck/new/builder` (`decks.deck_builder`, `decks.deck_builder_new`), view `services/deck_pages.builder_view` / `new_builder_view`, model `DeckBuilderView`. Tests: `tests/web/test_new_deck_builder.py`, the ownership list, `tests/js/deck-builder/format.test.ts`, `svelte-check` in `tests/test_js_typecheck.py`.
+- Build: Vite 8 IIFE into `static/build/` (committed, reproducible: two builds give the same bytes, no local paths in the bundle). CI rebuilds and fails on any change. Node pinned to 22.19.0 (`.nvmrc`), `engines` `>=22.18 <23`.
+- `svelte-check` works with TypeScript 7.1.2 through `@sveltejs/ts-content-mapper` (official, MIT); no second TypeScript needed (ADR 0009 note added).
+- `spa.js` dispatches `mc:page-leave` before every swap; `main.ts` unmounts on it.
+- **Not verified in a browser.** The agent sandbox refuses port binding and Chromium's Mach ports. `browser-check/check_04.py` does the check without a port (the Flask app answers in-process): it checks the rows, prices, tabs, mana symbols, the new deck, five SPA round trips (one instance mounted, `document` listener count stable, no `mc:page-leave` listener left after leaving) and the console for CSP violations. The mount/unmount box stays open until it passes.

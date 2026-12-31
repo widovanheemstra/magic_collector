@@ -26,3 +26,16 @@ def test_spa_href_resolver_regression_suite():
         text=True,
     )
     assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
+
+
+def test_deck_builder_helpers_suite():
+    """The Svelte deck builder's pure TS helpers (ADR 0009); Node 22.18+ strips the types."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    proc = subprocess.run(
+        [node, "--test", str(JS_TEST_DIR / "deck-builder" / "*.test.ts")],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"

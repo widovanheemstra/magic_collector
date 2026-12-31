@@ -322,3 +322,37 @@ class DeckWarningsResponse(BaseModel):
     warnings: list[Any]
     format: str | None = None
     error: str | None = None
+
+
+# --- The deck builder view (ADR 0009) ---------------------------------------------------------
+
+
+class DeckBuilderRow(BaseModel):
+    """One card row of the builder view: a card name in one zone."""
+
+    name: str
+    quantity: int
+    mana_cost: str
+    type_line: str
+    price: float | None
+    line_value: float
+
+
+class DeckBuilderView(BaseModel):
+    """What the Svelte deck builder shows (``deck-builder-data``).
+
+    ``frontend/deck-builder/src/lib/api.ts`` mirrors this model: change both together.
+    A new deck has ``id`` None and ``is_new`` True.
+    """
+
+    id: int | None
+    is_new: bool
+    name: str
+    format: str
+    main: list[DeckBuilderRow]
+    sideboard: list[DeckBuilderRow]
+    main_total: int
+    side_total: int
+    total_cards: int
+    value: float
+    currency_symbol: str

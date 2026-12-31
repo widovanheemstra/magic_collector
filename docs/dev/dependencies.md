@@ -9,7 +9,7 @@ uv add <package>             # runtime dependency
 uv add --dev <package>       # tool for development (dev group)
 ```
 
-Commit `pyproject.toml` and `uv.lock` together. Pre-commit runs `uv lock --check`, so a lockfile that does not match fails. Prefer the standard library or an existing dependency; record a larger choice in an ADR (see ADR 0006). Front-end libraries are vendored under `static/vendor/` with their version in the folder name; no CDN, because the CSP allows only this site.
+Commit `pyproject.toml` and `uv.lock` together. Pre-commit runs `uv lock --check`, so a lockfile that does not match fails. Prefer the standard library or an existing dependency; record a larger choice in an ADR (see ADR 0006). Front-end libraries are vendored under `static/vendor/` with their version in the folder name; no CDN, because the CSP allows only this site. The one exception is the Svelte runtime: it is compiled into the deck builder bundle (`static/build/`) and pinned by `package-lock.json` (ADR 0009).
 
 ## Upgrading
 
@@ -24,11 +24,11 @@ Dependabot opens weekly pull requests for uv, npm and the GitHub Actions (pinned
 
 ## Node tooling
 
-TypeScript type-checks `static/js/` (`docs/dev/frontend.md`, Type checks). It is a dev tool only: the app, `uv sync` and `magic-collector serve` never need Node. The choice, and the Svelte deck builder built with the same tooling, are recorded in [ADR 0009](../adr/0009-svelte-deck-builder.md).
+TypeScript type-checks `static/js/` (`docs/dev/frontend.md`, Type checks), and Vite builds the Svelte deck builder (`frontend/deck-builder/`, `docs/dev/frontend.md`, Deck builder). It is a dev tool only: the bundle is committed, so the app, `uv sync` and `magic-collector serve` never need Node. The choice, and the Svelte deck builder built with the same tooling, are recorded in [ADR 0009](../adr/0009-svelte-deck-builder.md).
 
-- `package.json` lists it under `devDependencies` with an exact version; `package-lock.json` pins the whole tree. Node 22 is pinned by `.nvmrc` and `engines`.
-- Install with `npm ci` (never `npm install` in CI). Add or upgrade with `npm install --save-dev --save-exact <package>@<version>`, then commit both files and run `npm run typecheck` and `uv run pytest`.
-- `npm audit` checks the tree; TypeScript has no runtime dependencies.
+- `package.json` lists the tools under `devDependencies` with exact versions (TypeScript, Svelte, Vite and its Svelte plugin, svelte-check with the TypeScript 7 content mapper, the Node 22 types); `package-lock.json` pins the whole tree, including the native packages of macOS and Linux. Node is pinned to an exact 22.x release by `.nvmrc` (CI uses it) and to `>=22.18 <23` by `engines`: the bundle must build the same everywhere, and the helper tests need Node's type stripping.
+- Install with `npm ci` (never `npm install` in CI). Add or upgrade with `npm install --save-dev --save-exact <package>@<version>`, then run `npm run build`, `npm run typecheck` and `uv run pytest`, and commit both files with the rebuilt `static/build/`.
+- `npm audit` checks the tree. Only the Svelte runtime reaches the browser.
 
 ## Audit
 

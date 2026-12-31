@@ -11,7 +11,7 @@ Run everything with `uv run pytest`; one file with `uv run pytest tests/web/test
 - **Domain**: `tests/domain/` test the pure functions in `domain/` directly.
 - **Database**: `tests/test_db.py` and `tests/test_migrations.py` call `db` and `migrate` (Alembic baseline, adopting old databases, revision 0005's owner backfill, `schema.py` matching the migrated database).
 - **Scryfall**: never called. The `scryfall` fixture fakes `scryfall_client.requests.request`; the rate limiter and back-off are instant.
-- **JavaScript**: `tests/js/*.test.mjs` run on Node's built-in runner through `tests/test_spa_js.py` (skipped without `node`). `tests/test_js_typecheck.py` type-checks `static/js/` with the pinned `tsc` (skipped without `node` or without `npm ci`; see `frontend.md`, Type checks). DOM behaviour is checked in a browser.
+- **JavaScript**: `tests/js/*.test.mjs` run on Node's built-in runner through `tests/test_spa_js.py` (skipped without `node`). The Svelte deck builder's pure helpers have TypeScript tests in `tests/js/deck-builder/*.test.ts`, run the same way (Node 22.18+ strips the types); `tests/test_js_typecheck.py` also runs `svelte-check`. `tests/test_js_typecheck.py` type-checks `static/js/` with the pinned `tsc` (skipped without `node` or without `npm ci`; see `frontend.md`, Type checks). DOM behaviour is checked in a browser.
 
 ## Fixtures
 

@@ -78,6 +78,9 @@
                 var t = doc.querySelector('title');
                 if (t) document.title = t.textContent;
 
+                // The current page is left: components mounted in it (the Svelte
+                // deck builder, ADR 0009) unmount and drop their listeners.
+                document.dispatchEvent(new Event('mc:page-leave'));
                 cleanPageAssets();
 
                 // Hoist page-specific <link>/<style> to <head> before replacement

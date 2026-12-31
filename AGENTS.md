@@ -34,7 +34,8 @@ uv run pre-commit install           # run the hooks on every commit
 Type-check the browser scripts (dev-only Node tooling, Node 22 pinned by `.nvmrc`, TypeScript pinned by `package-lock.json`; strict JSDoc checks of `static/js/`, nothing is emitted; see `docs/dev/frontend.md`, Type checks):
 ```bash
 npm ci                              # once, installs node_modules/
-npm run typecheck                   # tsc --noEmit for tsconfig.json and tsconfig.sw.json
+npm run typecheck                   # tsc --noEmit for tsconfig.json and tsconfig.sw.json, svelte-check for frontend/deck-builder
+npm run build                       # build the Svelte deck builder into static/build/ (committed; ADR 0009, frontend.md)
 ```
 
 Per-file ruff ignores in `pyproject.toml` carry a TODO ticket reference; remove them as the ticket lands. Python is `>=3.13`; `.python-version` pins 3.15.

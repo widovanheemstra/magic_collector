@@ -25,10 +25,17 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: uv sync --locked
-      # Dev-only JS tooling (TypeScript, pinned by package-lock.json); the type
-      # check of static/js also runs inside pytest (tests/test_js_typecheck.py).
+      # Dev-only JS tooling (TypeScript, Svelte, Vite, pinned by package-lock.json);
+      # the type checks also run inside pytest (tests/test_js_typecheck.py).
       - run: npm ci
       - run: npm run typecheck
+      # The Svelte deck builder's bundle is committed (ADR 0009): it must be what
+      # `npm run build` makes from frontend/deck-builder/ with the pinned tools.
+      - run: npm run build
+      - name: Committed deck builder bundle is up to date
+        run: |
+          git status --porcelain -- src/magic_collector/static/build/
+          test -z "$(git status --porcelain -- src/magic_collector/static/build/)"
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy

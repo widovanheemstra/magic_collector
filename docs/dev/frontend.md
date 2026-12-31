@@ -1,6 +1,6 @@
 # Frontend
 
-Templates, CSS, JavaScript and the SPA router. There is no build step and no JS framework. The scripts are type-checked by `tsc`, but the browser gets the same files (see [Type checks](#type-checks)).
+Templates, CSS, JavaScript and the SPA router. There is no build step and no JS framework, **except for the deck builder**, which is being rebuilt in Svelte (see [Deck builder (Svelte)](#deck-builder-svelte), [ADR 0009](../adr/0009-svelte-deck-builder.md)). The other scripts are type-checked by `tsc`, but the browser gets the same files (see [Type checks](#type-checks)).
 
 ## Templates
 
@@ -48,6 +48,8 @@ static/
     pages/<page>.js          one module per page: sets, cards, card-detail, collection,
                              collection-owned, group-detail, deck-view, search, settings,
                              theme-demo
+  build/                     the Svelte deck builder bundle (deck-builder.js, .css), built
+                             from frontend/deck-builder/ by `npm run build` and committed
   vendor/                    Bootstrap 5.1.3, lucide 0.577.0, Barlow fonts (see security.md)
 ```
 
@@ -59,7 +61,7 @@ The scripts in `<head>` without `defer` (`csrf.js`, `dom-utils.js`, `theme-init.
 
 ### The SPA router and page scripts
 
-`spa.js` catches same-origin link clicks, fetches the page, and swaps `#spaContent`. Scripts in the new content do not run when set through `innerHTML`, so `runScripts()` recreates every `<script>` element (with `async = false` to keep their order). A page script therefore runs again on every visit. Write it so it can:
+`spa.js` catches same-origin link clicks, fetches the page, and swaps `#spaContent`. Just before the swap it dispatches `mc:page-leave` on `document`, on every SPA navigation (back and forward included); code that must clean up when its page is left listens with `{ once: true }`. Scripts in the new content do not run when set through `innerHTML`, so `runScripts()` recreates every `<script>` element (with `async = false` to keep their order). A page script therefore runs again on every visit. Write it so it can:
 
 - Wrap the module in an IIFE (`(function () { ... })();`): top-level `const` and `let` live in a scope shared by all classic scripts, so a second run would throw "Identifier has already been declared".
 - Bind listeners to elements of the new content (they are new each time), or register `mcActions`, which are looked up at click time.
@@ -89,6 +91,33 @@ npm run typecheck    # tsconfig.json (page and shared scripts) + tsconfig.sw.jso
 ### Tests
 
 Pure helpers are exposed on `window` in the browser and on `globalThis` in Node. Their tests are `tests/js/*.test.mjs` (Node's built-in runner, no npm dependencies), run by `tests/test_spa_js.py` from `uv run pytest`. Behaviour that needs a DOM (the SPA swap, the hover popup, the page scripts) is checked in a browser. Tests that check what a page script contains use `with_scripts(client, url)` from `conftest.py`, which returns the page HTML followed by the source of every local script it loads.
+
+## Deck builder (Svelte)
+
+The new deck builder is a Svelte 5 component in TypeScript, mounted inside a normal Jinja page ([ADR 0009](../adr/0009-svelte-deck-builder.md)). Until cut-over (ticket 08) it runs on `/deck/<id>/builder` and `/deck/new/builder`; the old builder stays on `/deck/<id>`. So far it shows the deck read-only (ticket 04).
+
+```
+frontend/deck-builder/
+  vite.config.mts            the build: one IIFE script + one stylesheet into static/build/
+  tsconfig.json              strict; svelte-check reads it (TypeScript 7 needs the content mapper)
+  src/main.ts                mounts the component, unmounts it on mc:page-leave
+  src/DeckBuilder.svelte     the page component; ZoneList.svelte lists one zone
+  src/lib/api.ts             the JSON from the server (mirrors DeckBuilderView in schemas/responses.py)
+  src/lib/*.ts               pure helpers, tested in tests/js/deck-builder/
+```
+
+```bash
+npm run build          # build static/build/deck-builder.js and .css; commit them
+npm run build:watch    # rebuild on every change while Flask serves the files
+npm run typecheck      # also runs svelte-check over frontend/deck-builder
+```
+
+- **Data.** The page (`templates/deck_builder.html`) renders `#deckBuilderRoot`, the builder view in a `deck-builder-data` JSON block (`services/deck_pages.builder_view`, model `DeckBuilderView`), the stylesheet and the script. Every number the component shows (prices, line values, totals, the deck value) comes from the server; the component only formats it (`lib/format.ts`). Change `api.ts` and the Pydantic model together.
+- **Mount.** The bundle is a classic script, so it runs on every visit like the other page scripts. `main.ts` mounts the component into the root and registers one `mc:page-leave` listener that unmounts it. Listeners on `window` or `document` go through `<svelte:window>` / `<svelte:document>` or an `$effect` with a cleanup, so the unmount removes them.
+- **Committed output.** `uv sync` and `magic-collector serve` need no Node: the bundle is in the repo and in the wheel. After changing `frontend/`, run `npm run build` and commit `static/build/` with the source. CI rebuilds it and fails when the result differs. `.gitattributes` marks the folder as generated.
+- **No dev server.** Vite's dev server injects inline scripts and styles, which the CSP forbids. Use `build:watch`.
+- **CSP rules for components.** Component `<style>` blocks go into `deck-builder.css` (`css: 'external'`). No `style=` attribute and no `{@html}` in a component (a test checks): use a class, or `style:property={value}` for a value computed at run time. Components import no assets (a test fails on a `data:` URL in the stylesheet). `svelte/transition` and `svelte/animate` are not used yet.
+- **Checks.** `tests/web/test_new_deck_builder.py` checks the routes, the view and the bundle; the pure helpers have Node tests; the component is checked in a browser (`.scratch/interactive-deckbuilder/browser-check/`).
 
 ## Installable app (ticket 27)
 
