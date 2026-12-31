@@ -13,3 +13,4 @@
 - [ ] Every checklist item for quick search, scope, autocomplete, advanced search and adding from results passes in the new builder
 - [ ] Web tests cover any endpoint that was added or changed
 - [ ] Checked in a browser; `uv run pytest --cov`, ruff, mypy and the type check pass
+- [ ] Carried from ticket 05: on a **new** deck with cards from the search, +, −, ⇄ and × work through `/api/deck/draft_view`, and Save stores the cards (add this to the browser check)
