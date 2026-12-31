@@ -1,0 +1,17 @@
+{
+  // Type-checks the browser scripts in static/js (ticket 01 of interactive-deckbuilder).
+  // Nothing is emitted: the browser receives the same files. sw.js runs in a
+  // service worker and has its own config (tsconfig.sw.json).
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "types": [],
+    "skipLibCheck": true
+  },
+  "include": ["src/magic_collector/static/js/**/*.js", "typings/globals.d.ts"],
+  "exclude": ["src/magic_collector/static/js/sw.js"]
+}

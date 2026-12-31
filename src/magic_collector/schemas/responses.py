@@ -4,6 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from magic_collector.domain.deck_rules import OwnStatus
 from magic_collector.schemas.requests import FieldError, field_errors
 
 
@@ -270,23 +271,171 @@ class SelectionResultResponse(BaseModel):
 # --- Decks ------------------------------------------------------------------------------------------
 
 
-class DeckSavedResponse(BaseModel):
-    """A deck was created or updated."""
+# --- The deck builder view (ADR 0009) ---------------------------------------------------------
+
+
+class DeckBuilderRow(BaseModel):
+    """One card row of the builder view: a card name in one zone."""
+
+    name: str
+    quantity: int
+    mana_cost: str
+    type_line: str
+    price: float | None
+    line_value: float
+    own: int
+    """Copies of this name in the collection (both zones share them)."""
+    status: OwnStatus
+    """``domain/deck_rules.deck_ownership``: owned when the collection holds every copy
+    of the name in the deck, across both zones; not_found when the catalog lacks it."""
+    image: str | None
+    """The whole card's image (never an art crop), shown in the preview while the row is
+    hovered; None keeps the deck's preview."""
+
+
+class DeckBuilderGroup(BaseModel):
+    """One titled group of a zone's rows, by the names of its rows (in order)."""
+
+    title: str
+    names: list[str]
+
+
+class DeckBuilderZoneGroups(BaseModel):
+    """The groups of both zones for one group mode."""
+
+    main: list[DeckBuilderGroup]
+    sideboard: list[DeckBuilderGroup]
+
+
+class DeckBuilderCurveBar(BaseModel):
+    """One bar of the mana curve (main deck copies by mana value)."""
+
+    label: str
+    count: int
+    pct: int
+
+
+class DeckBuilderOwnership(BaseModel):
+    """The ownership block: copies owned of all copies, and the cards that are short."""
+
+    owned_copies: int
+    total_copies: int
+    pct: float
+    short: list[str]
+    not_found: list[str]
+
+
+class DeckBuilderCover(BaseModel):
+    """The deck's cover image; ``credit`` and ``card_name`` are set when it came from a card (C9)."""
+
+    url: str
+    is_full_card: bool
+    credit: str | None
+    card_name: str | None = None
+
+
+class DeckBuilderView(BaseModel):
+    """What the Svelte deck builder shows (``deck-builder-data``).
+
+    ``frontend/deck-builder/src/lib/api.ts`` mirrors this model: change both together.
+    A new deck has ``id`` None and ``is_new`` True.
+    """
+
+    id: int | None
+    is_new: bool
+    name: str
+    format: str
+    main: list[DeckBuilderRow]
+    sideboard: list[DeckBuilderRow]
+    main_total: int
+    side_total: int
+    total_cards: int
+    value: float
+    currency_symbol: str
+    description: str
+    cover: DeckBuilderCover | None
+    colors: list[str]
+    groups: dict[str, DeckBuilderZoneGroups]
+    """The groups of each mode in ``DECK_GROUP_MODES``, so switching needs no request."""
+    curve: list[DeckBuilderCurveBar]
+    ownership: DeckBuilderOwnership
+    checks: list[str]
+    warnings: list[str]
+    preview: str | None
+    """The image of the card with the most copies, else the cover."""
+
+
+class DeckBuilderOption(BaseModel):
+    """One choice of a menu: its value and its label."""
+
+    value: str
+    label: str
+
+
+class DeckBuilderOptions(BaseModel):
+    """The page's options for the builder (``deck-builder-options``), fixed for one visit."""
+
+    formats: list[DeckBuilderOption]
+    group_modes: list[DeckBuilderOption]
+    group: str
+    missing_cards: list[str]
+
+
+class DraftLine(BaseModel):
+    """One card line of an unsaved deck, as the server keeps it (normalized, merged)."""
+
+    name: str
+    quantity: int
+    is_sideboard: bool
+
+
+class DraftViewResponse(BaseModel):
+    """``POST /api/deck/draft_view``: the draft's lines after the change, and their view."""
 
     success: bool = True
-    message: str
-    deck_id: int | None = None
-    missing_cards: list[str] = []
+    cards: list[DraftLine]
+    view: DeckBuilderView
 
 
 class DeckCardSavedResponse(BaseModel):
-    """``POST /deck/<id>/cards``: the new zone totals and deck value."""
+    """``POST /deck/<id>/cards``: the new zone totals and deck value, and the new builder view.
+
+    The top-level totals and value are what the old builder reads; they repeat
+    ``view`` and go when the old builder is removed (ticket 08).
+    """
 
     success: bool = True
     main_total: int
     side_total: int
     value: float
+    view: DeckBuilderView
     message: str = "Saved"
+
+
+class DeckSavedResponse(BaseModel):
+    """A deck was created or updated (``POST /update_deck``), with its builder view."""
+
+    success: bool = True
+    message: str
+    deck_id: int | None = None
+    missing_cards: list[str] = []
+    view: DeckBuilderView | None = None
+
+
+class DeckClearedResponse(BaseModel):
+    """``POST /deck/<id>/clear``: the deck is empty; its builder view."""
+
+    success: bool = True
+    message: str = "Deck emptied"
+    view: DeckBuilderView
+
+
+class DeckCoverResponse(BaseModel):
+    """``POST /deck/<id>/cover``: the card's art is the cover; the deck's builder view."""
+
+    success: bool = True
+    message: str = "Cover changed"
+    view: DeckBuilderView
 
 
 class DeckCollectionResponse(BaseModel):
@@ -301,12 +450,13 @@ class DeckCollectionResponse(BaseModel):
 
 
 class DraftSavedResponse(BaseModel):
-    """``POST /api/deck/save_draft``."""
+    """``POST /api/deck/save_draft``, with the builder view of the stored deck."""
 
     success: bool = True
     deck_id: int
     missing_cards: list[str]
     name: str
+    view: DeckBuilderView
 
 
 class DeckRenamedResponse(BaseModel):

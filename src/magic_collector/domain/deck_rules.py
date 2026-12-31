@@ -415,16 +415,168 @@ def deck_curve(rows: Iterable[Row]) -> list[CurveBucket]:
     ]
 
 
+OwnStatus = Literal["owned", "partial", "missing", "not_found"]
+
+
+class DeckOwnership(TypedDict):
+    """How much of a deck the owner has (checklist 4.2, fixed per the 4.5 decision)."""
+
+    owned_copies: int
+    total_copies: int
+    pct: float
+    short: list[str]
+    not_found: list[str]
+    status: dict[str, OwnStatus]
+
+
+def deck_ownership(rows: Iterable[Row]) -> DeckOwnership:
+    """Ownership of a deck, per card name across both zones.
+
+    A card is owned when the collection has at least as many copies as the deck
+    holds in total (main deck and sideboard together).
+
+    Args:
+        rows: Deck rows with ``name``, ``quantity``, ``in_collection`` (copies
+            owned of that name) and ``missing`` (not in the card catalog).
+
+    Returns:
+        Copies owned (capped per name at the copies needed) of all copies, the
+        percentage, the known cards you own fewer copies of (``short``), the
+        names not in the catalog (``not_found``), and a status per name, in
+        first-seen order.
+    """
+    needed: dict[str, int] = {}
+    owned: dict[str, int] = {}
+    unknown: set[str] = set()
+    for row in rows:
+        name = row["name"]
+        if not name:
+            continue
+        needed[name] = needed.get(name, 0) + row["quantity"]
+        owned[name] = row["in_collection"]
+        if row["missing"]:
+            unknown.add(name)
+    status: dict[str, OwnStatus] = {}
+    for name, count in needed.items():
+        if name in unknown:
+            status[name] = "not_found"
+        elif owned[name] >= count:
+            status[name] = "owned"
+        else:
+            status[name] = "partial" if owned[name] > 0 else "missing"
+    owned_copies = sum(min(owned[n], c) for n, c in needed.items() if n not in unknown)
+    total = sum(needed.values())
+    return {
+        "owned_copies": owned_copies,
+        "total_copies": total,
+        "pct": owned_copies / total * 100 if total else 0,
+        "short": [n for n, st in status.items() if st in ("partial", "missing")],
+        "not_found": [n for n, st in status.items() if st == "not_found"],
+        "status": status,
+    }
+
+
+def deck_preview(
+    rows: Iterable[Row], fallback: str | None, *, cover_card: str | None = None
+) -> str | None:
+    """The builder's preview image: the cover's card, else the card with the most copies.
+
+    Args:
+        rows: Deck rows with ``name``, ``quantity`` and ``image``.
+        fallback: The image to show when no row has one (the deck's cover).
+        cover_card: The card the cover came from, if any. Its row's image comes first
+            while the deck holds it and it has one.
+
+    Returns:
+        An image URL, or None.
+    """
+    by_copies = sorted(rows, key=lambda r: -r["quantity"])
+    if cover_card:
+        cover_image = next(
+            (r["image"] for r in by_copies if r["name"] == cover_card and r["image"]), None
+        )
+        if cover_image:
+            return cover_image
+    return next((r["image"] for r in by_copies if r["image"]), fallback)
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def deck_checks(ownership: DeckOwnership, *, unique: int, colors: str) -> list[str]:
+    """The builder's "Checks" lines: size, colours and ownership.
+
+    Args:
+        ownership: The deck's ownership (``deck_ownership``).
+        unique: The number of distinct card names.
+        colors: The deck's WUBRG colour letters, in order.
+
+    Returns:
+        "N cards · U unique", the colours, then "All cards owned" or how many
+        cards are short in the collection and how many were not found (no
+        ownership line for an empty deck).
+    """
+    lines = [
+        f"{ownership['total_copies']} cards · {unique} unique",
+        f"Colors: {' · '.join(colors)}" if colors else "Colorless deck",
+    ]
+    short, not_found = len(ownership["short"]), len(ownership["not_found"])
+    if ownership["total_copies"] and not short and not not_found:
+        lines.append("All cards owned")
+    if short:
+        lines.append(f"{_count(short, 'card')} short in your collection")
+    if not_found:
+        lines.append(f"{_count(not_found, 'card')} not found")
+    return lines
+
+
+UNTITLED_DECK_NAME = "Untitled deck"
+
+#: The most copies one deck row holds; the request schemas use the same limit.
+MAX_ROW_QUANTITY = 100_000
+
+
+def added_quantity(current: int, copies: int) -> int:
+    """The row's quantity after an add of ``copies``: never lower, never past the limit.
+
+    Args:
+        current: The row's quantity now (0 when the card has no row).
+        copies: The copies added; fewer than 1 adds nothing.
+
+    Returns:
+        The new quantity, at most ``MAX_ROW_QUANTITY``.
+    """
+    return min(current + max(copies, 0), MAX_ROW_QUANTITY)
+
+
+"""The name of a new deck until the user gives it one."""
+
+
+def line_value(price: float | None, quantity: int) -> float:
+    """The value of one deck row: price x copies, zero for a card without a price.
+
+    Args:
+        price: The card's price, or None when it has none.
+        quantity: Copies in the row.
+
+    Returns:
+        The row's value.
+    """
+    return price * quantity if price else 0.0
+
+
 def deck_value(
     card_totals: Iterable[tuple[str, int]], prices_by_name: Mapping[str, float | None]
 ) -> float:
     """Sum of price x quantity over (card name, quantity) pairs; unpriced cards count as zero."""
-    total = 0.0
-    for card_name, quantity in card_totals:
-        price = prices_by_name.get(card_name)
-        if price:
-            total += price * quantity
-    return total
+    return sum(
+        (
+            line_value(prices_by_name.get(card_name), quantity)
+            for card_name, quantity in card_totals
+        ),
+        0.0,
+    )
 
 
 def merge_deck_entries(
@@ -439,6 +591,68 @@ def merge_deck_entries(
         key = (normalize_card_name(raw_name), bool(is_sideboard))
         totals[key] = totals.get(key, 0) + quantity
     return [(name, quantity, is_sideboard) for (name, is_sideboard), quantity in totals.items()]
+
+
+def clean_deck_lines(
+    lines: Iterable[tuple[str, int, int | bool]],
+) -> list[tuple[str, int, bool]]:
+    """The lines of an unsaved deck as the server keeps them.
+
+    Names are normalized and duplicate (name, zone) lines merged, as for a stored
+    deck; lines without a name or without copies are dropped.
+
+    Args:
+        lines: (card name, quantity, is_sideboard) lines.
+
+    Returns:
+        The cleaned lines, in first-seen order.
+    """
+    return [(name, q, side) for name, q, side in merge_deck_entries(lines) if name and q > 0]
+
+
+def apply_card_change(
+    lines: Iterable[tuple[str, int, int | bool]],
+    name: str,
+    quantity: int,
+    is_sideboard: bool,
+    *,
+    move: bool,
+    add: bool = False,
+) -> list[tuple[str, int, bool]]:
+    """Apply one row change to the card lines of an unsaved deck.
+
+    The same rule ``services/decks.set_card`` applies to a stored deck: a
+    quantity of 0 or less removes the row, any other quantity sets it (a new
+    card gets a row at the end), and ``move`` also drops the card from the
+    other zone. With ``add`` the copies go on top of the row instead
+    (``added_quantity``) and ``move`` is not used; the request schema refuses
+    that pair. Names are normalized and duplicate lines merged first; lines
+    with no copies are dropped.
+
+    Args:
+        lines: The current (card name, quantity, is_sideboard) lines.
+        name: The card the change is for.
+        quantity: The row's new quantity, or the copies to add.
+        is_sideboard: The zone of the row that changes.
+        move: Whether the card moves here from the other zone.
+        add: Whether ``quantity`` copies go on top of the row instead of replacing it.
+
+    Returns:
+        The new lines, in their old order.
+    """
+    rows = {(line_name, side): q for line_name, q, side in clean_deck_lines(lines)}
+    key = (normalize_card_name(name) or "", is_sideboard)
+    if add:
+        new = added_quantity(rows.get(key, 0), quantity)
+        if new > 0:
+            rows[key] = new
+    elif quantity <= 0:
+        rows.pop(key, None)
+    else:
+        rows[key] = quantity
+        if move:
+            rows.pop((key[0], not is_sideboard), None)
+    return [(card, q, side) for (card, side), q in rows.items()]
 
 
 def build_deck_rows(

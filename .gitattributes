@@ -1,0 +1,2 @@
+# The Svelte deck builder bundle, built by `npm run build` (ADR 0009). Folded in review.
+src/magic_collector/static/build/** linguist-generated=true

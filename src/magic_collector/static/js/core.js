@@ -1,3 +1,4 @@
+// @ts-check
 /* Shared page behaviour loaded once by base.html (DOM-bound; see docs/dev/frontend.md).
  *
  * - data-action delegation: an element with data-action="name" (click),
@@ -10,10 +11,12 @@
     'use strict';
     window.mcActions = window.mcActions || {};
 
+    /** @param {string} attr @param {Event} e */
     function dispatch(attr, e) {
-        var el = e.target.closest ? e.target.closest('[' + attr + ']') : null;
+        var target = /** @type {Element} */ (e.target);
+        var el = target.closest ? /** @type {HTMLElement | null} */ (target.closest('[' + attr + ']')) : null;
         if (!el) return;
-        var fn = window.mcActions[el.getAttribute(attr)];
+        var fn = window.mcActions[String(el.getAttribute(attr))];
         if (typeof fn === 'function') fn(el, e);
     }
     document.addEventListener('click', function (e) { dispatch('data-action', e); });
@@ -22,6 +25,7 @@
 })();
 
 /* The display currency symbol ($ or €), from <body data-currency-symbol>. */
+/** @returns {string} */
 function mcCurrencySymbol() {
     return (document.body && document.body.getAttribute('data-currency-symbol')) || '';
 }
@@ -29,6 +33,7 @@ window.mcCurrencySymbol = mcCurrencySymbol;
 
 /* Run fn now if the page has loaded, else on DOMContentLoaded. Page scripts
  * use it so they work both on a full load and after an SPA content swap. */
+/** @param {() => void} fn */
 function mcReady(fn) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn);
     else fn();
@@ -41,16 +46,17 @@ function mcReady(fn) {
  *   data-pct-width="<n>"   -> width: n%
  *   data-pct-height="<n>"  -> height: n%
  * Called on load and after every SPA content swap. */
+/** @param {ParentNode | null} [root] */
 function mcApplyInlineStyles(root) {
     var scope = root || document;
-    scope.querySelectorAll('[data-bg]').forEach(function (el) {
+    /** @type {NodeListOf<HTMLElement>} */ (scope.querySelectorAll('[data-bg]')).forEach(function (el) {
         el.style.backgroundImage = 'url(' + JSON.stringify(el.getAttribute('data-bg')) + ')';
     });
-    scope.querySelectorAll('[data-pct-width]').forEach(function (el) {
-        el.style.width = (parseFloat(el.getAttribute('data-pct-width')) || 0) + '%';
+    /** @type {NodeListOf<HTMLElement>} */ (scope.querySelectorAll('[data-pct-width]')).forEach(function (el) {
+        el.style.width = (parseFloat(String(el.getAttribute('data-pct-width'))) || 0) + '%';
     });
-    scope.querySelectorAll('[data-pct-height]').forEach(function (el) {
-        el.style.height = (parseFloat(el.getAttribute('data-pct-height')) || 0) + '%';
+    /** @type {NodeListOf<HTMLElement>} */ (scope.querySelectorAll('[data-pct-height]')).forEach(function (el) {
+        el.style.height = (parseFloat(String(el.getAttribute('data-pct-height'))) || 0) + '%';
     });
 }
 window.mcApplyInlineStyles = mcApplyInlineStyles;
@@ -68,15 +74,18 @@ document.addEventListener('DOMContentLoaded', function() { renderLucideIcons(); 
 
 /* ── Tile image picker (URL / pick a card / upload) ──────────────
  * Used by both collection groups and decks. */
+/** @param {string} prefix id prefix of the picker's fields ('new', 'edit', ...) */
 function initTileImagePicker(prefix) {
-    const urlInput = document.getElementById(prefix + 'ImageUrl');
-    const fileInput = document.getElementById(prefix + 'ImageFile');
+    const urlInput = /** @type {HTMLInputElement | null} */ (document.getElementById(prefix + 'ImageUrl'));
+    const fileInput = /** @type {HTMLInputElement | null} */ (document.getElementById(prefix + 'ImageFile'));
     const cardGrid = document.getElementById(prefix + 'CardResults');
-    const searchInput = document.getElementById(prefix + 'CardSearch');
-    const preview = document.getElementById(prefix + 'ImagePreview');
-    const previewWrap = document.getElementById(prefix + 'ImagePreviewWrap');
+    const searchInput = /** @type {HTMLInputElement | null} */ (document.getElementById(prefix + 'CardSearch'));
+    // The picker partial always renders the preview next to the fields.
+    const preview = /** @type {HTMLImageElement} */ (document.getElementById(prefix + 'ImagePreview'));
+    const previewWrap = /** @type {HTMLElement} */ (document.getElementById(prefix + 'ImagePreviewWrap'));
     if (!urlInput || !fileInput || !cardGrid || !searchInput) return;
 
+    /** @param {string} src */
     function showPreview(src) {
         if (!src) { previewWrap.hidden = true; preview.src = ''; return; }
         preview.src = src;
@@ -86,22 +95,23 @@ function initTileImagePicker(prefix) {
     urlInput.addEventListener('input', () => showPreview(urlInput.value.trim()));
 
     fileInput.addEventListener('change', () => {
-        if (!fileInput.files.length) return;
+        if (!fileInput.files || !fileInput.files.length) return;
         urlInput.value = '';
         const reader = new FileReader();
-        reader.onload = e => showPreview(e.target.result);
+        reader.onload = () => showPreview(/** @type {string} */ (reader.result));
         reader.readAsDataURL(fileInput.files[0]);
     });
 
     cardGrid.addEventListener('click', (e) => {
-        const thumb = e.target.closest('[data-url]');
+        const thumb = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-url]'));
         if (!thumb) return;
         fileInput.value = '';
-        urlInput.value = thumb.dataset.url;
-        showPreview(thumb.dataset.url);
+        urlInput.value = thumb.dataset.url || '';
+        showPreview(thumb.dataset.url || '');
     });
 
-    let timer = null;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
     searchInput.addEventListener('input', () => {
         clearTimeout(timer);
         const q = searchInput.value.trim();
@@ -112,7 +122,7 @@ function initTileImagePicker(prefix) {
         timer = setTimeout(() => {
             fetch('/api/card_search?scope=all&q=' + encodeURIComponent(q))
                 .then(r => r.json())
-                .then(data => {
+                .then((/** @type {McCardPickerResponse} */ data) => {
                     if (searchInput.value.trim() !== q) return;  // a newer search superseded this one
                     const hits = (data.results || []).filter(c => c.art_crop);
                     if (!hits.length) {
@@ -121,10 +131,12 @@ function initTileImagePicker(prefix) {
                     }
                     cardGrid.replaceChildren(...hits.map(c => {
                         const img = document.createElement('img');
-                        img.src = c.image || c.art_crop;
-                        img.alt = c.name;
-                        img.title = c.name;
-                        img.dataset.url = c.art_crop;
+                        // String(): every hit has an art_crop (filtered above); a null name
+                        // reads "null", as the DOM's own coercion did before.
+                        img.src = String(c.image || c.art_crop);
+                        img.alt = String(c.name);
+                        img.title = String(c.name);
+                        img.dataset.url = String(c.art_crop);
                         img.className = 'border rounded';
                         return img;
                     }));
@@ -146,10 +158,11 @@ function initTileImagePicker(prefix) {
  * Autocomplete card names from /api/card_names; Enter jumps to the
  * card detail page for the exact name (via /api/card_by_name). */
 function initQuickFind() {
-    const input = document.getElementById('quickFind');
+    const input = /** @type {HTMLInputElement | null} */ (document.getElementById('quickFind'));
     if (!input) return;
     const list = document.getElementById('quickFindList');
-    let timer = null;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
 
     input.addEventListener('input', function() {
         clearTimeout(timer);
@@ -159,13 +172,14 @@ function initQuickFind() {
             try {
                 const r = await fetch('/api/card_names?q=' + encodeURIComponent(q));
                 const data = await r.json();
-                if (list) list.innerHTML = (data.names || []).map(function(n) {
+                if (list) list.innerHTML = (/** @type {McNamesResponse} */ (data).names || []).map(function(n) {
                     return '<option value="' + esc(n) + '">';
                 }).join('');
             } catch (e) { /* ignore */ }
         }, 150);
     });
 
+    /** @param {string} name */
     function go(name) {
         if (!name) return;
         fetch('/api/card_by_name?name=' + encodeURIComponent(name))
@@ -184,7 +198,7 @@ function initQuickFind() {
 document.addEventListener('keydown', function(e) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        const input = document.getElementById('quickFind');
+        const input = /** @type {HTMLInputElement | null} */ (document.getElementById('quickFind'));
         if (input) { input.focus(); input.select(); }
     }
 });
@@ -216,15 +230,18 @@ document.addEventListener('DOMContentLoaded', initQuickFind);
     document.body.appendChild(pop);
 
     var W = 290, M = 14;
-    var img = pop.querySelector('[data-k="img"]');
+    var img = /** @type {HTMLImageElement} */ (pop.querySelector('[data-k="img"]'));
 
+    /** @param {{target: EventTarget | null}} e @returns {HTMLElement | null} */
     function hoverCard(e) {
-        return e.target.closest ? e.target.closest('[data-preview-src]') : null;
+        var target = /** @type {Element} */ (e.target);
+        return target.closest ? target.closest('[data-preview-src]') : null;
     }
+    /** @param {string} key @param {string} value @param {string} [rowKey] */
     function setDetail(key, value, rowKey) {
-        pop.querySelector('[data-k="' + key + '"]').textContent = value;
+        /** @type {Element} */ (pop.querySelector('[data-k="' + key + '"]')).textContent = value;
         if (rowKey) {
-            pop.querySelector('[data-k="' + rowKey + '"]').setAttribute('data-empty', value ? 'false' : 'true');
+            /** @type {Element} */ (pop.querySelector('[data-k="' + rowKey + '"]')).setAttribute('data-empty', value ? 'false' : 'true');
         }
     }
 
@@ -241,10 +258,10 @@ document.addEventListener('DOMContentLoaded', initQuickFind);
         // same card; only (re)fill when actually arriving at a card.
         if (e.relatedTarget && hoverCard({ target: e.relatedTarget }) === t) return;
 
-        img.src = t.getAttribute('data-preview-src');
+        img.src = String(t.getAttribute('data-preview-src'));  // checked non-empty above
         setDetail('name', t.getAttribute('data-preview-name') || '');
         var type = t.getAttribute('data-preview-type') || '';
-        var typeEl = pop.querySelector('[data-k="type"]');
+        var typeEl = /** @type {HTMLElement} */ (pop.querySelector('[data-k="type"]'));
         typeEl.textContent = type;
         typeEl.style.display = type ? '' : 'none';
         setDetail('set', t.getAttribute('data-preview-set') || '', 'setRow');
@@ -282,7 +299,8 @@ document.addEventListener('DOMContentLoaded', initQuickFind);
     // would otherwise stay stuck over the card detail page.
     document.addEventListener('click', function(e) {
         var t = hoverCard(e);
-        if (t && e.target.closest && e.target.closest('a[href]')) {
+        var target = /** @type {Element} */ (e.target);
+        if (t && target.closest && target.closest('a[href]')) {
             pop.style.display = 'none';
         }
     });

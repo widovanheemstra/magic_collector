@@ -1,3 +1,4 @@
+// @ts-check
 /* SPA router: swaps #spaContent on same-origin link clicks (loaded once by base.html).
  *
  * Page scripts inside #spaContent are <script src> tags; runScripts()
@@ -8,6 +9,7 @@
  *  keeping the navbar (and its loaded theme) alive across pages.   *
  * ────────────────────────────────────────────────────────────────── */
 (function() {
+    /** @type {Element[]} */
     var pageAssets = []; // <link>/<style> hoisted from current page into <head>
 
     function cleanPageAssets() {
@@ -16,6 +18,7 @@
     }
 
     // Scripts injected via innerHTML do not execute; recreate them.
+    /** @param {ParentNode} container */
     function runScripts(container) {
         container.querySelectorAll('script').forEach(function(old) {
             var s = document.createElement('script');
@@ -23,7 +26,7 @@
             s.async = false;
             Array.from(old.attributes).forEach(function(a) { s.setAttribute(a.name, a.value); });
             s.textContent = old.textContent;
-            old.parentNode.replaceChild(s, old);
+            /** @type {ParentNode & Node} */ (old.parentNode).replaceChild(s, old);
         });
     }
 
@@ -31,6 +34,7 @@
      * after client-side navigations, which only swap the main content.
      * Elements opt in with data-spa-exact (pipe-separated exact paths),
      * data-spa-prefix (pipe-separated prefixes). */
+    /** @param {string} pathname */
     function syncSidebar(pathname) {
         document.querySelectorAll('[data-spa-exact], [data-spa-prefix]').forEach(function(el) {
             var on = false;
@@ -49,17 +53,24 @@
     }
     window.syncSidebar = syncSidebar;
 
+    /** @param {string} url @param {boolean} [push] push a history entry (default true) */
     function navigate(url, push) {
         if (push === undefined) push = true;
         window.mcNavigationGuard = null;
         document.querySelectorAll('.modal.show').forEach(function(el) {
-            var m = bootstrap.Modal.getInstance(el);
-            if (m) m.hide();
+            var found = bootstrap.Modal.getInstance(el);
+            if (!found) return;
+            var m = found;
+            m.hide();
+            // Bootstrap ignores hide() while a dialog is still opening (its fade-in): close
+            // it once it is open, or its backdrop stays over the next page. A dialog that
+            // did close never fires this, and its element leaves with the page.
+            el.addEventListener('shown.bs.modal', function() { m.hide(); }, { once: true });
         });
 
         fetch(url)
             .then(function(r) {
-                if (!r.ok) throw new Error(r.status);
+                if (!r.ok) throw new Error(String(r.status));
                 var finalUrl = new URL(r.url).pathname + new URL(r.url).search;
                 return r.text().then(function(html) { return { html: html, url: finalUrl }; });
             })
@@ -73,6 +84,9 @@
                 var t = doc.querySelector('title');
                 if (t) document.title = t.textContent;
 
+                // The current page is left: components mounted in it (the Svelte
+                // deck builder, ADR 0009) unmount and drop their listeners.
+                document.dispatchEvent(new Event('mc:page-leave'));
                 cleanPageAssets();
 
                 // Hoist page-specific <link>/<style> to <head> before replacement
@@ -96,6 +110,7 @@
     /* Leave-page guard: deck builder pages register a guard when they
      * have unsaved work. Intercept navigation and offer Save / Cancel /
      * Neglect before proceeding. */
+    /** @type {(() => void) | null} */
     var guardAction = null;
     var leaveModal = document.createElement('div');
     leaveModal.className = 'mc-leave-modal';
@@ -111,17 +126,18 @@
         '</div>';
     document.body.appendChild(leaveModal);
 
+    /** @param {() => void} action */
     function runGuarded(action) {
         var guard = window.mcNavigationGuard;
         if (!guard || !guard.isDirty()) { action(); return; }
         guardAction = action;
-        leaveModal.querySelector('[data-k="msg"]').textContent =
+        /** @type {Element} */ (leaveModal.querySelector('[data-k="msg"]')).textContent =
             guard.message ? guard.message() : 'Save your changes before leaving?';
         leaveModal.hidden = false;
     }
 
     leaveModal.addEventListener('click', function(e) {
-        var btn = e.target.closest('button[data-k]');
+        const btn = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest('button[data-k]'));
         if (!btn) return;
         var act = btn.getAttribute('data-k');
         var guard = window.mcNavigationGuard;
@@ -166,7 +182,7 @@
     });
 
     document.addEventListener('click', function(e) {
-        var a = e.target.closest('a[href]');
+        var a = /** @type {HTMLAnchorElement | null} */ (/** @type {Element} */ (e.target).closest('a[href]'));
         if (!a) return;
         if (a.hasAttribute('data-bs-toggle') || a.hasAttribute('data-bs-dismiss')) return;
         if (a.hasAttribute('download') || a.target === '_blank' || a.hasAttribute('data-no-spa')) return;
@@ -176,7 +192,7 @@
             // Query-only hrefs resolve against the current page's
             // path (see static/js/spa-href.js); null = cross-origin,
             // let the browser handle it.
-            var resolved = window.spaResolveHref(href, window.location);
+            const resolved = window.spaResolveHref(href, window.location);
             if (resolved === null) return;
             e.preventDefault();
             runGuarded(function() { navigate(resolved); });

@@ -1,0 +1,22 @@
+{
+  // The Svelte deck builder (ADR 0009), checked by svelte-check (npm run typecheck).
+  // Vite builds it; tsc emits nothing. Tests in tests/js/deck-builder/ run on Node's
+  // type stripping, so only erasable syntax is allowed.
+  // TypeScript 7 checks .svelte files only through this content mapper (svelte-check).
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.svelte", "vite.config.mts", "../../tests/js/deck-builder/**/*.ts"]
+}

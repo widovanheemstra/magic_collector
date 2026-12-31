@@ -2,9 +2,13 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
+      # The deck builder bundle is exactly what `npm run build` writes (ADR 0009);
+      # CI compares it byte for byte, so these fixers leave it alone.
       - id: end-of-file-fixer
+        exclude: ^src/magic_collector/static/build/
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
+        exclude: ^src/magic_collector/static/build/
       - id: check-added-large-files
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.0

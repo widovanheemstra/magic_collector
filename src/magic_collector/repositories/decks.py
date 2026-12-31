@@ -44,12 +44,24 @@ def get_deck(session: Session, deck_id: int, *, owner: int | None) -> Deck | Non
     return session.scalar(select(Deck).where(Deck.id == deck_id, _mine(owner)))
 
 
-def deck_with_artist(
+def _cover_card_name() -> Any:
+    return (
+        select(Card.name)
+        .where(Card.id == Deck.image_card_id)
+        .correlate(Deck)
+        .scalar_subquery()
+        .label("image_card_name")
+    )
+
+
+def deck_with_cover_card(
     session: Session, deck_id: int, *, owner: int | None
-) -> tuple[Deck, str | None] | None:
-    """A deck and the artist of its cover card, or None when the deck does not exist."""
-    row = session.execute(select(Deck, _artist()).where(Deck.id == deck_id, _mine(owner))).first()
-    return (row[0], row[1]) if row else None
+) -> tuple[Deck, str | None, str | None] | None:
+    """A deck with the artist and name of its cover card, or None when the deck does not exist."""
+    row = session.execute(
+        select(Deck, _artist(), _cover_card_name()).where(Deck.id == deck_id, _mine(owner))
+    ).first()
+    return (row[0], row[1], row[2]) if row else None
 
 
 def list_decks(session: Session, *, owner: int | None) -> list[tuple[Deck, str | None]]:
@@ -271,19 +283,3 @@ def name_totals(session: Session, deck_id: int, *, owner: int | None) -> list[tu
         .group_by(DeckCard.card_name)
     )
     return [(name, int(total)) for name, total in rows]
-
-
-def zone_totals(session: Session, deck_id: int, *, owner: int | None) -> tuple[int, int]:
-    """Copies in the main deck and in the sideboard."""
-
-    def total(is_side: bool) -> int:
-        return int(
-            session.scalar(
-                select(func.coalesce(func.sum(DeckCard.quantity), 0)).where(
-                    _rows_of(deck_id, owner), DeckCard.is_sideboard.is_(is_side)
-                )
-            )
-            or 0
-        )
-
-    return total(False), total(True)

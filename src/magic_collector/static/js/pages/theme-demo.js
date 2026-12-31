@@ -1,21 +1,24 @@
+// @ts-check
 /* Theme demo page (debug only): switch between the Kaldheim demo stylesheets. */
 (function () {
     'use strict';
+    /** @type {Record<string, string | undefined>} */
     const DEMO_THEME_FILES = {
         ice:  '/static/css/kaldheim-theme.css',
         dark: '/static/css/kaldheim-dark-theme.css',
     };
 
+    /** @param {string | null} theme 'ice', 'dark' or 'none' */
     function applyTheme(theme) {
-        const link = document.getElementById('themeStylesheet');
+        const link = /** @type {HTMLLinkElement} */ (document.getElementById('themeStylesheet'));
         if (theme === 'none') {
             link.href = '';
             link.disabled = true;
         } else {
-            link.href = DEMO_THEME_FILES[theme] || '';
+            link.href = DEMO_THEME_FILES[String(theme)] || '';
             link.disabled = false;
         }
-        sessionStorage.setItem('demoTheme', theme);
+        sessionStorage.setItem('demoTheme', String(theme));
     }
 
     // Restore the last demo-page selection (defaults to Kaldheim Ice).

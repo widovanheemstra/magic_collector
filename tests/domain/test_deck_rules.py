@@ -1,16 +1,23 @@
 import json
 
 from magic_collector.domain.deck_rules import (
+    MAX_ROW_QUANTITY,
+    apply_card_change,
     build_card_info,
     build_deck_rows,
+    clean_deck_lines,
     color_letters_from_identities,
+    deck_checks,
     deck_curve,
+    deck_ownership,
+    deck_preview,
     deck_value,
     deck_warnings,
     format_display_name,
     format_expectation,
     group_deck_rows,
     is_legendary_creature,
+    line_value,
     merge_deck_entries,
     order_formats,
 )
@@ -138,6 +145,39 @@ def test_deck_curve_ignores_sideboard_and_scales_to_the_tallest_bar():
     assert deck_curve([]) == []
 
 
+def test_deck_preview_is_the_image_of_the_card_with_most_copies():
+    rows = [
+        _row("Plain Card", 4, image=None),  # most copies, but no image: skipped
+        _row("Painted Drake", 2, image="drake.jpg"),
+        _row("Small Sprite", 1, image="sprite.jpg"),
+    ]
+    assert deck_preview(rows, "cover.jpg") == "drake.jpg"
+
+
+def test_deck_preview_is_the_cover_card_when_the_cover_came_from_a_card():
+    rows = [
+        _row("Plain Card", 4, image="plain.jpg"),
+        _row("Painted Drake", 2, image="drake.jpg"),
+    ]
+    assert deck_preview(rows, "drake-art.jpg", cover_card="Painted Drake") == "drake.jpg"
+
+
+def test_deck_preview_ignores_a_cover_card_without_an_image_or_no_longer_in_the_deck():
+    rows = [_row("Plain Card", 4, image="plain.jpg"), _row("Painted Drake", 2, image=None)]
+    assert deck_preview(rows, "art.jpg", cover_card="Painted Drake") == "plain.jpg"
+    assert deck_preview(rows, "art.jpg", cover_card="Gone Card") == "plain.jpg"
+
+
+def test_deck_preview_falls_back_to_the_cover_when_no_row_has_an_image():
+    assert deck_preview([_row("Plain Card", 4, image=None)], "cover.jpg") == "cover.jpg"
+    assert deck_preview([], None) is None
+
+
+def test_line_value_is_price_times_copies_and_zero_without_a_price():
+    assert line_value(1.5, 4) == 6.0
+    assert line_value(None, 4) == 0.0
+
+
 def test_deck_value_skips_unpriced_cards():
     assert deck_value([("Bolt", 4), ("Ghost", 2)], {"Bolt": 1.5, "Ghost": None}) == 6.0
 
@@ -163,3 +203,136 @@ def test_build_deck_rows_marks_unknown_cards_and_ownership():
     assert bolt["fully_owned"] and not bolt["missing"] and bolt["in_collection"] == 4
     assert ghost["missing"] and not ghost["fully_owned"]
     assert ghost["type_line"] == "Unknown" and ghost["is_sideboard"] is True
+
+
+# --- apply_card_change: one row change on a draft's lines (same rule as a saved deck) ---------
+
+
+def test_a_change_sets_the_rows_quantity_and_keeps_the_order():
+    lines = [("Bolt", 4, False), ("Guard", 1, True)]
+    assert apply_card_change(lines, "Bolt", 2, False, move=False) == [
+        ("Bolt", 2, False),
+        ("Guard", 1, True),
+    ]
+
+
+def test_a_new_card_gets_a_row_at_the_end():
+    assert apply_card_change([("Bolt", 4, False)], "Guard", 1, True, move=False) == [
+        ("Bolt", 4, False),
+        ("Guard", 1, True),
+    ]
+
+
+def test_quantity_zero_removes_the_row():
+    assert apply_card_change([("Bolt", 4, False)], "Bolt", 0, False, move=False) == []
+
+
+def test_a_move_sets_the_destination_and_drops_the_source():
+    lines = [("Bolt", 4, False), ("Bolt", 1, True)]
+    assert apply_card_change(lines, "Bolt", 4, True, move=True) == [("Bolt", 4, True)]
+
+
+def test_names_are_normalized_and_merged_before_the_change():
+    lines = [("A-Bolt", 1, False), ("Bolt", 2, False)]
+    assert apply_card_change(lines, "A-Bolt", 5, False, move=False) == [("Bolt", 5, False)]
+
+
+def test_clean_deck_lines_normalizes_merges_and_drops_lines_without_copies():
+    lines = [("A-Bolt", 1, False), ("Bolt", 2, False), ("Guard", 0, True), ("", 3, False)]
+    assert clean_deck_lines(lines) == [("Bolt", 3, False)]
+
+
+def test_an_add_puts_copies_on_top_of_the_row():
+    # Ticket 06, owner decision on checklist 3.4: "+ Main" adds one copy.
+    lines = [("Bolt", 4, False)]
+    assert apply_card_change(lines, "Bolt", 1, False, move=False, add=True) == [("Bolt", 5, False)]
+
+
+def test_an_add_of_a_new_card_starts_its_row():
+    assert apply_card_change([("Bolt", 4, False)], "Guard", 1, True, move=False, add=True) == [
+        ("Bolt", 4, False),
+        ("Guard", 1, True),
+    ]
+
+
+def test_an_add_of_no_copies_changes_nothing():
+    lines = [("Bolt", 4, False)]
+    assert apply_card_change(lines, "Bolt", 0, False, move=False, add=True) == [("Bolt", 4, False)]
+    assert apply_card_change(lines, "Bolt", -2, False, move=False, add=True) == [("Bolt", 4, False)]
+    assert apply_card_change(lines, "Guard", 0, False, move=False, add=True) == [("Bolt", 4, False)]
+
+
+def test_an_add_stops_at_the_row_limit():
+    lines = [("Bolt", MAX_ROW_QUANTITY - 1, False)]
+    assert apply_card_change(lines, "Bolt", 5, False, move=False, add=True) == [
+        ("Bolt", MAX_ROW_QUANTITY, False)
+    ]
+
+
+# --- Ownership and checks (ticket 07, checklist 4.2 and 4.5 owner decision) -----------------
+
+
+def _owned_row(name, quantity, owned, *, side=False, missing=False):
+    return {
+        "name": name,
+        "quantity": quantity,
+        "is_sideboard": side,
+        "in_collection": owned,
+        "missing": missing,
+    }
+
+
+def test_ownership_counts_owned_copies_per_name_across_both_zones():
+    rows = [
+        _owned_row("Bolt", 4, 4),
+        _owned_row("Bolt", 2, 4, side=True),  # 6 copies needed, 4 owned
+        _owned_row("Guard", 2, 3),
+    ]
+    own = deck_ownership(rows)
+    assert (own["owned_copies"], own["total_copies"]) == (6, 8)
+    assert own["pct"] == 75.0
+    assert own["short"] == ["Bolt"] and own["not_found"] == []
+    assert own["status"] == {"Bolt": "partial", "Guard": "owned"}
+
+
+def test_ownership_names_unknown_cards_apart_and_counts_none_of_their_copies():
+    rows = [_owned_row("Zzz", 2, 0, missing=True), _owned_row("Elf", 1, 0), _owned_row("Ox", 3, 1)]
+    own = deck_ownership(rows)
+    assert (own["owned_copies"], own["total_copies"]) == (1, 6)
+    assert own["short"] == ["Elf", "Ox"]
+    assert own["not_found"] == ["Zzz"]
+    assert own["status"] == {"Zzz": "not_found", "Elf": "missing", "Ox": "partial"}
+
+
+def test_an_empty_deck_is_fully_owned_with_no_progress():
+    own = deck_ownership([])
+    assert (own["owned_copies"], own["total_copies"], own["pct"]) == (0, 0, 0)
+    assert own["short"] == [] and own["not_found"] == [] and own["status"] == {}
+
+
+def test_checks_say_all_cards_owned_only_when_every_copy_is_owned():
+    full = deck_ownership([_owned_row("Bolt", 4, 4)])
+    assert deck_checks(full, unique=1, colors="R") == [
+        "4 cards · 1 unique",
+        "Colors: R",
+        "All cards owned",
+    ]
+    partly = deck_ownership([_owned_row("Bolt", 4, 2), _owned_row("Zzz", 1, 0, missing=True)])
+    assert deck_checks(partly, unique=2, colors="") == [
+        "5 cards · 2 unique",
+        "Colorless deck",
+        "1 card short in your collection",
+        "1 card not found",
+    ]
+    two = deck_ownership([_owned_row("Bolt", 4, 0), _owned_row("Elf", 1, 0)])
+    assert deck_checks(two, unique=2, colors="RG")[1:] == [
+        "Colors: R · G",
+        "2 cards short in your collection",
+    ]
+
+
+def test_an_empty_deck_has_no_ownership_check():
+    assert deck_checks(deck_ownership([]), unique=0, colors="") == [
+        "0 cards · 0 unique",
+        "Colorless deck",
+    ]

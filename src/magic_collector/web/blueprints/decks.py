@@ -8,13 +8,20 @@ from magic_collector import db
 from magic_collector.schemas.requests import (
     AddDeckRequest,
     DeckCardChange,
+    DeckCoverRequest,
     DeckIdRequest,
     DeckRename,
     DraftDeckRequest,
+    DraftViewRequest,
     SearchQuery,
     UpdateDeckForm,
 )
-from magic_collector.schemas.responses import DeckRenamedResponse, MessageResponse
+from magic_collector.schemas.responses import (
+    DeckClearedResponse,
+    DeckCoverResponse,
+    DeckRenamedResponse,
+    MessageResponse,
+)
 from magic_collector.services import deck_pages, decks, search
 from magic_collector.services.errors import ServiceError
 from magic_collector.services.tile_images import TileImageRefused
@@ -89,12 +96,32 @@ def delete_all_decks() -> ResponseReturnValue:
 @bp.route("/deck/<int:deck_id>/clear", methods=["POST"])
 def clear_deck(deck_id: int) -> ResponseReturnValue:
     """Remove every card from a deck without deleting the deck."""
+    owner = current_owner_id()
     try:
         with db.unit_of_work() as session:
-            decks.clear(session, deck_id, owner=current_owner_id())
+            decks.clear(session, deck_id, owner=owner)
     except ServiceError as error:
         return service_failure(error)
-    return MessageResponse(success=True, message="Deck emptied").model_dump()
+    view = deck_pages.builder_view(db.get_session(), deck_id, current_currency(), owner=owner)
+    return DeckClearedResponse(view=view).model_dump()
+
+
+@bp.route("/deck/<int:deck_id>/cover", methods=["POST"])
+def deck_cover(deck_id: int) -> ResponseReturnValue:
+    """Use the art of a card in the deck as its cover (the builder's ★ row button)."""
+    try:
+        body = DeckCoverRequest.model_validate(json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    owner = current_owner_id()
+    try:
+        with db.unit_of_work() as session:
+            released = decks.set_cover_card(session, deck_id, body.name, owner=owner)
+    except ServiceError as error:
+        return service_failure(error)
+    discard(released)
+    view = deck_pages.builder_view(db.get_session(), deck_id, current_currency(), owner=owner)
+    return DeckCoverResponse(view=view).model_dump()
 
 
 @bp.route("/api/deck/<int:deck_id>/warnings")
@@ -116,10 +143,10 @@ def deck_warnings_api(deck_id: int) -> ResponseReturnValue:
 
 @bp.route("/deck/<int:deck_id>")
 def deck_view(deck_id: int) -> ResponseReturnValue:
-    """Deck builder: header plus inline main and sideboard card tables."""
+    """The deck builder (a Svelte component, ADR 0009) for a saved deck."""
     missing = [name for name in request.args.get("missing", "").split("|") if name]
     try:
-        context = deck_pages.deck_page(
+        context = deck_pages.builder_page(
             db.get_session(),
             deck_id,
             current_currency(),
@@ -129,7 +156,7 @@ def deck_view(deck_id: int) -> ResponseReturnValue:
         )
     except deck_pages.DeckNotFound:
         return "Deck not found", 404
-    return render_template("deck_view.html", currency=current_currency(), **context)
+    return render_template("deck_builder.html", **context)
 
 
 @bp.route("/deck/<int:deck_id>/edit")
@@ -140,9 +167,11 @@ def deck_edit(deck_id: int) -> ResponseReturnValue:
 
 @bp.route("/deck/new")
 def deck_new() -> ResponseReturnValue:
-    """Open an unsaved template deck in the builder (not stored until saved)."""
-    context = deck_pages.new_deck_page(db.get_session(), owner=current_owner_id())
-    return render_template("deck_view.html", currency=current_currency(), **context)
+    """Open an unsaved deck in the builder (not stored until saved)."""
+    context = deck_pages.new_builder_page(
+        db.get_session(), current_currency(), owner=current_owner_id()
+    )
+    return render_template("deck_builder.html", **context)
 
 
 @bp.route("/deck/<int:deck_id>/cards", methods=["POST"])
@@ -182,9 +211,29 @@ def save_deck_draft() -> ResponseReturnValue:
         return json_errors(exc)
     try:
         with db.unit_of_work() as session:
-            result = decks.save_draft(session, body, owner=current_owner_id())
+            result = decks.save_draft(session, body, current_currency(), owner=current_owner_id())
     except TileImageRefused as error:
         return json_tile_refused(error)
+    return result.model_dump()
+
+
+@bp.route("/api/deck/draft_view", methods=["POST"])
+@limits.public_api
+def deck_draft_view() -> ResponseReturnValue:
+    """The new builder's view of an unsaved deck after one change or paste (ADR 0009).
+
+    Stores nothing.
+    """
+    try:
+        body = DraftViewRequest.model_validate(json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    try:
+        result = deck_pages.draft_view(
+            db.get_session(), body, current_currency(), owner=current_owner_id()
+        )
+    except ServiceError as error:
+        return service_failure(error)
     return result.model_dump()
 
 
@@ -240,6 +289,12 @@ def update_deck() -> ResponseReturnValue:
         # The image was checked before the save and is written only after the
         # deck is committed, so a failed save never leaves an orphan file.
         _store_deck_upload(result.deck_id, image, owner=owner)
+    if result.deck_id is not None:
+        # The builder shows the saved deck at once (owner decision, ticket 07).
+        view = deck_pages.builder_view(
+            db.get_session(), result.deck_id, current_currency(), owner=owner
+        )
+        result = result.model_copy(update={"view": view})
     return result.model_dump()
 
 

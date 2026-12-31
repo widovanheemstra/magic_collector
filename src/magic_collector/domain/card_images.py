@@ -24,6 +24,20 @@ def card_id_from_image_url(url: str | None) -> str | None:
     return match.group(1).lower() if match else None
 
 
+def image_credit_line(artist: str | None) -> str:
+    """The credit for an image that came from a card (Scryfall terms C9).
+
+    Args:
+        artist: The card's artist, when known.
+
+    Returns:
+        "Illustrated by <artist> · © Wizards of the Coast", or only the copyright.
+    """
+    return (
+        f"Illustrated by {artist} · © Wizards of the Coast" if artist else "© Wizards of the Coast"
+    )
+
+
 def is_full_card_image(url: str | None) -> bool:
     """True when the URL is a Scryfall card image that is not an art crop.
 

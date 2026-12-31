@@ -16,7 +16,10 @@ from pydantic import (
     ValidationError,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
+
+from magic_collector.domain.deck_rules import MAX_ROW_QUANTITY
 
 Currency = Literal["USD", "EUR"]
 Theme = Literal["light", "dark", "system"]
@@ -549,7 +552,7 @@ class DeckLine(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: str = ""
-    quantity: int = Field(default=1, le=100_000)
+    quantity: int = Field(default=1, le=MAX_ROW_QUANTITY)
     is_sideboard: bool = False
 
     _clean_name = field_validator("name", mode="before")(_strip)
@@ -582,17 +585,40 @@ class DeckIdRequest(BaseModel):
     deck_id: int = Field(gt=0)
 
 
-class DeckCardChange(BaseModel):
-    """``POST /deck/<id>/cards``: set one card row of a deck (quantity 0 removes it)."""
+class DeckCoverRequest(BaseModel):
+    """``POST /deck/<id>/cover``: use the art of a card in the deck as its cover."""
 
     model_config = ConfigDict(frozen=True)
 
     name: str = Field(min_length=1, max_length=300)
-    quantity: int = Field(default=1, le=100_000)
-    is_sideboard: bool = False
-    move: bool = False
 
     _clean = field_validator("name", mode="before")(_strip)
+
+
+class DeckCardChange(BaseModel):
+    """``POST /deck/<id>/cards``: set one card row of a deck (quantity 0 removes it).
+
+    ``add`` puts ``quantity`` copies on top of the row instead (the builder's
+    "+ Main" / "+ Side"); it needs at least one copy and cannot be a ``move``.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1, max_length=300)
+    quantity: int = Field(default=1, le=MAX_ROW_QUANTITY)
+    is_sideboard: bool = False
+    move: bool = False
+    add: bool = False
+
+    _clean = field_validator("name", mode="before")(_strip)
+
+    @model_validator(mode="after")
+    def _add_needs_copies(self) -> "DeckCardChange":
+        if self.add and self.quantity < 1:
+            raise ValueError("an add needs at least one copy")
+        if self.add and self.move:
+            raise ValueError("an add cannot also be a move")
+        return self
 
 
 class DraftDeckRequest(BaseModel):
@@ -629,6 +655,41 @@ class DraftDeckRequest(BaseModel):
         return [] if value is None else value
 
 
+class DraftPaste(BaseModel):
+    """A pasted deck list for an unsaved deck: it replaces the deck's lines."""
+
+    model_config = ConfigDict(frozen=True)
+
+    main_deck_text: str = Field(default="", max_length=200_000)
+    sideboard_text: str = Field(default="", max_length=200_000)
+
+
+class DraftViewRequest(BaseModel):
+    """``POST /api/deck/draft_view``: the lines of an unsaved deck, and one change to apply."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(default="Untitled deck", max_length=200)
+    format: str = Field(default="", max_length=100)
+    description: str = Field(default="", max_length=5000)
+    cards: list[DeckLine] = Field(default_factory=list, max_length=MAX_DECK_ROWS)
+    change: DeckCardChange | None = None
+    paste: DraftPaste | None = None
+
+    _clean = field_validator("format", "description", mode="before")(_strip)
+
+    @model_validator(mode="after")
+    def _one_edit(self) -> "DraftViewRequest":
+        if self.change is not None and self.paste is not None:
+            raise ValueError("send a change or a pasted list, not both")
+        return self
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _default_name(cls, value: object) -> object:
+        return (value.strip() if isinstance(value, str) else "") or "Untitled deck"
+
+
 class DeckRename(BaseModel):
     """``POST /api/deck/<id>/rename``."""
 
@@ -650,7 +711,7 @@ class UpdateDeckForm(BaseModel):
 
     deck_id: int | None = None
     name: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    description: str = Field(default="", max_length=5000)
     format: str = ""
     main_deck_text: str | None = Field(default=None, max_length=200_000)
     sideboard_text: str | None = Field(default=None, max_length=200_000)

@@ -24,17 +24,24 @@ class BulkAddLine(TypedDict):
 
 
 BULK_ADD_QTY_RE = re.compile(r"^(\d+)\s+(.*)$")
+# A trailing "(SET)" or "(SET) 123" after the name, as card sites export it. Only a
+# code without spaces, so a name like "B.F.M. (Big Furry Monster)" is kept whole.
+DECKLIST_PRINTING_RE = re.compile(r"\s+\([A-Za-z0-9]{2,6}\)(?:\s+\S+)?$")
 
 
 def parse_decklist_text(text: str) -> list[DeckLine]:
-    """Parse decklist text ('4 Lightning Bolt' per line) into name/quantity dicts."""
+    """Parse decklist text ('4 Lightning Bolt' per line) into name/quantity dicts.
+
+    Lines starting with ``//`` are comments (an exported list has them), and a
+    trailing set code with an optional collector number is ignored.
+    """
     cards: list[DeckLine] = []
     if not text.strip():
         return cards
 
     for raw_line in text.strip().split("\n"):
-        line = raw_line.strip()
-        if not line:
+        line = DECKLIST_PRINTING_RE.sub("", raw_line.strip())
+        if not line or line.startswith("//"):
             continue
 
         parts = line.split(" ", 1)

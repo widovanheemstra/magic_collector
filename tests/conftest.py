@@ -230,6 +230,22 @@ def with_scripts(client, url):
     return "\n".join([html, *sources])
 
 
+def page_json(html, block_id):
+    """The decoded ``|tojson`` block ``<script type="application/json" id=block_id>``."""
+    match = re.search(
+        rf'<script type="application/json" id="{re.escape(block_id)}">(.*?)</script>', html, re.S
+    )
+    assert match, f"{block_id} block not found"
+    return json.loads(match.group(1))
+
+
+def builder_view(client, deck_id):
+    """The deck builder's view of a saved deck: the page's ``deck-builder-data`` block."""
+    response = client.get(f"/deck/{deck_id}")
+    assert response.status_code == 200
+    return page_json(response.get_data(as_text=True), "deck-builder-data")
+
+
 def script_tag(name):
     """The start of the deferred <script> tag rendered for static/js/<name> (``?v=`` follows)."""
     return f'<script defer src="/static/js/{name}?v='

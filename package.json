@@ -1,0 +1,22 @@
+{
+  "name": "magic-collector-js-tooling",
+  "private": true,
+  "description": "Dev-only Node tooling: type-checks static/js and builds the Svelte deck builder (frontend/deck-builder, ADR 0009) into static/build/, which is committed. The server never needs Node.",
+  "engines": {
+    "node": ">=22.18 <23"
+  },
+  "scripts": {
+    "build": "vite build --config frontend/deck-builder/vite.config.mts",
+    "build:watch": "vite build --watch --config frontend/deck-builder/vite.config.mts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.sw.json && svelte-check --tsconfig frontend/deck-builder/tsconfig.json --fail-on-warnings"
+  },
+  "devDependencies": {
+    "@sveltejs/ts-content-mapper": "0.2.2",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@types/node": "22.20.8",
+    "svelte": "5.64.0",
+    "svelte-check": "4.8.2",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

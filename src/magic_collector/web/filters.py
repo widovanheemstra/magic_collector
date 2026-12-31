@@ -6,7 +6,7 @@ from typing import Any
 from flask import Flask
 from markupsafe import Markup
 
-from magic_collector.domain.card_images import is_full_card_image
+from magic_collector.domain.card_images import image_credit_line, is_full_card_image
 from magic_collector.domain.mana import split_mana_cost, symbol_code
 
 
@@ -47,5 +47,6 @@ def mana_symbols_filter(mana_cost: str | None) -> Markup:
 def register(app: Flask) -> None:
     """Install the filters on the app."""
     app.add_template_filter(is_full_card_image, "full_card_image")
+    app.add_template_filter(image_credit_line, "image_credit_line")
     app.add_template_filter(strftime_filter, "strftime")
     app.add_template_filter(mana_symbols_filter, "mana_symbols")

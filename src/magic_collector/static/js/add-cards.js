@@ -1,13 +1,17 @@
+// @ts-check
 /* The "Add cards" modal (in base.html): paste or type lines, preview, add to a binder.
  * Server-side parse and resolve: /api/resolve_cards and /bulk_add.
  * Opened by data-action="open-add-cards" (optional data-group-id). Loaded once. */
 /* Server-side parse + resolve; see /api/resolve_cards and /bulk_add. */
+/** @type {McResolvedLine[]} */
 let bulkRows = [];
-let bulkTimer = null;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let bulkTimer;
 
+/** @param {string | null} groupId preselect this binder (null = keep the current choice) */
 function openAddCardsModal(groupId) {
     if (groupId) {
-        const sel = document.getElementById('addCardsGroup');
+        const sel = /** @type {HTMLSelectElement} */ (document.getElementById('addCardsGroup'));
         const opt = sel.querySelector('option[value="' + groupId + '"]');
         if (opt) sel.value = groupId;
         else {
@@ -20,7 +24,7 @@ function openAddCardsModal(groupId) {
     }
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('addCardsModal'));
     modal.show();
-    const input = document.getElementById('addCardsText');
+    const input = /** @type {HTMLTextAreaElement} */ (document.getElementById('addCardsText'));
     if (input.value.trim()) scheduleParse();
 }
 
@@ -30,8 +34,8 @@ function scheduleParse() {
 }
 
 function parseBulkText() {
-    const text = document.getElementById('addCardsText').value;
-    const forceFoil = document.getElementById('addCardsFoil').checked;
+    const text = /** @type {HTMLTextAreaElement} */ (document.getElementById('addCardsText')).value;
+    const forceFoil = /** @type {HTMLInputElement} */ (document.getElementById('addCardsFoil')).checked;
     const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
     if (!lines.length) {
         bulkRows = [];
@@ -42,16 +46,16 @@ function parseBulkText() {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({lines: lines, force_foil: forceFoil})
-    }).then(r => r.json()).then(d => {
+    }).then(r => r.json()).then((/** @type {McResolveCardsResponse} */ d) => {
         if (!d.success) { return; }
-        bulkRows = d.rows;
+        bulkRows = /** @type {McResolvedLine[]} */ (d.rows);  // a success answer always has rows
         renderBulkPreview();
     }).catch(() => {});
 }
 
 function renderBulkPreview() {
-    const box = document.getElementById('addCardsPreview');
-    const list = document.getElementById('addCardsRows');
+    const box = /** @type {HTMLElement} */ (document.getElementById('addCardsPreview'));
+    const list = /** @type {HTMLElement} */ (document.getElementById('addCardsRows'));
     const okRows = bulkRows.filter(r => r.ok);
     list.innerHTML = '';
     bulkRows.forEach((row, i) => {
@@ -64,7 +68,7 @@ function renderBulkPreview() {
             : (row.name_part || row.line);
         const meta = document.createElement('span');
         meta.className = 'mc-bulk-meta';
-        meta.textContent = row.quantity + '×' + (row.is_foil ? ' ★F' : '') +
+        meta.textContent = String(row.quantity) + '×' + (row.is_foil ? ' ★F' : '') +
             (row.ok ? '' : ' · ' + row.message);
         li.appendChild(label);
         li.appendChild(meta);
@@ -81,7 +85,7 @@ function renderBulkPreview() {
     });
     if (bulkRows.length) renderLucideIcons();
     box.hidden = !bulkRows.length;
-    const submit = document.getElementById('addCardsSubmit');
+    const submit = /** @type {HTMLButtonElement} */ (document.getElementById('addCardsSubmit'));
     submit.disabled = !okRows.length;
     submit.textContent = okRows.length ? 'Add ' + okRows.reduce((s, r) => s + r.quantity, 0) + ' cards' : 'Add cards';
     const title = document.getElementById('addCardsPreviewTitle');
@@ -91,16 +95,16 @@ function renderBulkPreview() {
 function submitBulkAdd() {
     const okRows = bulkRows.filter(r => r.ok);
     if (!okRows.length) return;
-    const submit = document.getElementById('addCardsSubmit');
+    const submit = /** @type {HTMLButtonElement} */ (document.getElementById('addCardsSubmit'));
     submit.disabled = true;
     fetch('/bulk_add', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-            group_id: document.getElementById('addCardsGroup').value,
+            group_id: /** @type {HTMLSelectElement} */ (document.getElementById('addCardsGroup')).value,
             cards: okRows.map(r => ({card_id: r.card_id, quantity: r.quantity, is_foil: r.is_foil}))
         })
-    }).then(r => r.json()).then(d => {
+    }).then(r => r.json()).then((/** @type {McMessageResponse} */ d) => {
         if (d.success) {
             const modal = bootstrap.Modal.getInstance(document.getElementById('addCardsModal'));
             if (modal) modal.hide();
@@ -112,37 +116,40 @@ function submitBulkAdd() {
     }).catch(() => { submit.disabled = false; alert('Add failed'); });
 }
 
-document.getElementById('addCardsText').addEventListener('input', scheduleParse);
-document.getElementById('addCardsFoil').addEventListener('change', () => {
-    if (document.getElementById('addCardsText').value.trim()) parseBulkText();
+/* base.html renders the modal on every page, so its elements are always there. */
+const addCardsText = /** @type {HTMLTextAreaElement} */ (document.getElementById('addCardsText'));
+addCardsText.addEventListener('input', scheduleParse);
+/** @type {HTMLElement} */ (document.getElementById('addCardsFoil')).addEventListener('change', () => {
+    if (addCardsText.value.trim()) parseBulkText();
 });
-document.getElementById('addCardsSubmit').addEventListener('click', submitBulkAdd);
-document.getElementById('addCardsClear').addEventListener('click', () => {
+/** @type {HTMLElement} */ (document.getElementById('addCardsSubmit')).addEventListener('click', submitBulkAdd);
+/** @type {HTMLElement} */ (document.getElementById('addCardsClear')).addEventListener('click', () => {
     bulkRows = [];
-    document.getElementById('addCardsText').value = '';
+    addCardsText.value = '';
     renderBulkPreview();
 });
 
 /* Quick add: resolve one line and stash it in the parsed list. */
-document.getElementById('addCardsQuickBtn').addEventListener('click', quickAddCard);
-document.getElementById('addCardsQuick').addEventListener('keydown', e => {
+/** @type {HTMLElement} */ (document.getElementById('addCardsQuickBtn')).addEventListener('click', quickAddCard);
+/** @type {HTMLElement} */ (document.getElementById('addCardsQuick')).addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); quickAddCard(); }
 });
 
 function quickAddCard() {
-    const name = document.getElementById('addCardsQuick').value.trim();
+    const quick = /** @type {HTMLInputElement} */ (document.getElementById('addCardsQuick'));
+    const name = quick.value.trim();
     if (!name) return;
-    const btn = document.getElementById('addCardsQuickBtn');
+    const btn = /** @type {HTMLButtonElement} */ (document.getElementById('addCardsQuickBtn'));
     btn.disabled = true;
     fetch('/api/resolve_cards', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({lines: ['1 ' + name], force_foil: false})
-    }).then(r => r.json()).then(d => {
+    }).then(r => r.json()).then((/** @type {McResolveCardsResponse} */ d) => {
         btn.disabled = false;
         const row = (d.rows || [])[0];
         if (!row || !row.ok) { alert('"' + name + '" not found'); return; }
-        document.getElementById('addCardsQuick').value = '';
+        quick.value = '';
         bulkRows.push(row);
         renderBulkPreview();
     }).catch(() => { btn.disabled = false; });

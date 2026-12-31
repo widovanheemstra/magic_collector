@@ -26,9 +26,12 @@ src/magic_collector/
 ├── repositories/        all queries (cards, collection, decks, history, search, settings, tile_images)
 ├── services/            use cases (catalog, catalog_sync, collection, bulk_add, price_refresh, pricing, card_views, a_prefix_backfill, preferences, database_stats, selection, search, deck_pages, decks, upload_move)
 ├── integrations/        one module per external system (scryfall.py: typed, validated, rate-limited)
-├── templates/  static/
+├── templates/  static/  Jinja pages and plain scripts; static/build/ holds the committed deck builder bundle
+frontend/deck-builder/   Svelte 5 + TypeScript source of the deck builder (/deck/<id>, /deck/new; ADR 0009)
 scripts/                 smoke test and icon generator (the loaders are CLI commands)
 tests/                   conftest.py, web/ (HTTP seam), domain/ (unit), integrations/, js/
+typings/                 globals.d.ts: types of the browser scripts' shared globals (tsc only)
+package.json, tsconfig*.json   dev-only Node tooling: the strict type check of static/js and the deck builder's build (frontend.md)
 app.py                   compatibility shim for `uv run app.py` and `from app import ...`
 ```
 
@@ -78,7 +81,7 @@ Owned data is scoped in the repositories: see "Ownership in queries" in [databas
 | Collection, binders, bulk add, price refresh | `collection` | `collection`, `bulk_add`, `price_refresh` | `collection`, `decks` (deck from binder) |
 | My Collection (`/collection/owned`) | `collection` | `search` (`owned_cards_page`) | `search` |
 | Selection mode | `selection` | `selection` | `collection`, `decks` |
-| Decks and the deck builder | `decks` | `deck_pages` (reads), `decks` (changes) | `decks`, `cards` |
+| Decks and the deck builder (a Svelte component on a Jinja page; it reads `deck_pages.builder_view` and every change answers with it) | `decks` | `deck_pages` (reads), `decks` (changes) | `decks`, `cards` |
 | Search | `search` | `search` | `search` |
 | Accounts | `accounts` | `accounts` | `users` |
 | Uploads, favicon, service worker, offline page | `uploads`, `site` | — | `tile_images` |

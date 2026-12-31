@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from magic_collector.domain.card_images import card_id_from_image_url
 from magic_collector.domain.card_names import normalize_card_name
+from magic_collector.domain.deck_rules import added_quantity
 from magic_collector.domain.decklist import parse_decklist_text
 from magic_collector.repositories import cards as cards_repo
 from magic_collector.repositories import decks as repo
@@ -30,7 +31,7 @@ from magic_collector.schemas.responses import (
     DraftSavedResponse,
 )
 from magic_collector.services import catalog_sync, collection, tile_images
-from magic_collector.services.deck_pages import DeckNotFound, require_deck, value_of
+from magic_collector.services.deck_pages import DeckNotFound, builder_view, require_deck
 from magic_collector.services.errors import ServiceError
 
 __all__ = ["DeckNotFound"]
@@ -137,7 +138,8 @@ def set_card(
 ) -> DeckCardSavedResponse:
     """Set, remove or move one card row of a deck, by name.
 
-    ``quantity <= 0`` removes the row. ``move`` relocates the card to the other
+    ``quantity <= 0`` removes the row; ``add`` puts the copies on top of the
+    row instead of setting it. ``move`` relocates the card to the other
     zone: the destination row is set and the source row deleted together. A name
     not yet stored locally is fetched from Scryfall first.
     """
@@ -149,7 +151,7 @@ def set_card(
     if _sync_missing(session, [name]):
         raise ServiceError(f'"{name}" not found on Scryfall')
 
-    if change.quantity <= 0:
+    if change.quantity <= 0 and not change.add:
         repo.delete_card_row(session, deck_id, name, change.is_sideboard, owner=owner)
     else:
         row = repo.get_card_row(session, deck_id, name, change.is_sideboard, owner=owner)
@@ -157,6 +159,8 @@ def set_card(
             repo.add_cards(
                 session, deck_id, [(name, change.quantity, change.is_sideboard)], owner=owner
             )
+        elif change.add:
+            row.quantity = added_quantity(row.quantity, change.quantity)
         else:
             row.quantity = change.quantity
         if change.move:
@@ -168,15 +172,15 @@ def set_card(
         # The first added card's art becomes the cover until the user changes it.
         _cover_from_card(session, deck_id, name, owner=owner)
     repo.touch_deck(session, deck_id, owner=owner)
-    main_total, side_total = repo.zone_totals(session, deck_id, owner=owner)
+    view = builder_view(session, deck_id, currency, owner=owner)
     return DeckCardSavedResponse(
-        main_total=main_total,
-        side_total=side_total,
-        value=value_of(session, deck_id, currency, owner=owner),
+        main_total=view.main_total, side_total=view.side_total, value=view.value, view=view
     )
 
 
-def save_draft(session: Session, request: DraftDeckRequest, *, owner: int) -> DraftSavedResponse:
+def save_draft(
+    session: Session, request: DraftDeckRequest, currency: str = "USD", *, owner: int
+) -> DraftSavedResponse:
     """Persist the unsaved template deck. Cards Scryfall does not know are dropped and reported.
 
     Raises :class:`TileImageRefused` for an upload URL that is not the owner's.
@@ -204,7 +208,10 @@ def save_draft(session: Session, request: DraftDeckRequest, *, owner: int) -> Dr
     if not request.image_url and merged:
         _cover_from_card(session, deck_id, sorted({key[0] for key in merged})[0], owner=owner)
     return DraftSavedResponse(
-        deck_id=deck_id, missing_cards=sorted(still_missing), name=request.name
+        deck_id=deck_id,
+        missing_cards=sorted(still_missing),
+        name=request.name,
+        view=builder_view(session, deck_id, currency, owner=owner),
     )
 
 
@@ -286,6 +293,31 @@ def set_uploaded_cover(session: Session, deck_id: int, image_url: str, *, owner:
     """
     require_deck(session, deck_id, owner)
     return _set_cover(session, deck_id, image_url, owner=owner)
+
+
+def set_cover_card(session: Session, deck_id: int, name: str, *, owner: int) -> list[str]:
+    """Use the art of a card in the deck as its cover; returns the upload URLs released.
+
+    The art crop of the card's best printing, as the tile picker stores it, with the
+    card it came from (for the artist credit, C9). Raises :class:`DeckNotFound`, or
+    :class:`ServiceError` for a card the deck does not hold or one without an image.
+    """
+    require_deck(session, deck_id, owner)
+    wanted = normalize_card_name(name)
+    held = {
+        normalize_card_name(n) for n, _q, _s in repo.card_entries(session, deck_id, owner=owner)
+    }
+    if not wanted or wanted not in held:
+        raise ServiceError(f"{name} is not in this deck")
+    card = cards_repo.best_printing_by_name(session, wanted)
+    images = (card.image_uris if card else None) or {}
+    image_url = images.get("art_crop") or images.get("normal")
+    if card is None or not image_url:
+        raise ServiceError(f"{wanted} has no card image to use as the cover")
+    old = repo.get_deck(session, deck_id, owner=owner)
+    old_url = old.image_url if old else None
+    repo.set_deck_image(session, deck_id, image_url, card.id, owner=owner)
+    return tile_images.released_by_replacing(session, old_url, image_url)
 
 
 def _set_cover(session: Session, deck_id: int, image_url: str | None, *, owner: int) -> list[str]:
