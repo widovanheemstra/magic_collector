@@ -8,12 +8,12 @@
 
 **Blocked by:** 04 (Svelte tracer bullet: the read-only deck list)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every checklist item for quick search, scope, autocomplete, advanced search and adding from results passes in the new builder
-- [ ] Web tests cover any endpoint that was added or changed
-- [ ] Checked in a browser; `uv run pytest --cov`, ruff, mypy and the type check pass
-- [ ] Carried from ticket 05: on a **new** deck with cards from the search, +, −, ⇄ and × work through `/api/deck/draft_view`, and Save stores the cards (add this to the browser check)
+- [x] Every checklist item for quick search, scope, autocomplete, advanced search and adding from results passes in the new builder
+- [x] Web tests cover any endpoint that was added or changed
+- [x] Checked in a browser; `uv run pytest --cov`, ruff, mypy and the type check pass
+- [x] Carried from ticket 05: on a **new** deck with cards from the search, +, −, ⇄ and × work through `/api/deck/draft_view`, and Save stores the cards (add this to the browser check)
 
 ## Comments
 
@@ -37,3 +37,7 @@ Two-axis review of aad954a. Fixed:
 - `check_06.py` also checks the cleared names, and that leaving with the modal open leaves no backdrop.
 
 Kept: the "Added X to the main deck." line in the modal (the deck is behind the modal, so without it the user gets no feedback). The modal markup is still a copy of `deck_view.html`'s until ticket 08 removes the old builder. The hint "Or paste a list…" comes back with the paste ticket.
+
+### 2026-12-31: browser check passed
+
+The owner ran `browser-check/check_06.py` outside the sandbox (after the review fixes in d868453): no problems. Covered: 3.1–3.7 (including the 3.4 decision, one copy more, with no reload or popup, and the repaired autocomplete); the boxes carried from ticket 05 (+, −, ⇄, × and Save with cards on a new deck); one request per advanced search after an SPA round trip; no backdrop left after leaving with the modal open; no failed answers, CSP violations or console errors. Not covered: the 180 ms debounce timing itself.
