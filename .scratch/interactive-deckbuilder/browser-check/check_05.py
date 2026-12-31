@@ -6,19 +6,44 @@ Run outside a sandbox that blocks Chromium (it needs macOS Mach ports):
       [path/to/chromium]
 
 Covers checklist 1.5, 2.1, 2.4-2.6, 2.8, 2.10, 2.11, 5.1, 5.2 and 5.4 on a saved deck,
-and save, rename and the leave guard on a new deck. Row buttons on a new deck need
-cards, which only the search of ticket 06 can add: its check covers them.
+and save, rename and the leave guard (Cancel, Drop, Save) on a new deck, with the owner
+decisions of ticket 05 (checklist.md). Not covered: row buttons on a new deck (they need
+cards, which only the search of ticket 06 can add; its check covers them), the reload
+prompt (beforeunload), and requests aborted on unmount.
 """
 
 import json
 import sys
 
 from harness import BASE, Results, World
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect, sync_playwright
 
 world = World()
 r = Results()
 console = []
+
+
+def waits(step, msg):
+    """Run a Playwright wait or expect; a timeout counts as FAIL instead of a crash."""
+    try:
+        step()
+        r.check(True, msg)
+    except (AssertionError, PlaywrightTimeout) as error:
+        r.check(False, f"{msg} ({str(error).splitlines()[0]})")
+
+
+FAKE = {"X-Check-Fake": "1"}  # marks the failures this check makes on purpose
+
+
+def refuse(message):
+    """A route handler that answers like a refusing server, once."""
+    return lambda route: route.fulfill(
+        status=400,
+        content_type="application/json",
+        headers=FAKE,
+        body=json.dumps({"success": False, "message": message}),
+    )
 
 
 def see(locator, text, msg):
@@ -38,6 +63,15 @@ with sync_playwright() as p:
     page.on("console", lambda m: console.append(f"{m.type}: {m.text}"))
     page.on("pageerror", lambda e: console.append(f"pageerror: {e}"))
     page.on("dialog", lambda d: (console.append(f"dialog: {d.message}"), d.dismiss()))
+    failed = []  # builder answers >= 400 that this check did not fake
+    page.on(
+        "response",
+        lambda resp: (
+            failed.append(f"{resp.status} {resp.url}")
+            if resp.status >= 400 and "x-check-fake" not in resp.headers and "mc.test" in resp.url
+            else None
+        ),
+    )
 
     meta = page.locator(".mc-db-meta")
     status = page.locator(".mc-db-saved")
@@ -106,21 +140,15 @@ with sync_playwright() as p:
     press("Tide Caller", "One fewer ")
     see(row("Tide Caller").locator(".mc-db-row-qty"), "1", "2.4 Tide Caller down to 1")
     press("Tide Caller", "One fewer ")
-    expect(row("Tide Caller")).to_have_count(0, timeout=5000)
-    r.check(row("Tide Caller").count() == 0, "2.5 − to 0 removes the row")
+    waits(
+        lambda: expect(row("Tide Caller")).to_have_count(0, timeout=5000),
+        "2.5 − to 0 removes the row",
+    )
     r.check(page.evaluate("window.__mcNoReload === 1"), "2.10 no reload after any change")
     see(status, "Saved", "1.5 still Saved after the changes (stored at once)")
 
     # Failures show inline; nothing changes.
-    page.route(
-        "**/deck/1/cards",
-        lambda route: route.fulfill(
-            status=400,
-            content_type="application/json",
-            body=json.dumps({"success": False, "message": "Test refusal from the server"}),
-        ),
-        times=1,
-    )
+    page.route("**/deck/1/cards", refuse("Test refusal from the server"), times=1)
     press("Ember Bolt", "One more ")
     see(
         page.locator(".mc-update-status.is-error"),
@@ -136,8 +164,10 @@ with sync_playwright() as p:
         "2.8 a network error shows inline",
     )
     press("Ember Bolt", "One more ")
-    expect(page.locator(".mc-update-status")).to_have_count(0, timeout=5000)
-    r.check(True, "2.8 the message goes away on the next change")
+    waits(
+        lambda: expect(page.locator(".mc-update-status")).to_have_count(0, timeout=5000),
+        "2.8 the message goes away on the next change",
+    )
     see(row("Ember Bolt").locator(".mc-db-row-qty"), "5", "2.8 the next change works")
 
     # Inline rename, stored at once.
@@ -148,6 +178,13 @@ with sync_playwright() as p:
     field.press("Escape")
     see(title, "Test Burn", "5.1 Escape cancels")
     title.focus()
+    page.keyboard.press(" ")
+    waits(
+        lambda: expect(page.get_by_label("Deck name")).to_be_visible(timeout=5000),
+        "5.1 Space starts the rename",
+    )
+    page.get_by_label("Deck name").press("Escape")
+    title.focus()
     page.keyboard.press("Enter")
     page.get_by_label("Deck name").fill("   ")
     page.get_by_label("Deck name").press("Enter")
@@ -156,7 +193,10 @@ with sync_playwright() as p:
     page.get_by_label("Deck name").fill("Renamed Burn")
     page.get_by_label("Deck name").press("Enter")
     see(title, "Renamed Burn", "5.1 Enter keeps the new name")
-    expect(page).to_have_title("Renamed Burn - Magic Collector", timeout=5000)
+    waits(
+        lambda: expect(page).to_have_title("Renamed Burn - Magic Collector", timeout=5000),
+        "5.1 the page title follows",
+    )
     r.check(
         world.query("SELECT name FROM decks WHERE id=1") == [("Renamed Burn",)],
         "5.1 the rename is stored at once (owner decision)",
@@ -165,10 +205,25 @@ with sync_playwright() as p:
     page.get_by_label("Deck name").fill("Blurred Burn")
     page.locator(".mc-db-meta").click()
     see(title, "Blurred Burn", "5.1 leaving the field keeps the new name")
+    r.check(
+        world.query("SELECT name FROM decks WHERE id=1") == [("Blurred Burn",)],
+        "5.1 the rename on leaving the field is stored too",
+    )
     see(status, "Saved", "1.5 still Saved after the rename")
 
+    page.route("**/api/deck/1/rename", refuse("Test rename refusal"), times=1)
+    title.click()
+    page.get_by_label("Deck name").fill("Refused name")
+    page.get_by_label("Deck name").press("Enter")
+    see(
+        page.locator(".mc-update-status.is-error"),
+        "Test rename refusal",
+        "2.8 a refused rename shows inline",
+    )
+    see(title, "Blurred Burn", "2.8 a refused rename keeps the stored name")
+
     page.click(".mc-breadcrumb a[href='/decks']")
-    page.wait_for_url("**/decks")
+    waits(lambda: page.wait_for_url("**/decks", timeout=5000), "5.4 a saved deck leaves at once")
     r.check(
         page.locator(".mc-leave-modal").is_hidden(), "5.4 a saved deck leaves without the guard"
     )
@@ -188,38 +243,75 @@ with sync_playwright() as p:
 
     page.click(".mc-breadcrumb a[href='/decks']")
     modal = page.locator(".mc-leave-modal")
-    expect(modal).to_be_visible(timeout=5000)
-    r.check(True, "5.4 leaving a new deck shows the guard")
+    waits(
+        lambda: expect(modal).to_be_visible(timeout=5000), "5.4 leaving a new deck shows the guard"
+    )
     modal.locator("[data-k=cancel]").click()
     r.check(modal.is_hidden() and "/deck/new/builder" in page.url, "5.4 Cancel stays on the page")
+
+    page.route("**/api/deck/save_draft", lambda route: route.abort(), times=1)
+    page.get_by_role("button", name="Save deck").click()
+    see(
+        page.locator(".mc-update-status.is-error"),
+        "Saving failed, try again.",
+        "2.8 a failed Save shows inline",
+    )
+    see(status, "Not saved", "5.2 a failed Save leaves the deck unsaved")
+    r.check(
+        world.query("SELECT COUNT(*) FROM decks WHERE name='Fresh deck'") == [(0,)],
+        "5.2 a failed Save stores nothing",
+    )
 
     page.get_by_role("button", name="Save deck").click()
     see(status, "Saved", "5.2 Save stores the new deck")
     saved = world.query("SELECT id FROM decks WHERE name='Fresh deck'")
     r.check(len(saved) == 1, "5.2 the deck is in the database once")
     if saved:
-        expect(page).to_have_url(f"{BASE}/deck/{saved[0][0]}/builder", timeout=5000)
-        r.check(True, "5.2 the URL becomes the saved deck's")
+        waits(
+            lambda: expect(page).to_have_url(f"{BASE}/deck/{saved[0][0]}/builder", timeout=5000),
+            "5.2 the URL becomes the saved deck's",
+        )
     r.check(
         page.get_by_role("button", name="Save deck").count() == 0,
         "5.2 the page acts as a saved deck",
     )
     page.click(".mc-breadcrumb a[href='/decks']")
-    page.wait_for_url("**/decks")
+    waits(
+        lambda: page.wait_for_url("**/decks", timeout=5000), "5.4 a saved new deck leaves at once"
+    )
     r.check(modal.is_hidden(), "5.4 a saved new deck leaves without the guard")
+
+    # The guard's Drop leaves without storing anything.
+    page.goto(f"{BASE}/deck/new/builder")
+    page.wait_for_selector("#deckBuilderRoot .mc-db-title")
+    title.click()
+    page.get_by_label("Deck name").fill("Dropped deck")
+    page.get_by_label("Deck name").press("Enter")
+    page.click(".mc-breadcrumb a[href='/decks']")
+    waits(lambda: expect(modal).to_be_visible(timeout=5000), "5.4 the guard shows again")
+    modal.locator("[data-k=discard]").click()
+    waits(lambda: page.wait_for_url("**/decks", timeout=5000), "5.4 Drop leaves")
+    r.check(
+        world.query("SELECT COUNT(*) FROM decks WHERE name='Dropped deck'") == [(0,)],
+        "5.4 Drop stores nothing",
+    )
 
     # The guard's Save button stores the deck and then leaves.
     page.goto(f"{BASE}/deck/new/builder")
     page.wait_for_selector("#deckBuilderRoot .mc-db-title")
     page.click(".mc-breadcrumb a[href='/decks']")
-    expect(modal).to_be_visible(timeout=5000)
+    waits(
+        lambda: expect(modal).to_be_visible(timeout=5000),
+        "5.4 the guard shows for an untouched new deck",
+    )
     modal.locator("[data-k=save]").click()
-    page.wait_for_url("**/decks")
+    waits(lambda: page.wait_for_url("**/decks", timeout=5000), "5.4 guard Save then leaves")
     r.check(
         world.query("SELECT COUNT(*) FROM decks WHERE name='Untitled deck'") == [(1,)],
         "5.2/5.4 guard Save stores the deck, then leaves",
     )
 
+    r.check(not failed, f"no builder answer failed except the faked ones ({failed})")
     csp = [c for c in console if "Content Security Policy" in c or "Refused" in c]
     r.check(not csp, f"no CSP violations ({len(csp)})")
     errors = [

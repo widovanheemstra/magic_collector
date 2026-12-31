@@ -21,6 +21,7 @@ from magic_collector.domain.deck_rules import (
     apply_card_change,
     build_card_info,
     build_deck_rows,
+    clean_deck_lines,
     color_letters_from_identities,
     deck_curve,
     deck_value,
@@ -90,7 +91,10 @@ def best_prices(session: Session, names: Sequence[str], currency: str = "USD") -
 
 def value_of(session: Session, deck_id: int, currency: str = "USD", *, owner: int | None) -> float:
     """Sum of best-printing price x quantity for every card of a deck (main and sideboard)."""
-    totals = repo.name_totals(session, deck_id, owner=owner)
+    return _value_of_totals(session, repo.name_totals(session, deck_id, owner=owner), currency)
+
+
+def _value_of_totals(session: Session, totals: Sequence[tuple[str, int]], currency: str) -> float:
     return deck_value(totals, best_prices(session, [name for name, _ in totals], currency))
 
 
@@ -397,7 +401,7 @@ def _builder_row(row: DeckRow) -> DeckBuilderRow:
     )
 
 
-def _view(
+def _assemble_view(
     rows: Sequence[DeckRow],
     *,
     deck_id: int | None,
@@ -430,7 +434,7 @@ def builder_view(
 ) -> DeckBuilderView:
     """The builder view of a saved deck; raises :class:`DeckNotFound`."""
     deck = require_deck(session, deck_id, owner)
-    return _view(
+    return _assemble_view(
         card_rows(session, deck_id, currency, owner=owner),
         deck_id=deck.id,
         name=deck.name,
@@ -451,22 +455,20 @@ def draft_view(
     lines = [(c.name, c.quantity, c.is_sideboard) for c in request.cards]
     change = request.change
     if change is None:
-        merged = [(name, q, side) for name, q, side in merge_deck_entries(lines) if name and q > 0]
+        merged = clean_deck_lines(lines)
     else:
         merged = apply_card_change(
             lines, change.name, change.quantity, change.is_sideboard, move=change.move
         )
-    rows = rows_for_entries(session, merged, currency, owner=owner)
     totals: dict[str, int] = {}
     for name, q, _side in merged:
         totals[name] = totals.get(name, 0) + q
-    value = deck_value(totals.items(), best_prices(session, list(totals), currency))
-    view = _view(
-        rows,
+    view = _assemble_view(
+        rows_for_entries(session, merged, currency, owner=owner),
         deck_id=None,
         name=request.name,
         format_name=request.format,
-        value=value,
+        value=_value_of_totals(session, list(totals.items()), currency),
         currency=currency,
     )
     return DraftViewResponse(
@@ -477,6 +479,6 @@ def draft_view(
 
 def new_builder_view(currency: str) -> DeckBuilderView:
     """The builder view of an unsaved new deck: empty, stored nowhere."""
-    return _view(
+    return _assemble_view(
         [], deck_id=None, name=UNTITLED_DECK_NAME, format_name="", value=0, currency=currency
     )

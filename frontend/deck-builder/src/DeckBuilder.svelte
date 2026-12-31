@@ -30,30 +30,43 @@
     let view: DeckBuilderView = $state(initial);
     let draft: DraftLine[] = $state([]);
     let tab: 'main' | 'side' = $state('main');
-    let busy = $state(false);
+    let pending = $state(0);
+    const busy = $derived(pending > 0);
+    // A new deck has no id until Save (the server's view also says is_new).
+    const isNew = $derived(view.id === null);
+
+    const CHANGE_FAILED = 'Change failed, try again.';
     let notice: { text: string; kind: 'error' | 'info' } | null = $state(null);
 
     // Every request of this instance; aborted on unmount, so none finishes after leaving.
     const requests = new AbortController();
     onDestroy(() => requests.abort());
 
-    /** Run one request at a time; show its failure inline (never exception text). */
-    async function run(work: () => Promise<void>): Promise<boolean> {
-        busy = true;
-        notice = null;
-        try {
-            await work();
-            return true;
-        } catch (error) {
-            if (requests.signal.aborted) return false;
-            notice = {
-                text: error instanceof RequestFailed ? error.message : 'Change failed, try again.',
-                kind: 'error',
-            };
-            return false;
-        } finally {
-            busy = false;
-        }
+    // Requests run one after another: a Save from the leave guard (whose button
+    // ignores `busy`) waits for a change still in flight and sends its result.
+    let queue: Promise<unknown> = Promise.resolve();
+
+    /** Queue one request; show its failure inline (never exception text). */
+    function run(work: () => Promise<void>): Promise<boolean> {
+        pending += 1;
+        const next = queue.then(async () => {
+            notice = null;
+            try {
+                await work();
+                return true;
+            } catch (error) {
+                if (requests.signal.aborted) return false;
+                notice = {
+                    text: error instanceof RequestFailed ? error.message : CHANGE_FAILED,
+                    kind: 'error',
+                };
+                return false;
+            } finally {
+                pending -= 1;
+            }
+        });
+        queue = next;
+        return next;
     }
 
     function applyChange(change: DeckCardChange): Promise<boolean> {
@@ -63,7 +76,7 @@
                     '/api/deck/draft_view',
                     { name: view.name, format: view.format, cards: draft, change },
                     requests.signal,
-                    'Change failed, try again.',
+                    CHANGE_FAILED,
                 );
                 draft = answer.cards;
                 view = answer.view;
@@ -72,7 +85,7 @@
                     `/deck/${view.id}/cards`,
                     change,
                     requests.signal,
-                    'Change failed, try again.',
+                    CHANGE_FAILED,
                 );
                 view = answer.view;
             }
@@ -103,7 +116,7 @@
 
     /** Store a new deck with its lines; the page then shows the saved deck. */
     function save(): Promise<boolean> {
-        if (view.id !== null) return Promise.resolve(true);
+        if (!isNew) return Promise.resolve(true);
         return run(async () => {
             const answer = await postJson<DraftSavedResponse>(
                 '/api/deck/save_draft',
@@ -129,7 +142,7 @@
 
     // A new deck is unsaved until Save: spa.js offers Save / Cancel / Drop on leaving.
     $effect(() => {
-        if (view.id !== null) return;
+        if (!isNew) return;
         const guard: McNavigationGuard = {
             isDirty: () => true,
             message: () => 'This new deck has not been saved yet. Save it before leaving?',
@@ -159,7 +172,7 @@
         </div>
     </div>
     <div class="mc-db-head-actions">
-        {#if view.id === null}
+        {#if isNew}
             <button
                 class="mc-btn mc-btn-primary"
                 type="button"
@@ -167,7 +180,7 @@
                 onclick={() => void save()}>Save deck</button
             >
         {/if}
-        <span class="mc-db-saved" role="status">{view.id === null ? 'Not saved' : 'Saved'}</span>
+        <span class="mc-db-saved" role="status">{isNew ? 'Not saved' : 'Saved'}</span>
     </div>
 </div>
 

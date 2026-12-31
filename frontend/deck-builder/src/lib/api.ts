@@ -43,7 +43,8 @@ export interface DraftLine {
     is_sideboard: boolean;
 }
 
-/** POST /deck/<id>/cards (DeckCardSavedResponse). */
+/** POST /deck/<id>/cards (DeckCardSavedResponse). Only `view` is read: the model's top-level
+ *  totals and value are for the old builder and go at cut-over (ticket 08). */
 export interface DeckCardSavedResponse {
     success: true;
     view: DeckBuilderView;

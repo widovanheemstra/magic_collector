@@ -459,6 +459,23 @@ def merge_deck_entries(
     return [(name, quantity, is_sideboard) for (name, is_sideboard), quantity in totals.items()]
 
 
+def clean_deck_lines(
+    lines: Iterable[tuple[str, int, int | bool]],
+) -> list[tuple[str, int, bool]]:
+    """The lines of an unsaved deck as the server keeps them.
+
+    Names are normalized and duplicate (name, zone) lines merged, as for a stored
+    deck; lines without a name or without copies are dropped.
+
+    Args:
+        lines: (card name, quantity, is_sideboard) lines.
+
+    Returns:
+        The cleaned lines, in first-seen order.
+    """
+    return [(name, q, side) for name, q, side in merge_deck_entries(lines) if name and q > 0]
+
+
 def apply_card_change(
     lines: Iterable[tuple[str, int, int | bool]],
     name: str,
@@ -485,11 +502,7 @@ def apply_card_change(
     Returns:
         The new lines, in their old order.
     """
-    rows: dict[tuple[str, bool], int] = {
-        (line_name, side): q
-        for line_name, q, side in merge_deck_entries(lines)
-        if line_name and q > 0
-    }
+    rows = {(line_name, side): q for line_name, q, side in clean_deck_lines(lines)}
     key = (normalize_card_name(name) or "", is_sideboard)
     if quantity <= 0:
         rows.pop(key, None)

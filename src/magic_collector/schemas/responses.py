@@ -330,7 +330,11 @@ class DraftViewResponse(BaseModel):
 
 
 class DeckCardSavedResponse(BaseModel):
-    """``POST /deck/<id>/cards``: the new zone totals and deck value, and the new builder view."""
+    """``POST /deck/<id>/cards``: the new zone totals and deck value, and the new builder view.
+
+    The top-level totals and value are what the old builder reads; they repeat
+    ``view`` and go when the old builder is removed (ticket 08).
+    """
 
     success: bool = True
     main_total: int

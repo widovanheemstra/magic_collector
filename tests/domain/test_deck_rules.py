@@ -4,6 +4,7 @@ from magic_collector.domain.deck_rules import (
     apply_card_change,
     build_card_info,
     build_deck_rows,
+    clean_deck_lines,
     color_letters_from_identities,
     deck_curve,
     deck_value,
@@ -202,3 +203,8 @@ def test_a_move_sets_the_destination_and_drops_the_source():
 def test_names_are_normalized_and_merged_before_the_change():
     lines = [("A-Bolt", 1, False), ("Bolt", 2, False)]
     assert apply_card_change(lines, "A-Bolt", 5, False, move=False) == [("Bolt", 5, False)]
+
+
+def test_clean_deck_lines_normalizes_merges_and_drops_lines_without_copies():
+    lines = [("A-Bolt", 1, False), ("Bolt", 2, False), ("Guard", 0, True), ("", 3, False)]
+    assert clean_deck_lines(lines) == [("Bolt", 3, False)]
