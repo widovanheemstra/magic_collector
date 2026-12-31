@@ -1,9 +1,10 @@
-"""The new (Svelte) deck builder on its own route until cut-over (ADR 0009).
+"""The deck builder page and the view it is built from (ADR 0009).
 
-``/deck/<id>/builder`` and ``/deck/new/builder`` render a Jinja page with a
-mount element, the builder view in a ``deck-builder-data`` JSON block, and the
-built bundle. The old builder on ``/deck/<id>`` is covered by
-``test_deck_builder.py``. The component itself is checked in a browser.
+``/deck/<id>`` and ``/deck/new`` render a Jinja page with a mount element, the
+builder view in a ``deck-builder-data`` JSON block, the page options in
+``deck-builder-options``, and the built Svelte bundle. The routes the builder
+calls are covered here and in ``test_deck_builder.py``. The component itself is
+checked in a browser (``.scratch/interactive-deckbuilder/browser-check/``).
 """
 
 import json
@@ -11,17 +12,13 @@ import re
 from pathlib import Path
 
 import pytest
+from conftest import deck_view, page_json
 
 from magic_collector.schemas.responses import DeckBuilderView
 
 
 def _builder_data(html):
-    """The page's JSON block (id "deck-builder-data")."""
-    match = re.search(
-        r'<script type="application/json" id="deck-builder-data">(.*?)</script>', html, re.S
-    )
-    assert match, "deck-builder-data block not found"
-    return json.loads(match.group(1))
+    return page_json(html, "deck-builder-data")
 
 
 def _by_name(rows):
@@ -29,7 +26,7 @@ def _by_name(rows):
 
 
 def test_saved_deck_view_lists_both_zones_with_quantities_prices_and_totals(client, sample_data):
-    response = client.get(f"/deck/{sample_data.deck_id}/builder")
+    response = client.get(f"/deck/{sample_data.deck_id}")
     assert response.status_code == 200
     view = _builder_data(response.get_data(as_text=True))
 
@@ -48,7 +45,7 @@ def test_saved_deck_view_lists_both_zones_with_quantities_prices_and_totals(clie
 
 
 def test_new_deck_view_is_an_empty_unsaved_deck_and_stores_nothing(client, db):
-    response = client.get("/deck/new/builder")
+    response = client.get("/deck/new")
     assert response.status_code == 200
     view = _builder_data(response.get_data(as_text=True))
     assert view["id"] is None and view["is_new"] is True
@@ -65,12 +62,12 @@ def test_new_deck_view_is_an_empty_unsaved_deck_and_stores_nothing(client, db):
 
 def test_the_view_uses_the_display_currency(client, sample_data):
     client.set_cookie("currency", "EUR")
-    view = _builder_data(client.get(f"/deck/{sample_data.deck_id}/builder").get_data(as_text=True))
+    view = _builder_data(client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True))
     assert view["currency_symbol"] == "€"
     assert _by_name(view["main"])["Ember Bolt"]["price"] == 0.20
 
 
-@pytest.mark.parametrize("path", ["/deck/{id}/builder", "/deck/new/builder"])
+@pytest.mark.parametrize("path", ["/deck/{id}", "/deck/new"])
 def test_the_page_data_is_exactly_the_response_model(client, sample_data, path):
     # frontend/deck-builder/src/lib/api.ts mirrors DeckBuilderView; the block must match it.
     html = client.get(path.format(id=sample_data.deck_id)).get_data(as_text=True)
@@ -79,14 +76,26 @@ def test_the_page_data_is_exactly_the_response_model(client, sample_data, path):
 
 
 def test_an_unknown_deck_is_404(client):
-    assert client.get("/deck/999999/builder").status_code == 404
+    assert client.get("/deck/999999").status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/deck/{id}/builder", "/deck/new/builder"])
+def test_the_temporary_builder_routes_are_gone(client, sample_data, path):
+    # Until cut-over (ticket 08) the Svelte builder had its own routes.
+    assert client.get(path.format(id=sample_data.deck_id)).status_code == 404
+
+
+def test_the_deck_pages_load_no_old_page_script(client, sample_data):
+    for path in (f"/deck/{sample_data.deck_id}", "/deck/new"):
+        html = client.get(path).get_data(as_text=True)
+        assert "/static/js/pages/" not in html
 
 
 # --- The rest of the view: rows' ownership, groups, right column, header (ticket 07) --------
 
 
 def _view(client, deck_id):
-    return _builder_data(client.get(f"/deck/{deck_id}/builder").get_data(as_text=True))
+    return deck_view(client, deck_id)
 
 
 def _short_deck(seed, sample_data):
@@ -229,16 +238,12 @@ def test_a_draft_view_has_ownership_groups_and_warnings_too(client, seed, sample
 
 
 def _options(html):
-    match = re.search(
-        r'<script type="application/json" id="deck-builder-options">(.*?)</script>', html, re.S
-    )
-    assert match, "deck-builder-options block not found"
-    return json.loads(match.group(1))
+    return page_json(html, "deck-builder-options")
 
 
 def test_the_page_options_have_the_formats_group_modes_and_missing_cards(client, seed, sample_data):
     seed.card("Old Card", legalities={"modern": "legal"})
-    html = client.get(f"/deck/{sample_data.deck_id}/builder?group=cmc&missing=Foo|Bar").get_data(
+    html = client.get(f"/deck/{sample_data.deck_id}?group=cmc&missing=Foo|Bar").get_data(
         as_text=True
     )
     options = _options(html)
@@ -258,12 +263,12 @@ def test_the_page_options_have_the_formats_group_modes_and_missing_cards(client,
 
 
 def test_an_unknown_group_mode_falls_back_to_type(client, sample_data):
-    html = client.get(f"/deck/{sample_data.deck_id}/builder?group=zzz").get_data(as_text=True)
+    html = client.get(f"/deck/{sample_data.deck_id}?group=zzz").get_data(as_text=True)
     assert _options(html)["group"] == "type"
 
 
 def test_the_new_deck_page_has_options_too(client, sample_data):
-    options = _options(client.get("/deck/new/builder").get_data(as_text=True))
+    options = _options(client.get("/deck/new").get_data(as_text=True))
     assert options["group"] == "type" and options["missing_cards"] == []
 
 
@@ -409,7 +414,7 @@ SOURCES = ROOT / "frontend" / "deck-builder" / "src"
 
 
 def test_the_page_loads_the_committed_bundle_into_the_mount_element(client, sample_data):
-    html = client.get(f"/deck/{sample_data.deck_id}/builder").get_data(as_text=True)
+    html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
     assert 'id="deckBuilderRoot"' in html
     assert re.search(r'<link rel="stylesheet" href="/static/build/deck-builder\.css\?v=\d+">', html)
     assert re.search(r'<script defer src="/static/build/deck-builder\.js\?v=\d+"></script>', html)
@@ -618,7 +623,7 @@ def test_an_add_needs_copies_and_cannot_be_a_move(client, sample_data, db, chang
     assert [tuple(r) for r in _ember_rows(db, sample_data.deck_id)] == [(4, 0)]
 
 
-@pytest.mark.parametrize("path", ["/deck/{id}/builder", "/deck/new/builder"])
+@pytest.mark.parametrize("path", ["/deck/{id}", "/deck/new"])
 def test_the_page_has_the_shared_advanced_search_form_in_a_modal(client, sample_data, path):
     html = client.get(path.format(id=sample_data.deck_id)).get_data(as_text=True)
     assert 'id="deckAdvancedSearchModal"' in html

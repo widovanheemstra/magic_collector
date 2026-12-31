@@ -120,7 +120,7 @@ with sync_playwright() as p:
 
     # --- A saved deck: header, rows, right column ---------------------------------------
     page.goto(f"{BASE}/decks")
-    page.evaluate("window.spaNavigate('/deck/1/builder?missing=Foo|Bar')")
+    page.evaluate("window.spaNavigate('/deck/1?missing=Foo|Bar')")
     ready()
     page.evaluate("window.__mcSpaMarker = 1")
     see(notice, "2 cards couldn't be found: Foo, Bar", "1.6 a ?missing= banner names the cards")
@@ -333,7 +333,7 @@ with sync_playwright() as p:
         world.query("SELECT COUNT(*) FROM deck_cards WHERE deck_id = 1") == [(0,)], "6.6 stored"
     )
     r.check(
-        "/deck/1/builder" in page.url and page.evaluate("window.__mcSpaMarker === 1"),
+        "/deck/1" in page.url and page.evaluate("window.__mcSpaMarker === 1"),
         "6.6 the page stays, updated in place",
     )
     expected_failures.append("/deck/1/add_to_collection")
@@ -350,7 +350,7 @@ with sync_playwright() as p:
     has(page.locator("#spaContent"), "Deck: Hot Burn", "6.5 ... the 'Deck: <name>' binder")
 
     # Dialogs after an SPA round trip; leaving with one open.
-    page.evaluate("window.spaNavigate('/deck/1/builder')")
+    page.evaluate("window.spaNavigate('/deck/1')")
     ready()
     menu("Edit deck")
     edit = dialog("editDeckModal")
@@ -371,7 +371,7 @@ with sync_playwright() as p:
     r.check(page.locator("body.modal-open").count() == 0, "the page scrolls again after leaving")
 
     # Delete deck (6.7).
-    page.evaluate("window.spaNavigate('/deck/1/builder')")
+    page.evaluate("window.spaNavigate('/deck/1')")
     ready()
     menu("Delete deck")
     delete = dialog("deleteDeckModal")
@@ -382,7 +382,7 @@ with sync_playwright() as p:
     )
 
     # --- A new deck ---------------------------------------------------------------------
-    page.goto(f"{BASE}/deck/new/builder")
+    page.goto(f"{BASE}/deck/new")
     ready()
     search.fill("Emb")
     page.get_by_role("button", name="Add Ember Bolt to the main deck").click()
@@ -450,7 +450,7 @@ with sync_playwright() as p:
     r.check(world.query("SELECT COUNT(*) FROM decks") == [(0,)], "1.4 nothing stored before Save")
     page.get_by_role("button", name="Save deck").click()
     waits(
-        lambda: page.wait_for_url(re.compile(r"/deck/\d+/builder"), timeout=5000),
+        lambda: page.wait_for_url(re.compile(r"/deck/\d+$"), timeout=5000),
         "5.2 Save stores the deck",
     )
     saved = world.query("SELECT id, name, description, format FROM decks")
@@ -463,7 +463,7 @@ with sync_playwright() as p:
         "5.2 and its cards",
     )
 
-    page.goto(f"{BASE}/deck/new/builder")
+    page.goto(f"{BASE}/deck/new")
     ready()
     menu("Delete deck")
     delete = dialog("deleteDeckModal")

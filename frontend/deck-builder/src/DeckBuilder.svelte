@@ -207,7 +207,7 @@
             view = answer.view;
             draft = [];
             draftCover = '';
-            history.replaceState(history.state, '', `/deck/${answer.deck_id}/builder${location.search}`);
+            history.replaceState(history.state, '', `/deck/${answer.deck_id}${location.search}`);
             notice = missingNotice(answer.missing_cards);
         });
     }

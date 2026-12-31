@@ -1,20 +1,12 @@
-"""The server side of the deck builder, pinned before the Svelte rebuild.
+"""The routes the deck builder calls, pinned before the Svelte rebuild (ticket 02).
 
 Every route the builder page (``/deck/<id>``, ``/deck/new``) calls is covered
 here or in the files named in ``.scratch/interactive-deckbuilder/checklist.md``:
 the success path, the validation errors, CSRF, and an unknown deck (another
 user's deck answers the same; see ``test_ownership.py``). The tests assert what
-the routes answer and store, never how the page script calls them.
-
-Three problems these tests show are reported, not fixed (ticket 02): the
-page's Paste list form sends no ``deck_id`` or ``name``, which ``/update_deck``
-refuses; the page asks ``/api/card_names`` without ``q``, which answers no
-names, so the add-search autocomplete stays empty; and the right column calls
-a deck fully owned when only its card names are all known.
+the routes answer and store, never how the page script calls them. The page
+itself and the view it renders are in ``test_deck_builder_view.py``.
 """
-
-import json
-import re
 
 import pytest
 
@@ -32,156 +24,8 @@ def _rows(db, deck_id):
     }
 
 
-def _deck_data(html):
-    """The page's JSON block (id "deck-data")."""
-    match = re.search(r'<script type="application/json" id="deck-data">(.*?)</script>', html)
-    assert match, "deck-data block not found"
-    return json.loads(match.group(1))
-
-
 def _card_change(client, deck_id, **body):
     return client.post(f"/deck/{deck_id}/cards", json=body)
-
-
-# --- The page --------------------------------------------------------------------------------
-
-
-def test_builder_page_renders_rows_with_name_zone_and_quantity(client, sample_data):
-    html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
-    assert re.search(r'data-name="Ember Bolt"\s+data-side="0" data-qty="4"', html)
-    assert re.search(r'data-name="Steel Guardian"\s+data-side="1" data-qty="1"', html)
-    assert "Main · 6" in html and "Sideboard · 1" in html
-    data = _deck_data(html)
-    assert data["id"] == sample_data.deck_id and data["is_new"] is False
-    assert data["name"] == "Test Burn" and data["format"] == "standard"
-
-
-def test_new_deck_page_data_has_no_id(client):
-    # test_decks.py checks that /deck/new stores nothing.
-    data = _deck_data(client.get("/deck/new").get_data(as_text=True))
-    assert data["id"] is None and data["is_new"] is True
-    assert data["name"] == "Untitled deck"
-
-
-@pytest.mark.parametrize("mode", ["type", "color", "cmc", "name"])
-def test_builder_page_groups_rows_by_the_chosen_mode(client, sample_data, mode):
-    html = client.get(f"/deck/{sample_data.deck_id}?group={mode}").get_data(as_text=True)
-    assert f'group={mode}">' in html
-    assert re.search(rf'class="dropdown-item is-active"\s+href="[^"]*group={mode}"', html)
-
-
-def _group_titles(html):
-    main = html.split('id="tab-main"', 1)[1].split('id="tab-side"', 1)[0]
-    return re.findall(r'<div class="mc-db-group-head"><span>([^<]+)</span>', main)
-
-
-@pytest.mark.parametrize(
-    "mode, titles",
-    [
-        ("type", ["Creatures", "Instants"]),
-        ("cmc", ["Mana value 1", "Mana value 2"]),
-        ("name", ["E", "T"]),
-    ],
-)
-def test_main_deck_rows_are_grouped_under_the_modes_titles(client, sample_data, mode, titles):
-    html = client.get(f"/deck/{sample_data.deck_id}?group={mode}").get_data(as_text=True)
-    assert _group_titles(html) == titles
-
-
-def test_header_meta_line_shows_format_card_count_and_value(client, sample_data):
-    html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
-    meta = re.search(r'<span class="mc-db-meta">(.*?)</span>', html, flags=re.S).group(1)
-    # USD: 4 x 0.25 + 2 x 1.50 + 1 x 3.00 (the sideboard counts too).
-    assert " ".join(meta.split()) == "standard · 7 cards · $7.00"
-    assert '<a href="/decks">Decks</a>' in html
-    assert 'src="https://svgs.scryfall.io/card-symbols/R.svg"' in html
-    assert 'src="https://svgs.scryfall.io/card-symbols/U.svg"' in html
-
-
-def test_rows_say_whether_you_own_the_card(client, sample_data, seed):
-    seed.card("Steel Twin", collector_number="7")  # known, not owned
-    deck_id = seed.deck(
-        "Labels",
-        main=[("Ember Bolt", 2), ("Tide Caller", 4), ("Steel Twin", 1), ("Ghost Card", 1)],
-    )
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    labels = {
-        name: " ".join(label.split())
-        for name, label in re.findall(
-            r'data-name="([^"]+)".*?<span class="mc-db-row-own[^"]*">(.*?)</span>', html, re.S
-        )
-    }
-    assert labels == {
-        "Ember Bolt": "Owned",
-        "Tide Caller": "Have 2",
-        "Steel Twin": "Missing",
-        "Ghost Card": "Not found",
-    }
-
-
-def test_an_unknown_group_mode_falls_back_to_type(client, sample_data):
-    html = client.get(f"/deck/{sample_data.deck_id}?group=bogus").get_data(as_text=True)
-    assert re.search(r'class="dropdown-item is-active"\s+href="[^"]*group=type"', html)
-
-
-def test_missing_cards_from_a_pasted_list_are_named_on_the_page(client, sample_data):
-    html = client.get(f"/deck/{sample_data.deck_id}?missing=Foo%20Card|Bar%20Card").get_data(
-        as_text=True
-    )
-    assert "2 cards couldn't be found: Foo Card, Bar Card" in html
-
-
-# --- The right column: preview, ownership, curve, checks ------------------------------------
-
-
-def _checks(html):
-    block = re.search(r'<ul class="mc-db-checks">(.*?)</ul>', html, flags=re.S).group(1)
-    return re.findall(r"<li>(.*?)</li>", block)
-
-
-def test_right_column_counts_owned_copies_names_unknown_cards_and_checks(client, sample_data, seed):
-    # Tide Caller: 2 owned of 4; "Ghost Card" is not in the card catalog.
-    deck_id = seed.deck("Mixed", main=[("Tide Caller", 4), ("Ghost Card", 1)])
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    assert '<div class="mc-db-own-num">2 / 5 <span class="mc-muted">owned</span></div>' in html
-    assert "<span>Missing 1:</span> Ghost Card." in html
-    assert 'id="showMissingBtn"' in html
-    assert re.search(r'class="mc-db-row is-missing" data-name="Ghost Card"', html)
-    assert _checks(html) == ["5 cards · 2 unique", "Colors: U", "1 missing from your collection"]
-
-
-def test_right_column_calls_a_deck_of_known_cards_fully_owned_even_when_it_is_not(
-    client, sample_data, seed
-):
-    # "Missing" here means "not in the card catalog": 2 of 4 Tide Callers are
-    # owned, yet the page says every card is owned (reported in ticket 02).
-    deck_id = seed.deck("Short", main=[("Tide Caller", 4)])
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    assert '<div class="mc-db-own-num">2 / 4 <span class="mc-muted">owned</span></div>' in html
-    assert "Every card is in your collection." in html
-    assert _checks(html)[-1] == "All cards owned"
-    assert 'id="showMissingBtn"' not in html
-
-
-def test_mana_curve_counts_main_deck_copies_by_mana_value(client, sample_data):
-    html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
-    bars = re.findall(
-        r'<div class="mc-db-curve-col" title="(\d+) cards?">\s*'
-        r'<div class="mc-db-curve-bar"><span data-pct-height="(\d+)"></span></div>\s*'
-        r'<span class="mc-db-curve-label">([^<]+)</span>',
-        html,
-    )
-    # Ember Bolt (1) x4 and Tide Caller (2) x2; the sideboard's Steel Guardian is left out.
-    assert bars == [("4", "100", "1"), ("2", "50", "2")]
-
-
-def test_preview_is_the_image_of_the_card_with_most_copies(client, seed):
-    seed.set("tst")
-    seed.card("Painted Drake", image_uris={"normal": ART})
-    seed.card("Plain Card", collector_number="2")
-    deck_id = seed.deck("Pictures", main=[("Plain Card", 4), ("Painted Drake", 2)])
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    assert f'<img class="mc-db-preview-img" src="{ART}"' in html
 
 
 # --- POST /deck/<id>/cards: steppers, add, move, remove ---------------------------------------
@@ -306,8 +150,7 @@ def test_card_search_refuses_an_unknown_scope(client, sample_data):
 
 
 def test_card_names_without_a_query_answer_no_names(client, sample_data):
-    # The builder page asks exactly this for its autocomplete list, so that
-    # list stays empty (reported in ticket 02, not fixed).
+    # The autocomplete sends the typed text (checklist 3.6); without it there are no names.
     assert client.get("/api/card_names").get_json() == {"names": []}
     named = client.get("/api/card_names", query_string={"q": "Em"}).get_json()
     assert named == {"names": ["Ember Bolt"]}
@@ -409,10 +252,9 @@ def test_a_pasted_list_replaces_the_cards_and_reports_unknown_names(
     assert _rows(db, sample_data.deck_id) == {("Ember Bolt", False): 3, ("Tide Caller", True): 2}
 
 
-def test_the_paste_form_as_the_page_sends_it_is_refused(client, sample_data, db):
-    # The page's Paste list form holds only the two text areas: no deck_id, no
-    # name. /update_deck needs a name, so pasting into a saved deck always
-    # fails (reported in ticket 02, not fixed).
+def test_a_paste_without_a_deck_name_is_refused(client, sample_data, db):
+    # The old page sent only the two text areas (checklist 6.4); the builder sends the
+    # deck's id and name with them.
     before = _rows(db, sample_data.deck_id)
     resp = client.post(
         "/update_deck", data={"main_deck_text": "4 Ember Bolt", "sideboard_text": ""}

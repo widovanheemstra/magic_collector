@@ -85,7 +85,7 @@ with sync_playwright() as p:
         page.get_by_role("button", name=f"{label}{name}").click()
 
     # --- Quick search on a saved deck --------------------------------------------------
-    page.goto(f"{BASE}/deck/1/builder")
+    page.goto(f"{BASE}/deck/1")
     page.wait_for_selector("#deckBuilderRoot .mc-db-row")
     page.evaluate("window.__mcNoReload = 1")
 
@@ -230,7 +230,7 @@ with sync_playwright() as p:
     # Leaving and coming back: the results component is mounted once.
     page.click(".mc-breadcrumb a[href='/decks']")
     waits(lambda: page.wait_for_url("**/decks", timeout=5000), "leaving the builder")
-    page.evaluate("window.spaNavigate('/deck/1/builder')")
+    page.evaluate("window.spaNavigate('/deck/1')")
     page.wait_for_selector("#deckBuilderRoot .mc-db-row")
     page.get_by_role("button", name="Advanced search").click()
     waits(
@@ -262,7 +262,7 @@ with sync_playwright() as p:
     r.check(page.locator("body.modal-open").count() == 0, "the page scrolls again after leaving")
 
     # --- A new deck: adding, then the row buttons (carried from ticket 05) ------------------
-    page.goto(f"{BASE}/deck/new/builder")
+    page.goto(f"{BASE}/deck/new")
     page.wait_for_selector("#deckBuilderRoot .mc-db-title")
     search.fill("Ste")
     waits(

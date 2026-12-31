@@ -88,7 +88,7 @@ with sync_playwright() as p:
         page.get_by_role("button", name=f"{label}{name}").click()
 
     # --- A saved deck ------------------------------------------------------------------
-    page.goto(f"{BASE}/deck/1/builder")
+    page.goto(f"{BASE}/deck/1")
     page.wait_for_selector("#deckBuilderRoot .mc-db-row")
     page.evaluate("window.__mcNoReload = 1")
     see(status, "Saved", "1.5 saved deck says Saved")
@@ -229,7 +229,7 @@ with sync_playwright() as p:
     )
 
     # --- A new deck ----------------------------------------------------------------------
-    page.goto(f"{BASE}/deck/new/builder")
+    page.goto(f"{BASE}/deck/new")
     page.wait_for_selector("#deckBuilderRoot .mc-db-title")
     see(status, "Not saved", "1.5 new deck says Not saved")
     title.click()
@@ -247,7 +247,7 @@ with sync_playwright() as p:
         lambda: expect(modal).to_be_visible(timeout=5000), "5.4 leaving a new deck shows the guard"
     )
     modal.locator("[data-k=cancel]").click()
-    r.check(modal.is_hidden() and "/deck/new/builder" in page.url, "5.4 Cancel stays on the page")
+    r.check(modal.is_hidden() and "/deck/new" in page.url, "5.4 Cancel stays on the page")
 
     page.route("**/api/deck/save_draft", lambda route: route.abort(), times=1)
     page.get_by_role("button", name="Save deck").click()
@@ -268,7 +268,7 @@ with sync_playwright() as p:
     r.check(len(saved) == 1, "5.2 the deck is in the database once")
     if saved:
         waits(
-            lambda: expect(page).to_have_url(f"{BASE}/deck/{saved[0][0]}/builder", timeout=5000),
+            lambda: expect(page).to_have_url(f"{BASE}/deck/{saved[0][0]}", timeout=5000),
             "5.2 the URL becomes the saved deck's",
         )
     r.check(
@@ -282,7 +282,7 @@ with sync_playwright() as p:
     r.check(modal.is_hidden(), "5.4 a saved new deck leaves without the guard")
 
     # The guard's Drop leaves without storing anything.
-    page.goto(f"{BASE}/deck/new/builder")
+    page.goto(f"{BASE}/deck/new")
     page.wait_for_selector("#deckBuilderRoot .mc-db-title")
     title.click()
     page.get_by_label("Deck name").fill("Dropped deck")
@@ -297,7 +297,7 @@ with sync_playwright() as p:
     )
 
     # The guard's Save button stores the deck and then leaves.
-    page.goto(f"{BASE}/deck/new/builder")
+    page.goto(f"{BASE}/deck/new")
     page.wait_for_selector("#deckBuilderRoot .mc-db-title")
     page.click(".mc-breadcrumb a[href='/decks']")
     waits(

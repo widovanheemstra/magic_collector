@@ -123,25 +123,7 @@ def deck_warnings_api(deck_id: int) -> ResponseReturnValue:
 
 @bp.route("/deck/<int:deck_id>")
 def deck_view(deck_id: int) -> ResponseReturnValue:
-    """Deck builder: header plus inline main and sideboard card tables."""
-    missing = [name for name in request.args.get("missing", "").split("|") if name]
-    try:
-        context = deck_pages.deck_page(
-            db.get_session(),
-            deck_id,
-            current_currency(),
-            request.args.get("group", "type"),
-            missing,
-            owner=current_owner_id(),
-        )
-    except deck_pages.DeckNotFound:
-        return "Deck not found", 404
-    return render_template("deck_view.html", currency=current_currency(), **context)
-
-
-@bp.route("/deck/<int:deck_id>/builder")
-def deck_builder(deck_id: int) -> ResponseReturnValue:
-    """The new (Svelte) deck builder, on its own route until cut-over (ADR 0009)."""
+    """The deck builder (a Svelte component, ADR 0009) for a saved deck."""
     missing = [name for name in request.args.get("missing", "").split("|") if name]
     try:
         context = deck_pages.builder_page(
@@ -165,14 +147,7 @@ def deck_edit(deck_id: int) -> ResponseReturnValue:
 
 @bp.route("/deck/new")
 def deck_new() -> ResponseReturnValue:
-    """Open an unsaved template deck in the builder (not stored until saved)."""
-    context = deck_pages.new_deck_page(db.get_session(), owner=current_owner_id())
-    return render_template("deck_view.html", currency=current_currency(), **context)
-
-
-@bp.route("/deck/new/builder")
-def deck_builder_new() -> ResponseReturnValue:
-    """The new (Svelte) deck builder for an unsaved deck (not stored until saved)."""
+    """Open an unsaved deck in the builder (not stored until saved)."""
     context = deck_pages.new_builder_page(
         db.get_session(), current_currency(), owner=current_owner_id()
     )

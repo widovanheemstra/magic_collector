@@ -15,6 +15,7 @@ import re
 from types import SimpleNamespace
 
 import pytest
+from conftest import deck_view
 
 from magic_collector.domain import card_names
 from magic_collector.domain.pricing import resolve_card_price
@@ -22,6 +23,11 @@ from magic_collector.integrations import scryfall as scryfall_client
 from magic_collector.schemas.scryfall import ScryfallCard
 from magic_collector.services.a_prefix_backfill import backfill_a_prefix_cards
 from magic_collector.services.catalog_sync import store_cards
+
+
+def _main_names(view):
+    """The card names of a deck builder view's main deck."""
+    return [r["name"] for r in view["main"]]
 
 
 def test_normalize_card_name_strips_a_prefix_from_single_and_face_names():
@@ -281,7 +287,7 @@ def test_deck_value_and_add_search_use_twin_price(client, seed, arena_twin_world
     deck_id = seed.deck("Karn Deck", main=[("Karn, the Great Creator", 2)])
 
     assert "$9.78" in client.get("/decks").get_data(as_text=True)
-    assert "$9.78" in client.get(f"/deck/{deck_id}").get_data(as_text=True)
+    assert deck_view(client, deck_id)["value"] == pytest.approx(9.78)
 
     results = client.get("/api/card_search", query_string={"q": "Karn"}).get_json()["results"]
     karn_prices = [r["price"] for r in results if r["name"] == "Karn, the Great Creator"]
@@ -356,9 +362,9 @@ def test_deck_add_card_normalizes_entered_name_and_syncs_card(
     assert resp.status_code == 200
     assert resp.get_json()["success"] is True
 
-    html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
-    assert 'data-name="Teferi, Time Raveler"' in html
-    assert "A-Teferi" not in html
+    view = deck_view(client, sample_data.deck_id)
+    assert "Teferi, Time Raveler" in _main_names(view)
+    assert "A-Teferi" not in json.dumps(view)
 
     # A second add typed with the prefix merges into the normalized row
     # (this endpoint sets the row quantity rather than adding to it).
@@ -371,10 +377,11 @@ def test_deck_add_card_normalizes_entered_name_and_syncs_card(
         },
     )
     assert resp.get_json()["success"] is True
-    html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
-    assert html.count('data-name="Teferi, Time Raveler"') == 1
-    assert 'data-qty="3"' in html
-    assert "A-Teferi" not in html
+    view = deck_view(client, sample_data.deck_id)
+    assert [(r["name"], r["quantity"]) for r in view["main"] if "Teferi" in r["name"]] == [
+        ("Teferi, Time Raveler", 3)
+    ]
+    assert "A-Teferi" not in json.dumps(view)
 
 
 def test_paste_decklist_normalizes_entered_a_prefix_names(client, seed, monkeypatch):
@@ -400,9 +407,9 @@ def test_paste_decklist_normalizes_entered_a_prefix_names(client, seed, monkeypa
     assert data["success"] is True
     assert data["missing_cards"] == []
 
-    html = client.get(f"/deck/{data['deck_id']}").get_data(as_text=True)
-    assert "Teferi, Time Raveler" in html
-    assert "A-Teferi" not in html
+    view = deck_view(client, data["deck_id"])
+    assert "Teferi, Time Raveler" in _main_names(view)
+    assert "A-Teferi" not in json.dumps(view)
 
 
 def test_deck_validation_accepts_formerly_a_card_by_normalized_name(
@@ -434,9 +441,9 @@ def test_deck_validation_accepts_formerly_a_card_by_normalized_name(
     data = resp.get_json()
     assert data["success"] is True
     assert data["missing_cards"] == []
-    html = client.get(f"/deck/{data['deck_id']}").get_data(as_text=True)
-    assert 'data-name="Teferi, Time Raveler"' in html
-    assert "Not found" not in html
+    view = deck_view(client, data["deck_id"])
+    assert "Teferi, Time Raveler" in _main_names(view)
+    assert view["ownership"]["not_found"] == []
 
 
 def test_bulk_add_resolver_normalizes_entered_a_prefix_name(client, seed, monkeypatch, scryfall):
@@ -476,9 +483,9 @@ def test_add_deck_stores_normalized_names(client, seed, sample_data, monkeypatch
     decks_html = client.get("/decks").get_data(as_text=True)
     new_ids = set(re.findall(r'href="/deck/(\d+)"', decks_html)) - {str(sample_data.deck_id)}
     assert len(new_ids) == 1
-    html = client.get(f"/deck/{new_ids.pop()}").get_data(as_text=True)
-    assert 'data-name="Teferi, Time Raveler"' in html
-    assert "A-Teferi" not in html
+    view = deck_view(client, int(new_ids.pop()))
+    assert "Teferi, Time Raveler" in _main_names(view)
+    assert "A-Teferi" not in json.dumps(view)
 
 
 def test_backfill_refetches_a_prefix_rows_by_scryfall_id_and_is_idempotent(
@@ -522,9 +529,9 @@ def test_backfill_refetches_a_prefix_rows_by_scryfall_id_and_is_idempotent(
     assert card["prices"]["usd"] == "12.50"
     assert "Backfilled arena text" in client.get(f"/card/{legacy_id}").get_data(as_text=True)
 
-    deck_html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    assert 'data-name="Sorin, Imperious Bloodlord"' in deck_html
-    assert "A-Sorin" not in deck_html
+    view = deck_view(client, deck_id)
+    assert "Sorin, Imperious Bloodlord" in _main_names(view)
+    assert "A-Sorin" not in json.dumps(view)
 
     # Second run is a no-op: nothing left to fetch or write.
     second = backfill_a_prefix_cards()
@@ -565,10 +572,10 @@ def test_deck_value_and_rows_resolve_unbackfilled_a_prefix_deck_names(client, se
     deck_id = seed.deck("Legacy Name Deck", main=[("A-Karn, the Great Creator", 2)])
 
     assert "$9.78" in client.get("/decks").get_data(as_text=True)
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    assert 'data-name="Karn, the Great Creator"' in html
-    assert "A-Karn" not in html
-    assert "$9.78" in html
+    view = deck_view(client, deck_id)
+    assert _main_names(view) == ["Karn, the Great Creator"]
+    assert "A-Karn" not in json.dumps(view)
+    assert view["value"] == pytest.approx(9.78)
 
 
 def test_backfill_repairs_cards_scryfall_no_longer_serves_in_place(

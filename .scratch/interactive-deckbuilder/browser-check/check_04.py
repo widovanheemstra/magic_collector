@@ -118,7 +118,7 @@ with sync_playwright() as p:
         if not cond:
             problems.append(msg)
 
-    page.goto("http://mc.test/deck/1/builder")
+    page.goto("http://mc.test/deck/1")
     page.wait_for_selector("#deckBuilderRoot .mc-db-row")
     main_rows = page.locator("[role=tabpanel]:not([hidden]) .mc-db-row")
     check(main_rows.count() == 3, f"full load: 3 main rows shown ({main_rows.count()})")
@@ -174,7 +174,7 @@ with sync_playwright() as p:
         page.click(".mc-breadcrumb a[href='/decks']")
         page.wait_for_url("**/decks")
         old_root_emptied(f"round {i + 1}, link away")
-        page.evaluate("window.spaNavigate('/deck/1/builder')")
+        page.evaluate("window.spaNavigate('/deck/1')")
         builder_again(f"round {i + 1}, back by SPA link")
 
     # Back and forward go through popstate, which skips the leave-page guard.
@@ -185,7 +185,7 @@ with sync_playwright() as p:
     page.go_forward()
     builder_again("history forward")
 
-    page.goto("http://mc.test/deck/new/builder")
+    page.goto("http://mc.test/deck/new")
     page.wait_for_selector("#deckBuilderRoot .mc-db-title")
     check(page.inner_text(".mc-db-title") == "Untitled deck", "new deck title")
     check(

@@ -1,38 +1,25 @@
 import re
 
-from conftest import script_tag, with_scripts
+from conftest import deck_view, page_json, script_tag, with_scripts
 
 
-def _format_options(html):
-    """Return list of (value, selected, label) tuples from the format select."""
-    match = re.search(r'<select[^>]*name="format".*?</select>', html, flags=re.S)
-    assert match, "format select not found"
-    select = match.group(0)
-    options = []
-    for tag in re.findall(r"<option\b[^>]*>.*?</option>", select, flags=re.S):
-        value = re.search(r'value="([^"]*)"', tag)
-        selected = " selected" in tag
-        label = re.sub(r"<[^>]+>", "", tag).strip()
-        options.append((value.group(1) if value else "", selected, label))
-    return options
+def _format_values(client, deck_id):
+    """The Edit dialog's format choices (the page's ``deck-builder-options``)."""
+    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
+    return [o["value"] for o in page_json(html, "deck-builder-options")["formats"]]
 
 
-def _warnings_block(html):
-    match = re.search(
-        r'<div class="mc-db-block" id="deckWarningsBlock".*?<ul class="mc-db-warnings"[^>]*>(.*?)</ul>',
-        html,
-        flags=re.S,
-    )
-    return match.group(1) if match else ""
+def _warnings(client, deck_id):
+    """The deck's warnings as one text."""
+    return "\n".join(deck_view(client, deck_id)["warnings"])
 
 
 def test_deck_view_renders_seeded_deck(client, sample_data):
     resp = client.get(f"/deck/{sample_data.deck_id}")
     assert resp.status_code == 200
-    html = resp.get_data(as_text=True)
-    assert "Test Burn" in html
-    # Every deck card name exists in the cards table, so nothing is missing.
-    assert "All cards owned" in html
+    assert "<title>Test Burn - Magic Collector</title>" in resp.get_data(as_text=True)
+    # The sample user owns every copy of the deck.
+    assert deck_view(client, sample_data.deck_id)["checks"][-1] == "All cards owned"
 
 
 def test_deck_view_unknown_deck_returns_404(client):
@@ -58,29 +45,24 @@ def test_format_options_come_from_stored_legality_data(client, seed):
     )
     deck_id = seed.deck("Format Deck", main=[("Legal Card", 1)], format="Kitchen Table")
 
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    options = _format_options(html)
-    values = [value for value, _selected, _label in options]
+    values = _format_values(client, deck_id)
     assert "standard" in values
     assert "commander" in values
     assert "pauper" in values
-    # Existing free-text formats still render and stay selected.
+    # An existing free-text format is offered too, so the dialog can keep it selected.
     assert "Kitchen Table" in values
-    selected = [value for value, is_selected, _label in options if is_selected]
-    assert selected == ["Kitchen Table"]
-    # Displayed header format is unchanged.
-    meta = re.search(r'<span class="mc-db-meta">(.*?)</span>', html, flags=re.S).group(1)
-    assert "Kitchen Table" in meta
+    # The header shows the format unchanged.
+    assert deck_view(client, deck_id)["format"] == "Kitchen Table"
 
 
-def test_format_dropdown_selects_matching_stored_format_case_insensitively(client, seed):
+def test_format_choices_match_a_stored_format_case_insensitively(client, seed):
     seed.card("Legal Card", legalities={"standard": "legal", "commander": "legal"})
     deck_id = seed.deck("Format Deck", main=[("Legal Card", 1)], format="Commander")
 
-    options = _format_options(client.get(f"/deck/{deck_id}").get_data(as_text=True))
-    selected = [value for value, is_selected, _label in options if is_selected]
-    assert len(selected) == 1
-    assert selected[0].lower() == "commander"
+    # The deck's "Commander" is the stored "commander", not a second choice; the dialog
+    # selects it case-insensitively (checked in a browser).
+    values = _format_values(client, deck_id)
+    assert [v for v in values if v.lower() == "commander"] == ["commander"]
 
 
 def test_banned_card_warning_is_shown(client, seed):
@@ -92,8 +74,7 @@ def test_banned_card_warning_is_shown(client, seed):
         format="standard",
     )
 
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    warnings = _warnings_block(html)
+    warnings = _warnings(client, deck_id)
     assert "Bad Card" in warnings
     assert "banned" in warnings.lower()
     assert "Good Card" not in warnings
@@ -103,8 +84,7 @@ def test_card_count_mismatch_warning_for_constructed_format(client, seed):
     seed.card("Legal Card", legalities={"standard": "legal"})
     deck_id = seed.deck("Small Deck", main=[("Legal Card", 12)], format="standard")
 
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    warnings = _warnings_block(html)
+    warnings = _warnings(client, deck_id)
     assert "60" in warnings
     assert "12" in warnings
 
@@ -117,12 +97,10 @@ def test_commander_count_expectation_is_one_hundred(client, seed):
         legalities={"commander": "legal"},
     )
     short_id = seed.deck("Short Commander", main=[("Blue Leader", 1)], format="commander")
-    short_html = client.get(f"/deck/{short_id}").get_data(as_text=True)
-    assert "100" in _warnings_block(short_html)
+    assert "100" in _warnings(client, short_id)
 
     full_id = seed.deck("Full Commander", main=[("Blue Leader", 100)], format="commander")
-    full_html = client.get(f"/deck/{full_id}").get_data(as_text=True)
-    assert "100" not in _warnings_block(full_html)
+    assert "100" not in _warnings(client, full_id)
 
 
 def test_brawl_count_expectation_is_exactly_sixty(client, seed):
@@ -133,7 +111,7 @@ def test_brawl_count_expectation_is_exactly_sixty(client, seed):
         legalities={"brawl": "legal"},
     )
     deck_id = seed.deck("Big Brawl", main=[("Brawl Card", 61)], format="brawl")
-    warnings = _warnings_block(client.get(f"/deck/{deck_id}").get_data(as_text=True))
+    warnings = _warnings(client, deck_id)
     assert "60" in warnings
 
 
@@ -159,8 +137,7 @@ def test_commander_color_identity_violation_warning(client, seed):
         format="commander",
     )
 
-    html = client.get(f"/deck/{deck_id}").get_data(as_text=True)
-    warnings = _warnings_block(html)
+    warnings = _warnings(client, deck_id)
     assert "Red Rebel" in warnings
     assert "color identity" in warnings.lower()
     assert "Island Hopper" not in warnings
@@ -206,24 +183,18 @@ def test_warnings_are_non_blocking_for_saving(client, seed, db):
 def test_deck_pages_still_show_format(client, sample_data):
     list_html = client.get("/decks").get_data(as_text=True)
     assert "standard ·" in list_html
-    detail_html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
-    meta = re.search(r'<span class="mc-db-meta">(.*?)</span>', detail_html, flags=re.S).group(1)
-    assert "standard" in meta
+    assert deck_view(client, sample_data.deck_id)["format"] == "standard"
 
 
-def test_deck_title_is_click_to_edit_and_rename_endpoint_saves(client, seed, db):
+def test_the_rename_endpoint_saves_the_inline_title(client, seed, db):
+    # The click-to-edit title itself is checked in a browser (checklist 5.1).
     deck_id = seed.deck("Untitled deck", main=[], format="")
-    html = with_scripts(client, f"/deck/{deck_id}")
-    assert 'id="deckTitle"' in html
-    assert 'role="button"' in html
-    assert "/rename" in html
-
     resp = client.post(f"/api/deck/{deck_id}/rename", json={"name": "  Mono Red Burn  "})
     assert resp.status_code == 200
     assert resp.get_json() == {"success": True, "name": "Mono Red Burn"}
     row = db.execute("SELECT name FROM decks WHERE id = ?", (deck_id,)).fetchone()
     assert row["name"] == "Mono Red Burn"
-    assert "Mono Red Burn" in client.get(f"/deck/{deck_id}").get_data(as_text=True)
+    assert deck_view(client, deck_id)["name"] == "Mono Red Burn"
 
     blank = client.post(f"/api/deck/{deck_id}/rename", json={"name": "   "})
     assert blank.status_code == 400
@@ -239,7 +210,7 @@ def test_deck_title_is_click_to_edit_and_rename_endpoint_saves(client, seed, db)
 
 def test_deck_builder_embeds_advanced_search_ui(client, seed, sample_data):
     html = client.get(f"/deck/{sample_data.deck_id}").get_data(as_text=True)
-    assert 'id="openDeckAdvancedSearch"' in html
+    assert 'id="deckAdvancedSearchModal"' in html
     assert "Advanced search" in html
     assert 'id="deckAdvancedForm"' in html
     for field in (
@@ -301,14 +272,6 @@ def test_deck_advanced_search_api_returns_card_text_type_and_abilities(client, s
     assert card["abilities"] == ["Flying"]
 
 
-def test_deck_advanced_search_results_render_as_larger_tiles(client, sample_data):
-    html = with_scripts(client, f"/deck/{sample_data.deck_id}")
-    assert 'class="mc-adv-results" id="deckAdvancedResults"' in html
-    assert "mc-adv-card-img" in html
-    assert "mc-adv-card-text" in html
-    assert "mc-adv-card-abilities" in html
-
-
 def test_deck_advanced_search_uses_the_reusable_component(client, seed, sample_data):
     seed.set("zzz", "Unused Set")
     seed.card("Unused Card", set_code="zzz", collector_number="1")
@@ -324,17 +287,6 @@ def test_deck_advanced_search_uses_the_reusable_component(client, seed, sample_d
     assert "data-search-reset" in form
     assert script_tag("advanced-search.js") in html
     assert "mc-set-options-static" not in html
-
-
-def test_deck_new_is_an_unsaved_template_not_in_database(client, seed, db):
-    seed.card("Ember Bolt", set_code="tst")
-    resp = client.get("/deck/new")
-    assert resp.status_code == 200
-    html = resp.get_data(as_text=True)
-    assert "Untitled deck" in html
-    assert 'id="saveDeckBtn"' in html
-    assert "Not saved" in html
-    assert db.execute("SELECT COUNT(*) FROM decks").fetchone()[0] == 0
 
 
 def test_save_draft_endpoint_persists_new_deck_and_cards(client, seed, db):

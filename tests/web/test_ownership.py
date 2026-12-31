@@ -49,7 +49,6 @@ def _attacks(data):
         ),
         ("POST", "/bulk_add", {"json": {"group_id": binder, "cards": []}}),
         ("GET", f"/deck/{deck}", {}),
-        ("GET", f"/deck/{deck}/builder", {}),
         ("GET", f"/api/deck/{deck}/warnings", {}),
         ("POST", f"/deck/{deck}/clear", json_post),
         ("POST", f"/deck/{deck}/cards", {"json": {"name": "Ember Bolt", "quantity": 0}}),
