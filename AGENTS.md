@@ -14,6 +14,11 @@ Smoke-test the Scryfall API (standalone script, not part of the pytest suite):
 uv run scripts/smoke_scryfall_api.py
 ```
 
+Time the main pages on a copy of a real database (ADR 0010: 200 ms server time per page; standalone, exits 1 when a page is over budget; see `docs/dev/testing.md`, Performance):
+```bash
+uv run scripts/profile_pages.py magic_collector.db
+```
+
 Run the test suite (pytest is a dev dependency; `testpaths` in `pyproject.toml` keeps the standalone script out of collection):
 ```bash
 uv run pytest                       # whole suite

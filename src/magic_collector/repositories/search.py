@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import ColumnElement, case, func, not_, or_, select
+from sqlalchemy import ColumnElement, Select, case, func, not_, or_, select
 from sqlalchemy.orm import Session
 
 from magic_collector.domain.mana import COLOR_ORDER
@@ -228,20 +228,27 @@ def picker_matches(
     return [(card, int(owned)) for card, owned in rows]
 
 
-def set_picker_rows(session: Session, *, owner: int | None) -> list[tuple[str, str, bool]]:
-    """Every set as ``(code, name, owned)``; owned means a card of it is in the pool."""
-    owned = (
-        select(CollectionEntry.id)
-        .join(Card, Card.id == CollectionEntry.card_id)
-        .where(Card.set_code == CardSet.code, pool_of(owner))
-        .correlate(CardSet)
-        .exists()
+def set_picker_statement(*, owner: int | None) -> Select[str | None, str | None, bool]:
+    """Every set as ``(code, name, owned)`` ordered by name; owned means a card of it is in the pool.
+
+    The owned flag comes from one uncorrelated ``IN`` over the pool's set codes, so
+    the pool is read once, not once per set (ADR 0010).
+    """
+    owned_codes = (
+        select(Card.set_code)
+        .join(CollectionEntry, CollectionEntry.card_id == Card.id)
+        .where(pool_of(owner), Card.set_code.is_not(None))
     )
-    rows = session.execute(
-        select(CardSet.code, CardSet.name, owned)
+    return (
+        select(CardSet.code, CardSet.name, CardSet.code.in_(owned_codes))
         .where(CardSet.code.is_not(None))
         .order_by(CardSet.name)
-    ).all()
+    )
+
+
+def set_picker_rows(session: Session, *, owner: int | None) -> list[tuple[str, str, bool]]:
+    """Every set as ``(code, name, owned)``; owned means a card of it is in the pool."""
+    rows = session.execute(set_picker_statement(owner=owner)).all()
     return [(code, name or code, bool(flag)) for code, name, flag in rows if code]
 
 
@@ -265,4 +272,5 @@ __all__ = [
     "picker_matches",
     "search_cards",
     "set_picker_rows",
+    "set_picker_statement",
 ]

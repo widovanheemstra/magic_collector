@@ -1,7 +1,9 @@
 """Search service: filters, paging and the card picker, on the portable SQLAlchemy path."""
 
 from conftest import TEST_USER_ID
+from sqlalchemy import text
 
+from magic_collector.repositories import search as search_repo
 from magic_collector.schemas.requests import CardPickerQuery, SearchQuery
 from magic_collector.services import search
 
@@ -133,3 +135,44 @@ def test_deck_search_lists_keywords(session, seed):
     result = search.deck_search(session, _query(name="flier"), "USD", owner=OWNER)
     assert result.results[0].abilities == ["Flying"]
     assert result.engine == "SQLite"
+
+
+def _set_picker_plan(session, owner):
+    """The SQLite query plan of the set picker's statement, one detail line per step."""
+    statement = search_repo.set_picker_statement(owner=owner)
+    compiled = statement.compile(
+        dialect=session.get_bind().dialect, compile_kwargs={"literal_binds": True}
+    )
+    rows = session.execute(text(f"EXPLAIN QUERY PLAN {compiled}")).all()
+    return [str(row[-1]) for row in rows]
+
+
+def test_set_picker_runs_no_correlated_subquery_per_set(session):
+    # ADR 0010: a subquery per set scanned the whole pool once per set (2 s on 1,057 sets).
+    for owner in (OWNER, None):
+        plan = _set_picker_plan(session, owner)
+        assert plan
+        assert not any("CORRELATED" in step for step in plan), plan
+
+
+def test_set_picker_marks_only_the_owners_sets_as_owned(session, seed):
+    other = seed.user("other")
+    seed.set("aaa", "Alpha Set")
+    seed.set("bbb", "Beta Set")
+    seed.set("ccc", "Gamma Set")
+    seed.card("Mine", set_code="aaa", id="mine")
+    seed.card("Theirs", set_code="bbb", id="theirs")
+    seed.quantity("mine", 1)
+    seed.quantity("theirs", 2, owner=other)
+
+    assert search_repo.set_picker_rows(session, owner=OWNER) == [
+        ("aaa", "Alpha Set", True),
+        ("bbb", "Beta Set", False),
+        ("ccc", "Gamma Set", False),
+    ]
+    assert [owned for _c, _n, owned in search_repo.set_picker_rows(session, owner=other)] == [
+        False,
+        True,
+        False,
+    ]
+    assert not any(owned for _c, _n, owned in search_repo.set_picker_rows(session, owner=None))
