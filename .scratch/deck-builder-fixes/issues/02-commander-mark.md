@@ -55,7 +55,7 @@ Then web tests: the toggle route (a third mark refused, a sideboard row refused,
 
 **Blocked by:** None
 
-**Status:** done, except the browser check of the shield button (see Comments)
+**Status:** done
 
 - [x] Migration adds `deck_cards.is_commander`; no backfill; schema test passes
 - [x] Domain: commander formats, `is_legal_commander`, warnings as worded in D5/D6; `duel` = exactly 100
@@ -63,7 +63,7 @@ Then web tests: the toggle route (a third mark refused, a sideboard row refused,
 - [x] Toggle route: max two, main deck only, owner-scoped, CSRF; move/remove clears the mark
 - [x] Paste: Commander header honoured; no header → first card if legal; headers never become card names; works for drafts too
 - [x] Export writes `// Commander`; round-trip test passes
-- [ ] Shield button and the "Commander" group in the builder; build output committed; typecheck passes
+- [x] Shield button and the "Commander" group in the builder; build output committed; typecheck passes
 - [x] `uv run pytest`, `ruff`, `mypy` (strict layers) pass
 - [x] Docs updated
 
@@ -78,3 +78,4 @@ Then web tests: the toggle route (a third mark refused, a sideboard row refused,
   - The shield shows on main-deck rows only in a commander format (`view.has_commander`); a marked row also shows a small filled shield before its name.
 - Verified: the real "Suki Deck" (id 78), on a migrated copy of the database with Suki marked, has no warnings, and Suki is in the Commander group. `/deck/78` renders in 46 ms.
 - **Not checked in a browser**: the shield button, the draft flow (mark on a new deck, then Save) and Export. See the pick-up notes.
+- 2027-01-01 (owner): browser checks done and work (shield button, draft flow, export).

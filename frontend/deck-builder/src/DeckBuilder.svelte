@@ -8,6 +8,7 @@
      collection, Empty, Delete), each updating the page in place (owner decision). -->
 <script lang="ts">
     import { onDestroy } from 'svelte';
+    import { MediaQuery } from 'svelte/reactivity';
 
     import AddPanel from './AddPanel.svelte';
     import ConfirmModal from './ConfirmModal.svelte';
@@ -74,7 +75,12 @@
     // can never hide every row with its button gone (DeckOverview shows it only then).
     const hasMissing = $derived(view.ownership.short.length > 0 || view.ownership.not_found.length > 0);
     const filtering = $derived(showMissing && hasMissing);
+    // The preview follows the hovered row only where a row can be hovered beside it: a
+    // window wide enough for three columns, with a mouse. Else it shows the deck's main
+    // card (owner decision, deck-builder-fixes 01). MediaQuery removes its own listener.
+    const canHover = new MediaQuery('(min-width: 1024px) and (hover: hover)', true);
     const preview = $derived.by(() => {
+        if (!canHover.current) return view.preview ? { src: view.preview, name: view.name } : null;
         const zone = hovered?.isSideboard ? view.sideboard : view.main;
         const row = hovered ? zone.find((r) => r.name === hovered?.name) : undefined;
         if (row?.image) return { src: row.image, name: row.name };

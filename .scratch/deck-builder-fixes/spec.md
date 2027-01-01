@@ -1,6 +1,6 @@
 # Spec: Deck builder fixes (scrolling list, commander)
 
-Status: implemented on feature/deck-builder-fixes; browser check open (see the tickets)
+Status: done (feature/deck-builder-fixes)
 
 ## Problem
 
@@ -27,7 +27,7 @@ Status: implemented on feature/deck-builder-fixes; browser check open (see the t
 - D7: At most two marks (a third is refused with a notice). Moving a commander to the sideboard or removing it clears the mark. In a non-commander format the mark is kept, hidden and ignored.
 - D8: Paste: `Commander`, `Commander:` or `// Commander` (any case) starts the commander section, which ends at the next header line (`Deck`, `Main`, `Mainboard`, `// Main deck`, `Sideboard`, ...). Header lines are never card names. Only the main-deck box reads it. Without a header, the first card of the main-deck box is the commander if it is a legal one. Only that first card, no partner guessing. Export writes a `// Commander` section before `// Main deck`.
 - D9: No backfill of existing decks. The owner marks them by hand.
-- D10: Scroll layout only at ≥1024 px wide and ≥ about 600 px tall. Below that, normal page scrolling with a sticky tab bar.
+- D10: Scroll layout only at ≥1024 px wide and ≥ about 600 px tall. Below that, normal page scrolling with a sticky tab bar. Changed after review (owner): on a small window the deck's main card and stats follow the list, and the search comes last; the preview follows the hovered row only on a wide window with a mouse.
 - D11: The mark control is a **shield** icon button in the row actions.
 
 ## Acceptance

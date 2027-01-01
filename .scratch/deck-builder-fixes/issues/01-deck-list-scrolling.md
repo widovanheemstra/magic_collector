@@ -17,13 +17,13 @@ Check it in a browser: 1280×800 and 1920×1080 with a 60+ row deck, and a narro
 
 **Blocked by:** None
 
-**Status:** done, except the browser check (see Comments)
+**Status:** done
 
-- [ ] At ≥1024×600 the page does not scroll; the list scrolls with the tabs fixed on top
-- [ ] The preview column (image, ownership, checks, warnings) stays visible while the list scrolls, and scrolls on its own when taller than the window
-- [ ] The add panel's search results scroll on their own
-- [ ] The group-by menu and row actions are not clipped
-- [ ] Below 1024 px wide or 600 px tall: page scrolling, sticky tab bar
+- [x] At ≥1024×600 the page does not scroll; the list scrolls with the tabs fixed on top
+- [x] The preview column (image, ownership, checks, warnings) stays visible while the list scrolls, and scrolls on its own when taller than the window
+- [x] The add panel's search results scroll on their own
+- [x] The group-by menu and row actions are not clipped
+- [x] Below 1024 px wide or 600 px tall: page scrolling, sticky tab bar
 - [x] `npm run build` output committed if the Svelte source changed; `npm run typecheck` passes
 - [x] Docs updated
 
@@ -31,3 +31,4 @@ Check it in a browser: 1280×800 and 1920×1080 with a 60+ row deck, and a narro
 
 - 2027-01-01 (agent): CSS only (`static/css/app.css`, "A long deck fits the window"); no Svelte change. `.mc-main:has(> .mc-deck-builder)` becomes a window-tall flex column, `.mc-db-body` takes the rest (`grid-template-rows: minmax(0, 1fr)`), the three columns get `overflow-y: auto`, and `.mc-db-tabs` is `position: sticky; top: 0` everywhere (inside the list's scroll area on desktop, the page on small windows). Docs: `docs/dev/frontend.md` (Layout), `docs/user/features.md`.
 - **Not checked in a browser**: the agent's sandbox could neither bind a port nor start Chromium. The unchecked boxes above need a look at 1280×800, 1920×1080, <1024 px wide and <600 px tall (see the pick-up notes in the final report / PR).
+- 2027-01-01 (owner): every browser check done and works. Change from D10 (owner decision): on a small window the preview is no longer at the bottom. The stacked order is list, then the deck's main card and stats, then the search. The preview follows the hovered row only on a wide window with a mouse (`(min-width: 1024px) and (hover: hover)`); elsewhere it shows the deck's main card.
