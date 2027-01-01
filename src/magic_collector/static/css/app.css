@@ -1165,6 +1165,40 @@ svg.lucide { stroke-width: 1.5; vertical-align: middle; flex: none; }
   gap: 18px;
   min-width: 0;
 }
+/* A long deck fits the window (deck-builder-fixes 01): on a wide and tall enough
+   window the builder fills the room under its header and the three columns scroll
+   on their own, so the tabs and the preview stay in view. :has() keeps the rule to
+   the builder page, also after a SPA navigation swaps #spaContent. */
+@media (min-width: 1024px) and (min-height: 600px) {
+  .mc-main:has(> .mc-deck-builder) {
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .mc-main:has(> .mc-deck-builder) > * { flex: none; }
+  .mc-main > .mc-deck-builder {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .mc-deck-builder > * { flex: none; }
+  .mc-deck-builder > .mc-db-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .mc-db-add,
+  .mc-db-list,
+  .mc-db-preview { overflow-y: auto; overscroll-behavior: contain; }
+  /* Scroll, never squeeze: the columns are flex columns. */
+  .mc-db-add > *,
+  .mc-db-preview > * { flex-shrink: 0; }
+}
+/* The tab bar stays on top of the list: inside the list's own scroll area on a
+   large window, at the top of the page otherwise. */
+.mc-db-tabs { position: sticky; top: 0; z-index: 2; background: var(--bg); }
 @media (max-width: 1023.98px) {
   .mc-db-body { grid-template-columns: 1fr; }
   .mc-db-add { order: 2; border-right: 0; border-top: 1px solid var(--ln); }
