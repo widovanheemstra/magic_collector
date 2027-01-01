@@ -1,7 +1,7 @@
 """Deck rules: format expectations, playability warnings, grouping and the mana curve."""
 
-from collections.abc import Callable, Container, Iterable, Mapping, Sequence
-from typing import Literal, NamedTuple, TypedDict
+from collections.abc import Callable, Collection, Container, Iterable, Mapping, Sequence
+from typing import Any, Literal, NamedTuple, TypedDict
 
 from magic_collector.domain.card_names import normalize_card_name
 from magic_collector.domain.decklist import DeckLine
@@ -36,6 +36,14 @@ DECK_FORMAT_ORDER = [
 ]
 
 
+_FORMAT_NAMES = {
+    "paupercommander": "Pauper Commander",
+    "standardbrawl": "Standard Brawl",
+    "predh": "PreDH",
+    "oldschool": "Old School",
+}
+
+
 class FormatExpectation(NamedTuple):
     """How many main-deck cards a format expects: exactly `count`, or at least `count`."""
 
@@ -59,14 +67,15 @@ _FORMAT_EXPECTATIONS: dict[str, FormatExpectation] = {
             "gladiator",
             "premodern",
             "penny",
-            "duel",
             "oldschool",
             "future",
         ),
         FormatExpectation("min", 60),
     ),
     **dict.fromkeys(("draft", "sealed"), FormatExpectation("min", 40)),
-    **dict.fromkeys(("commander", "predh", "paupercommander"), FormatExpectation("exact", 100)),
+    **dict.fromkeys(
+        ("commander", "predh", "paupercommander", "duel"), FormatExpectation("exact", 100)
+    ),
     **dict.fromkeys(("brawl", "standardbrawl", "oathbreaker"), FormatExpectation("exact", 60)),
 }
 
@@ -160,6 +169,10 @@ class CardInfoEntry(TypedDict):
     legalities: dict[str, str]
     color_identity: list[str]
     type_line: str
+    oracle_text: str
+    """The rules text, of every face of a double-faced card."""
+    rarities: list[str]
+    """The rarity of each stored printing, lower case, without repeats."""
 
 
 CardInfo = dict[str, CardInfoEntry]
@@ -175,8 +188,11 @@ def order_formats(formats: Iterable[str]) -> list[str]:
 
 
 def format_display_name(fmt: str) -> str:
-    """Human-readable format name: 'paupercommander' stays, 'old_school' becomes 'Old School'."""
-    return fmt.replace("_", " ").title()
+    """Human-readable format name: 'old_school' becomes 'Old School'.
+
+    A few run-together keys have their usual names ('paupercommander' is 'Pauper Commander').
+    """
+    return _FORMAT_NAMES.get(fmt.lower()) or fmt.replace("_", " ").title()
 
 
 def format_expectation(fmt: str) -> FormatExpectation | None:
@@ -184,26 +200,33 @@ def format_expectation(fmt: str) -> FormatExpectation | None:
     return _FORMAT_EXPECTATIONS.get(fmt)
 
 
-def is_legendary_creature(type_line: str | None) -> bool:
-    """True when a type line names a legendary creature."""
-    lowered = (type_line or "").lower()
-    return "legendary" in lowered and "creature" in lowered
+def _faces_text(card_faces: object) -> str:
+    faces = parse_json_or_none(card_faces)
+    if not isinstance(faces, list):
+        return ""
+    return "\n".join(str(face.get("oracle_text") or "") for face in faces if isinstance(face, dict))
 
 
-def build_card_info(rows: Iterable[tuple[str, str | None, str | None, str | None]]) -> CardInfo:
-    """Merge (name, legalities, color_identity, type_line) rows into one entry per name.
+def build_card_info(rows: Iterable[Sequence[Any]]) -> CardInfo:
+    """Merge card rows into one entry per name.
 
-    Several printings of a card may exist; their legalities are merged and the
-    first printing's colour identity and type line win.
+    Each row is ``(name, legalities, color_identity, type_line)``, optionally
+    followed by ``oracle_text``, ``rarity`` and ``card_faces``. Several printings
+    of a card may exist; their legalities and rarities are merged and the first
+    printing's colour identity, type line and rules text win.
     """
     card_info: CardInfo = {}
-    for name, legalities, color_identity, type_line in rows:
+    for row in rows:
+        name, legalities, color_identity, type_line = row[:4]
+        oracle_text, rarity, card_faces = (list(row[4:]) + [None, None, None])[:3]
         info = card_info.setdefault(
             name,
             {
                 "legalities": {},
                 "color_identity": parse_json_or_none(color_identity) or [],
                 "type_line": type_line or "",
+                "oracle_text": oracle_text or _faces_text(card_faces),
+                "rarities": [],
             },
         )
         parsed_legalities = parse_json_or_none(legalities) or {}
@@ -211,7 +234,175 @@ def build_card_info(rows: Iterable[tuple[str, str | None, str | None, str | None
             info["legalities"].update(
                 {str(fmt): str(status) for fmt, status in parsed_legalities.items()}
             )
+        if rarity and str(rarity).lower() not in info["rarities"]:
+            info["rarities"].append(str(rarity).lower())
     return card_info
+
+
+# --- Commanders (deck-builder-fixes 02) ----------------------------------------------------
+
+#: The formats whose decks have a commander the owner marks (Oathbreaker is not one yet).
+COMMANDER_FORMATS = frozenset(
+    {"commander", "paupercommander", "predh", "brawl", "standardbrawl", "duel"}
+)
+#: A deck has one commander, or two (partners, a commander and a background).
+MAX_COMMANDERS = 2
+_BRAWL_FORMATS = frozenset({"brawl", "standardbrawl"})
+
+
+def has_commander(format_name: str | None) -> bool:
+    """True when decks of the format are built around a commander."""
+    return (format_name or "").strip().lower() in COMMANDER_FORMATS
+
+
+def is_legal_commander(format_name: str | None, entry: CardInfoEntry, *, paired: bool) -> bool:
+    """Whether a card can be a deck's commander in a format.
+
+    Args:
+        format_name: The deck's format key.
+        entry: The card's facts (``build_card_info``).
+        paired: Whether the deck has two commanders (one of a pair may be a Background).
+
+    Returns:
+        Pauper Commander: a creature with an uncommon printing in the local
+        catalog. Other formats: a legendary creature, a card whose rules text
+        says it "can be your commander", in Brawl also a legendary
+        planeswalker, and in a pair also a Background.
+    """
+    fmt = (format_name or "").strip().lower()
+    front = entry["type_line"].split("//")[0].lower()
+    if fmt == "paupercommander":
+        return "creature" in front and "uncommon" in entry["rarities"]
+    if "can be your commander" in entry["oracle_text"].lower():
+        return True
+    if "legendary" not in front:
+        return False
+    if "creature" in front:
+        return True
+    if fmt in _BRAWL_FORMATS and "planeswalker" in front:
+        return True
+    return paired and "background" in front
+
+
+class CommanderRefused(ValueError):
+    """A commander mark the deck rules do not allow; the message says why."""
+
+
+def marked_commanders(
+    commanders: Sequence[str], main_names: Collection[str], name: str, mark: bool
+) -> list[str]:
+    """The commanders after marking (or unmarking) one card.
+
+    Args:
+        commanders: The marked commanders now, in order.
+        main_names: The card names in the main deck.
+        name: The card to mark or unmark (a normalized name).
+        mark: True to mark it, False to unmark it.
+
+    Returns:
+        The new commanders, in order; marks of cards no longer in the main deck go.
+
+    Raises:
+        CommanderRefused: The card is not in the main deck, or the deck already
+            has ``MAX_COMMANDERS``.
+    """
+    current = [n for n in dict.fromkeys(commanders) if n in main_names]
+    if not mark:
+        return [n for n in current if n != name]
+    if name in current:
+        return current
+    if name not in main_names:
+        raise CommanderRefused(f"{name} is not in the main deck")
+    if len(current) >= MAX_COMMANDERS:
+        raise CommanderRefused("A deck has at most two commanders")
+    return [*current, name]
+
+
+def pasted_commanders(
+    lines: Sequence[DeckLine], format_name: str | None, card_info: CardInfo
+) -> list[str]:
+    """The commanders a pasted main-deck list names.
+
+    Args:
+        lines: The parsed main-deck lines (``parse_decklist_text``), in list order.
+        format_name: The deck's format key.
+        card_info: Facts of the cards (``build_card_info``).
+
+    Returns:
+        The lines of a ``Commander`` section (at most ``MAX_COMMANDERS``). Without
+        one, in a commander format, the first card when it is a legal commander
+        (the usual convention); else none.
+    """
+    marked = list(
+        dict.fromkeys(
+            str(line["name"]) for line in lines if line.get("is_commander") and line["name"]
+        )
+    )
+    if marked:
+        return marked[:MAX_COMMANDERS]
+    if not has_commander(format_name) or not lines or not lines[0]["name"]:
+        return []
+    first = str(lines[0]["name"])
+    entry = card_info.get(first)
+    if entry and is_legal_commander(format_name, entry, paired=False):
+        return [first]
+    return []
+
+
+def _identity_label(letters: Iterable[str]) -> str:
+    found = set(letters)
+    return "".join(c for c in COLOR_ORDER if c in found) or "colorless"
+
+
+def commander_warnings(
+    format_name: str | None,
+    main_cards: Sequence[DeckLine] | Sequence[DeckRow],
+    commanders: Sequence[str],
+    card_info: CardInfo,
+) -> list[str]:
+    """The commander warnings of a deck in a commander format.
+
+    Args:
+        format_name: The deck's format key (a ``COMMANDER_FORMATS`` one).
+        main_cards: The main-deck rows.
+        commanders: The marked commanders, in order; names not in the main deck
+            are left out.
+        card_info: Facts of the cards (``build_card_info``).
+
+    Returns:
+        "No commander chosen", a line for each commander that cannot be one,
+        and the main-deck cards outside the commanders' joined color identity.
+    """
+    fmt = (format_name or "").strip().lower()
+    label = format_display_name(fmt)
+    main_names = list(dict.fromkeys(r["name"] for r in main_cards if r["name"]))
+    chosen = [n for n in dict.fromkeys(commanders) if n in main_names][:MAX_COMMANDERS]
+    if not chosen:
+        return ["No commander chosen"]
+    warnings: list[str] = []
+    for name in chosen:
+        entry = card_info.get(name)
+        if entry is None or is_legal_commander(fmt, entry, paired=len(chosen) > 1):
+            continue
+        reason = " (no uncommon printing found)" if fmt == "paupercommander" else ""
+        warnings.append(f"{name} is not a legal commander in {label}{reason}")
+    identity: set[str] = set()
+    for name in chosen:
+        entry = card_info.get(name)
+        identity.update(entry["color_identity"] if entry else [])
+    outside = [
+        name
+        for name in main_names
+        if name not in chosen
+        and (entry := card_info.get(name)) is not None
+        and not set(entry["color_identity"]).issubset(identity)
+    ]
+    if outside:
+        warnings.append(
+            f"Outside the color identity of {' + '.join(chosen)} ({_identity_label(identity)}): "
+            + ", ".join(outside)
+        )
+    return warnings
 
 
 def deck_warnings(
@@ -219,12 +410,13 @@ def deck_warnings(
     main_cards: Sequence[DeckLine] | Sequence[DeckRow],
     side_cards: Sequence[DeckLine] | Sequence[DeckRow],
     card_info: CardInfo,
+    commanders: Sequence[str] = (),
 ) -> list[str]:
     """Non-blocking playability warnings for a deck in its selected format.
 
     `main_cards`/`side_cards` are deck rows (normalized card names) and
-    `card_info` comes from `build_card_info`. The Commander identity check
-    treats the first legendary creature in the main deck as the commander.
+    `card_info` comes from `build_card_info`. In a commander format the owner's
+    marked `commanders` set the color identity (`commander_warnings`).
     """
     fmt = (format_name or "").strip().lower()
     if not fmt:
@@ -256,36 +448,8 @@ def deck_warnings(
                 f"{label} decks need at least {count} cards (this deck has {main_total})."
             )
 
-    if fmt == "commander":
-        commander = next(
-            (
-                r["name"]
-                for r in main_cards
-                if r["name"]
-                and r["name"] in card_info
-                and is_legendary_creature(card_info[r["name"]]["type_line"])
-            ),
-            None,
-        )
-        if commander:
-            cmd_identity = set(card_info[commander]["color_identity"])
-            outside = []
-            seen = set()
-            for r in main_cards:
-                name = r["name"]
-                if not name or name in seen:
-                    continue
-                seen.add(name)
-                entry = card_info.get(name)
-                identity = set(entry["color_identity"]) if entry else set()
-                if not identity.issubset(cmd_identity):
-                    outside.append(name)
-            if outside:
-                identity_label = "".join(sorted(cmd_identity)) or "colorless"
-                warnings.append(
-                    f"Outside the commander's color identity ({identity_label}): "
-                    + ", ".join(outside)
-                )
+    if fmt in COMMANDER_FORMATS:
+        warnings.extend(commander_warnings(fmt, main_cards, commanders, card_info))
 
     return warnings
 
@@ -376,8 +540,21 @@ def _group_deck_rows_by_name(rows: Iterable[Row]) -> list[DeckGroup]:
     return _finish_groups(buckets, titles)
 
 
-def group_deck_rows(rows: Iterable[Row], mode: str = "type") -> list[DeckGroup]:
-    """Group deck rows for the builder list. mode: type | color | cmc | name."""
+COMMANDER_TITLE = "Commander"
+
+
+def group_deck_rows(
+    rows: Iterable[Row], mode: str = "type", commanders: Container[str | None] = ()
+) -> list[DeckGroup]:
+    """Group deck rows for the builder list. mode: type | color | cmc | name.
+
+    The rows of the `commanders` come first, in a "Commander" group of their own.
+    """
+    rows = list(rows)
+    chosen = [r for r in rows if r["name"] in commanders]
+    if chosen:
+        rest = [r for r in rows if r["name"] not in commanders]
+        return [{"title": COMMANDER_TITLE, "rows": chosen}, *group_deck_rows(rest, mode)]
     if mode == "color":
         return _group_deck_rows_by_color(rows)
     if mode == "cmc":

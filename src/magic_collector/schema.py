@@ -213,6 +213,8 @@ deck_cards = Table(
     Column("quantity", Integer, nullable=False, server_default=text("1")),
     Column("is_sideboard", Boolean, server_default=text("FALSE")),
     _created_at(),
+    # The deck's commander (at most two main-deck rows; deck-builder-fixes 02).
+    Column("is_commander", Boolean, nullable=False, server_default=text("FALSE")),
     Index("idx_deck_cards_deck_id", "deck_id"),
     sqlite_autoincrement=True,
 )

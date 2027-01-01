@@ -19,6 +19,8 @@ export interface DeckBuilderRow {
     status: OwnStatus;
     /** The whole card's image for the preview while the row is hovered (never an art crop). */
     image: string | null;
+    /** A main-deck row the owner marked as a commander (kept in any format). */
+    is_commander: boolean;
 }
 
 export interface DeckBuilderGroup {
@@ -77,6 +79,10 @@ export interface DeckBuilderView {
     checks: string[];
     warnings: string[];
     preview: string | null;
+    /** The format builds decks around a commander: the builder offers the shield button. */
+    has_commander: boolean;
+    /** The marked commanders in the main deck, in order. */
+    commanders: string[];
 }
 
 export interface DeckBuilderOption {
@@ -121,6 +127,21 @@ export interface DeckCardSavedResponse {
 export interface DraftViewResponse {
     success: true;
     cards: DraftLine[];
+    /** The draft's commanders after the edit; sent back with the next request. */
+    commanders: string[];
+    view: DeckBuilderView;
+}
+
+/** Mark or unmark a main-deck card as a commander: POST /deck/<id>/commander, or the
+ *  `commander` edit of POST /api/deck/draft_view (DeckCommanderChange). */
+export interface DeckCommanderChange {
+    name: string;
+    commander: boolean;
+}
+
+/** POST /deck/<id>/commander (DeckCommanderResponse). */
+export interface DeckCommanderResponse {
+    success: true;
     view: DeckBuilderView;
 }
 

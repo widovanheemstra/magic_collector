@@ -68,3 +68,22 @@ def test_bulk_line_skips_blank_comment_zero_quantity_and_nameless_lines():
     assert parse_bulk_add_line("# a comment") is None
     assert parse_bulk_add_line("0 Island") is None
     assert parse_bulk_add_line("12345") is None
+
+
+def test_decklist_marks_the_lines_of_a_commander_section():
+    # The text the builder exports (tests/js/deck-builder/export.test.ts).
+    text = "// Suki Deck\n\n// Commander\n1 Suki, Kyoshi Warrior\n\n// Main deck\n16 Forest"
+    assert parse_decklist_text(text) == [
+        {"name": "Suki, Kyoshi Warrior", "quantity": 1, "is_commander": True},
+        {"name": "Forest", "quantity": 16},
+    ]
+
+
+def test_decklist_headers_are_never_card_names():
+    text = "Commander:\nSuki, Kyoshi Warrior\nDeck\n1 Forest\nSideboard (1)\n1 Plains\nMAINBOARD\n1 Bear"
+    assert parse_decklist_text(text) == [
+        {"name": "Suki, Kyoshi Warrior", "quantity": 1, "is_commander": True},
+        {"name": "Forest", "quantity": 1},
+        {"name": "Plains", "quantity": 1},
+        {"name": "Bear", "quantity": 1},
+    ]

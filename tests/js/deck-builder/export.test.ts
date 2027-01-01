@@ -31,3 +31,15 @@ test('the file name is the deck name with dashes, or "deck"', () => {
     assert.equal(exportFileName('***'), 'deck.txt');
     assert.equal(exportFileName('Élan'), 'lan.txt');
 });
+
+test('the commanders come first, in a "// Commander" section a pasted list reads back', () => {
+    // tests/domain/test_decklist.py parses this same text back to the same commander.
+    assert.equal(
+        exportText('Suki Deck', [row('Forest', 16)], [], [row('Suki, Kyoshi Warrior', 1)]),
+        ['// Suki Deck', '', '// Commander', '1 Suki, Kyoshi Warrior', '', '// Main deck', '16 Forest'].join('\n'),
+    );
+    assert.equal(
+        exportText('Only a commander', [], [], [row('Suki, Kyoshi Warrior', 1)]),
+        '// Only a commander\n\n// Commander\n1 Suki, Kyoshi Warrior\n',
+    );
+});

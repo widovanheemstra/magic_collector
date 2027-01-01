@@ -418,11 +418,19 @@ class Seed:
             conn.commit()
 
     def deck(
-        self, name, main=(), sideboard=(), format="standard", description="", owner=TEST_USER_ID
+        self,
+        name,
+        main=(),
+        sideboard=(),
+        format="standard",
+        description="",
+        owner=TEST_USER_ID,
+        commanders=(),
     ):
         """Create a deck with main/sideboard card rows; returns the deck id.
 
-        Card entries are (name, quantity) tuples or plain names (quantity 1).
+        Card entries are (name, quantity) tuples or plain names (quantity 1); the
+        main-deck rows of the names in `commanders` are marked as commanders.
         """
         with closing(connect()) as conn:
             conn.execute(
@@ -434,9 +442,16 @@ class Seed:
                 for entry in entries:
                     card_name, qty = entry if isinstance(entry, tuple) else (entry, 1)
                     conn.execute(
-                        "INSERT INTO deck_cards (deck_id, card_name, quantity, is_sideboard) "
-                        "VALUES (?, ?, ?, ?)",
-                        (deck_id, card_name, qty, is_sideboard),
+                        "INSERT INTO deck_cards "
+                        "(deck_id, card_name, quantity, is_sideboard, is_commander) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (
+                            deck_id,
+                            card_name,
+                            qty,
+                            is_sideboard,
+                            not is_sideboard and card_name in commanders,
+                        ),
                     )
             conn.commit()
             return deck_id

@@ -31,7 +31,7 @@ A card's position within its set; the default ordering of a collection.
 _Avoid_: slot, position
 
 **Color identity**:
-The set of colors in a card's mana cost; used to group cards by color.
+The colors of every mana symbol in a card's cost and rules text, plus its color indicator. Used to group cards by color, and in Commander-style formats a deck may only contain cards within its commander's color identity.
 _Avoid_: colors
 
 **Mana cost**:
@@ -99,6 +99,10 @@ _Avoid_: build
 **Sideboard**:
 The optional section of a deck holding alternate cards, separate from the main deck.
 _Avoid_: bench, subs
+
+**Commander**:
+The card (or pair of cards) a Commander-style deck is built around, chosen by the user and part of the main deck. It sets the deck's color identity. In Commander it is a legendary creature; in Pauper Commander an uncommon creature.
+_Avoid_: general, leader
 
 ### Value
 

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from magic_collector.domain.card_images import card_id_from_image_url
 from magic_collector.domain.card_names import normalize_card_name
-from magic_collector.domain.deck_rules import added_quantity
+from magic_collector.domain.deck_rules import CommanderRefused, added_quantity, marked_commanders
 from magic_collector.domain.decklist import parse_decklist_text
 from magic_collector.repositories import cards as cards_repo
 from magic_collector.repositories import decks as repo
@@ -31,7 +31,13 @@ from magic_collector.schemas.responses import (
     DraftSavedResponse,
 )
 from magic_collector.services import catalog_sync, collection, tile_images
-from magic_collector.services.deck_pages import DeckNotFound, builder_view, require_deck
+from magic_collector.services.deck_pages import (
+    DeckNotFound,
+    builder_view,
+    commanders_of,
+    commanders_of_paste,
+    require_deck,
+)
 from magic_collector.services.errors import ServiceError
 
 __all__ = ["DeckNotFound"]
@@ -204,7 +210,13 @@ def save_draft(
         image_card_id=card_id_from_image_url(request.image_url),
         owner=owner,
     )
-    repo.add_cards(session, deck_id, [(n, q, side) for (n, side), q in merged.items()], owner=owner)
+    repo.add_cards(
+        session,
+        deck_id,
+        [(n, q, side) for (n, side), q in merged.items()],
+        owner=owner,
+        commanders=[n for n in (normalize_card_name(c) for c in request.commanders) if n],
+    )
     if not request.image_url and merged:
         _cover_from_card(session, deck_id, sorted({key[0] for key in merged})[0], owner=owner)
     return DraftSavedResponse(
@@ -277,12 +289,34 @@ def save_form(
         [(str(c["name"]), int(c["quantity"]), False) for c in main]
         + [(str(c["name"]), int(c["quantity"]), True) for c in side],
         owner=owner,
+        commanders=commanders_of_paste(session, main, form.format),
     )
     action = "updated" if form.deck_id else "created"
     saved = DeckSavedResponse(
         message=f"Deck {action} successfully", deck_id=deck_id, missing_cards=missing
     )
     return saved, released
+
+
+def set_commander(session: Session, deck_id: int, name: str, mark: bool, *, owner: int) -> None:
+    """Mark (or unmark) a main-deck card as one of the deck's commanders.
+
+    Raises :class:`DeckNotFound`, or :class:`ServiceError` for a card that is not in
+    the main deck or a third commander (``deck_rules.marked_commanders``).
+    """
+    require_deck(session, deck_id, owner)
+    wanted = normalize_card_name(name) or ""
+    rows = repo.card_entries(session, deck_id, owner=owner)
+    main_rows = {key: n for n, _q, side in rows if not side and (key := normalize_card_name(n))}
+    current = commanders_of(session, deck_id, owner=owner)
+    try:
+        marked_commanders(current, set(main_rows), wanted, mark)
+    except CommanderRefused as refused:
+        raise ServiceError(str(refused)) from None
+    stored = main_rows.get(wanted)
+    if stored is not None:
+        repo.set_commander(session, deck_id, stored, mark, owner=owner)
+    repo.touch_deck(session, deck_id, owner=owner)
 
 
 def set_uploaded_cover(session: Session, deck_id: int, image_url: str, *, owner: int) -> list[str]:

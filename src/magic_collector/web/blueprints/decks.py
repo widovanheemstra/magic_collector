@@ -8,6 +8,7 @@ from magic_collector import db
 from magic_collector.schemas.requests import (
     AddDeckRequest,
     DeckCardChange,
+    DeckCommanderChange,
     DeckCoverRequest,
     DeckIdRequest,
     DeckRename,
@@ -18,6 +19,7 @@ from magic_collector.schemas.requests import (
 )
 from magic_collector.schemas.responses import (
     DeckClearedResponse,
+    DeckCommanderResponse,
     DeckCoverResponse,
     DeckRenamedResponse,
     MessageResponse,
@@ -122,6 +124,23 @@ def deck_cover(deck_id: int) -> ResponseReturnValue:
     discard(released)
     view = deck_pages.builder_view(db.get_session(), deck_id, current_currency(), owner=owner)
     return DeckCoverResponse(view=view).model_dump()
+
+
+@bp.route("/deck/<int:deck_id>/commander", methods=["POST"])
+def deck_commander(deck_id: int) -> ResponseReturnValue:
+    """Mark or unmark a main-deck card as a commander (the builder's shield row button)."""
+    try:
+        body = DeckCommanderChange.model_validate(json_body())
+    except ValidationError as exc:
+        return json_errors(exc)
+    owner = current_owner_id()
+    try:
+        with db.unit_of_work() as session:
+            decks.set_commander(session, deck_id, body.name, body.commander, owner=owner)
+    except ServiceError as error:
+        return service_failure(error)
+    view = deck_pages.builder_view(db.get_session(), deck_id, current_currency(), owner=owner)
+    return DeckCommanderResponse(view=view).model_dump()
 
 
 @bp.route("/api/deck/<int:deck_id>/warnings")

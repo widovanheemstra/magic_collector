@@ -19,7 +19,7 @@ Run everything with `uv run pytest`; one file with `uv run pytest tests/web/test
 - `anon_client`: nobody signed in (public pages, the login guard).
 - `raw_client`: signed in, but sends no CSRF token (tests of the protection).
 - `fresh_db` (autouse): empties every table and recreates the test user and their My Collection.
-- `seed`: `seed.set`, `card`, `user`, `binder`, `my_collection`, `quantity`, `deck`. Owned rows belong to the test user unless you pass `owner=`.
+- `seed`: `seed.set`, `card`, `user`, `binder`, `my_collection`, `quantity`, `deck` (`commanders=` marks main-deck rows as commanders). Owned rows belong to the test user unless you pass `owner=`.
 - `sample_data`: two sets, three cards, My Collection and a "Favorites" binder with foil and non-foil copies, and one deck.
 - `db`: a sqlite3 connection for asserting rows. `session`: an SQLAlchemy session for service tests. `upload_dir`: an empty upload folder.
 - Helpers: `with_scripts(client, url)` returns a page with the source of its scripts; `script_tag(name)` is the start of a page's `<script>` tag (static URLs end in `?v=<mtime>`, so test with `in`); `stat_boxes(html)` returns the Home and Collection stat boxes as `{label: number}`, e.g. `stat_boxes(html)["cards · 3 unique"] == "7"`.

@@ -22,6 +22,7 @@ POST_BASELINE_COLUMNS = {
     ("collection_groups", "owner_id"),
     ("decks", "owner_id"),
     ("settings", "owner_id"),
+    ("deck_cards", "is_commander"),
 }
 POST_BASELINE_TABLES = {"users"}
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"

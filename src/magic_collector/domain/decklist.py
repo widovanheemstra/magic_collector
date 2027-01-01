@@ -1,7 +1,7 @@
 """Parsing of pasted deck lists and Bulk Add lines."""
 
 import re
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from magic_collector.domain.card_names import normalize_card_name
 
@@ -11,6 +11,8 @@ class DeckLine(TypedDict):
 
     name: str | None
     quantity: int
+    is_commander: NotRequired[bool]
+    """Set (True) on the lines of a ``Commander`` section only."""
 
 
 class BulkAddLine(TypedDict):
@@ -27,37 +29,57 @@ BULK_ADD_QTY_RE = re.compile(r"^(\d+)\s+(.*)$")
 # A trailing "(SET)" or "(SET) 123" after the name, as card sites export it. Only a
 # code without spaces, so a name like "B.F.M. (Big Furry Monster)" is kept whole.
 DECKLIST_PRINTING_RE = re.compile(r"\s+\([A-Za-z0-9]{2,6}\)(?:\s+\S+)?$")
+# A section header of a pasted list: "Commander", "Commander:", "// Commander",
+# "Deck", "Main deck", "Mainboard", "Sideboard", ... with an optional "(N)" count,
+# as card sites export them. A header is never a card name (no card has these names).
+DECKLIST_HEADER_RE = re.compile(
+    r"^(?://\s*)?(commanders?|deck|main|main\s*deck|mainboard|sideboard|side\s*board"
+    r"|companion|maybeboard)\s*(?:\(\d+\))?\s*:?$",
+    re.IGNORECASE,
+)
 
 
 def parse_decklist_text(text: str) -> list[DeckLine]:
     """Parse decklist text ('4 Lightning Bolt' per line) into name/quantity dicts.
 
     Lines starting with ``//`` are comments (an exported list has them), and a
-    trailing set code with an optional collector number is ignored.
+    trailing set code with an optional collector number is ignored. Section
+    headers (``DECKLIST_HEADER_RE``) are never card names; the lines under a
+    ``Commander`` header, up to the next header, get ``is_commander``.
     """
     cards: list[DeckLine] = []
     if not text.strip():
         return cards
 
+    in_commander = False
     for raw_line in text.strip().split("\n"):
         line = DECKLIST_PRINTING_RE.sub("", raw_line.strip())
+        header = DECKLIST_HEADER_RE.match(line)
+        if header:
+            in_commander = header.group(1).lower().startswith("commander")
+            continue
         if not line or line.startswith("//"):
             continue
 
         parts = line.split(" ", 1)
+        parsed: DeckLine
         if len(parts) == 2 and parts[0].isdigit():
             try:
                 quantity = int(parts[0])
             except ValueError:
                 # isdigit() accepts characters int() rejects: treat the line as a name.
-                cards.append({"name": normalize_card_name(line), "quantity": 1})
-                continue
-            card_name = normalize_card_name(parts[1].strip())
-            if card_name:
-                cards.append({"name": card_name, "quantity": quantity})
+                parsed = {"name": normalize_card_name(line), "quantity": 1}
+            else:
+                card_name = normalize_card_name(parts[1].strip())
+                if not card_name:
+                    continue
+                parsed = {"name": card_name, "quantity": quantity}
         else:
             # No quantity given: the whole line is the card name, quantity 1.
-            cards.append({"name": normalize_card_name(line), "quantity": 1})
+            parsed = {"name": normalize_card_name(line), "quantity": 1}
+        if in_commander:
+            parsed["is_commander"] = True
+        cards.append(parsed)
 
     return cards
 
