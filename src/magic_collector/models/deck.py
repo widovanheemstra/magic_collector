@@ -35,3 +35,4 @@ class DeckCard(Base):
     quantity: Mapped[int]
     is_sideboard: Mapped[bool | None]
     created_at: Mapped[datetime | None]
+    is_commander: Mapped[bool]

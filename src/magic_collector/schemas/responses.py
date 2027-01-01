@@ -291,6 +291,8 @@ class DeckBuilderRow(BaseModel):
     image: str | None
     """The whole card's image (never an art crop), shown in the preview while the row is
     hovered; None keeps the deck's preview."""
+    is_commander: bool = False
+    """A main-deck row the owner marked as a commander (kept in any format)."""
 
 
 class DeckBuilderGroup(BaseModel):
@@ -363,6 +365,10 @@ class DeckBuilderView(BaseModel):
     warnings: list[str]
     preview: str | None
     """The image of the card with the most copies, else the cover."""
+    has_commander: bool = False
+    """The format builds decks around a commander: the builder offers the mark."""
+    commanders: list[str] = []
+    """The marked commanders in the main deck, in order (also in other formats)."""
 
 
 class DeckBuilderOption(BaseModel):
@@ -394,6 +400,8 @@ class DraftViewResponse(BaseModel):
 
     success: bool = True
     cards: list[DraftLine]
+    commanders: list[str] = []
+    """The draft's commanders after the change; sent back with the next request."""
     view: DeckBuilderView
 
 
@@ -435,6 +443,14 @@ class DeckCoverResponse(BaseModel):
 
     success: bool = True
     message: str = "Cover changed"
+    view: DeckBuilderView
+
+
+class DeckCommanderResponse(BaseModel):
+    """``POST /deck/<id>/commander``: the mark changed; the deck's builder view."""
+
+    success: bool = True
+    message: str = "Commander changed"
     view: DeckBuilderView
 
 

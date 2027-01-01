@@ -6,7 +6,7 @@ message (HTML) or ``{"errors": [...]}`` (JSON) with :func:`field_errors`.
 
 import re
 from collections.abc import Iterable
-from typing import Literal, Protocol
+from typing import Annotated, Literal, Protocol
 from urllib.parse import urlencode
 
 from pydantic import (
@@ -621,6 +621,23 @@ class DeckCardChange(BaseModel):
         return self
 
 
+#: The commanders a request may name (``domain/deck_rules.MAX_COMMANDERS``).
+_Commanders = Annotated[
+    list[Annotated[str, Field(max_length=300)]], Field(default_factory=list, max_length=2)
+]
+
+
+class DeckCommanderChange(BaseModel):
+    """``POST /deck/<id>/commander``: mark (or unmark) a main-deck card as a commander."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1, max_length=300)
+    commander: bool = True
+
+    _clean = field_validator("name", mode="before")(_strip)
+
+
 class DraftDeckRequest(BaseModel):
     """``POST /api/deck/save_draft``: the unsaved template deck."""
 
@@ -631,6 +648,7 @@ class DraftDeckRequest(BaseModel):
     format: str = ""
     image_url: str | None = Field(default=None, max_length=2048)
     cards: list[DeckLine] = Field(default_factory=list, max_length=MAX_DECK_ROWS)
+    commanders: _Commanders
 
     _clean = field_validator("description", "format", mode="before")(_strip)
 
@@ -673,15 +691,18 @@ class DraftViewRequest(BaseModel):
     format: str = Field(default="", max_length=100)
     description: str = Field(default="", max_length=5000)
     cards: list[DeckLine] = Field(default_factory=list, max_length=MAX_DECK_ROWS)
+    commanders: _Commanders
     change: DeckCardChange | None = None
     paste: DraftPaste | None = None
+    commander: DeckCommanderChange | None = None
 
     _clean = field_validator("format", "description", mode="before")(_strip)
 
     @model_validator(mode="after")
     def _one_edit(self) -> "DraftViewRequest":
-        if self.change is not None and self.paste is not None:
-            raise ValueError("send a change or a pasted list, not both")
+        edits = [e for e in (self.change, self.paste, self.commander) if e is not None]
+        if len(edits) > 1:
+            raise ValueError("send one change, pasted list or commander mark, not more")
         return self
 
     @field_validator("name", mode="before")

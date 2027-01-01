@@ -288,13 +288,22 @@ def distinct_color_identities(session: Session, names: Sequence[str]) -> list[An
 
 
 def legality_rows(session: Session, names: Sequence[str]) -> list[tuple[Any, ...]]:
-    """``(name, legalities, color_identity, type_line)`` of every printing of the names."""
+    """``(name, legalities, color_identity, type_line, oracle_text, rarity, card_faces)``
+    of every printing of the names."""
     rows: list[tuple[Any, ...]] = []
     for chunk in _chunks(names):
         rows.extend(
             tuple(row)
             for row in session.execute(
-                select(Card.name, Card.legalities, Card.color_identity, Card.type_line)
+                select(
+                    Card.name,
+                    Card.legalities,
+                    Card.color_identity,
+                    Card.type_line,
+                    Card.oracle_text,
+                    Card.rarity,
+                    Card.card_faces,
+                )
                 .where(Card.name.in_(chunk))
                 .order_by(Card.name, Card.id)
             )

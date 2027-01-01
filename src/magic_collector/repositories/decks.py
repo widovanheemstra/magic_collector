@@ -6,7 +6,7 @@ visitor, who has no decks. Writes need a real owner. No SQLite-specific SQL
 (decision D10).
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, delete, func, select, update
@@ -207,15 +207,55 @@ def add_cards(
     entries: Sequence[tuple[str, int, bool]],
     *,
     owner: int | None,
+    commanders: Collection[str] = (),
 ) -> None:
-    """Insert ``(card name, quantity, is_sideboard)`` rows into one of the owner's decks."""
+    """Insert ``(card name, quantity, is_sideboard)`` rows into one of the owner's decks.
+
+    The main-deck rows of the names in ``commanders`` are marked as the commanders.
+    """
     if get_deck(session, deck_id, owner=owner) is None:
         raise LookupError(f"deck {deck_id} is not one of the owner's decks")
     session.add_all(
-        DeckCard(deck_id=deck_id, card_name=name, quantity=quantity, is_sideboard=is_side)
+        DeckCard(
+            deck_id=deck_id,
+            card_name=name,
+            quantity=quantity,
+            is_sideboard=is_side,
+            is_commander=not is_side and name in commanders,
+        )
         for name, quantity, is_side in entries
     )
     session.flush()
+
+
+def commander_names(session: Session, deck_id: int, *, owner: int | None) -> list[str]:
+    """The card names of the deck's commander rows (main deck), in the order they were added."""
+    return list(
+        session.scalars(
+            select(DeckCard.card_name)
+            .where(
+                _rows_of(deck_id, owner),
+                DeckCard.is_commander.is_(True),
+                DeckCard.is_sideboard.is_not(True),
+            )
+            .order_by(DeckCard.id)
+        )
+    )
+
+
+def set_commander(
+    session: Session, deck_id: int, name: str, is_commander: bool, *, owner: int | None
+) -> None:
+    """Mark or unmark the deck's main-deck row of a card name as a commander."""
+    session.execute(
+        update(DeckCard)
+        .where(
+            _rows_of(deck_id, owner),
+            DeckCard.card_name == name,
+            DeckCard.is_sideboard.is_not(True),
+        )
+        .values(is_commander=is_commander)
+    )
 
 
 def clear_cards(session: Session, deck_id: int, *, owner: int | None) -> None:

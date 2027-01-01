@@ -43,6 +43,10 @@ The app does not migrate on startup. `create_app` logs an error if the database 
 
 `0005_owner_id` (ticket 29, ADR 0007) adds `owner_id` (foreign key to `users`, NOT NULL) to `user_collection`, `collection_groups`, `decks` and `settings`. Every existing row goes to the first user; when there is none, it creates the built-in `local` user (no password, admin) first. Uniqueness becomes per owner: `uq_user_collection_owner_card_finish` (owner, card, finish), `uq_collection_groups_owner_set` (owner, set) and the `settings` primary key `(owner_id, key)`. `binder_cards` and `deck_cards` are owned through their parent. The revision cannot be downgraded.
 
+`0006_cards_set_code_index` adds `idx_cards_set_code` (ADR 0010).
+
+`0007_deck_cards_is_commander` adds `deck_cards.is_commander` (NOT NULL, default false): the deck's commanders, at most two main-deck rows (deck-builder-fixes 02). There is no backfill: the identity check used to guess the commander, and the owner now marks it. `migrate.POST_BASELINE_COLUMNS` lists the column, so an old database is still adoptable.
+
 ## Ownership in queries
 
 Every repository function on owned data takes `owner` and filters on it (`repositories/ownership.py`: `pool_of`, `groups_of`, `decks_of`). Binder members and deck card rows are filtered through a group or deck of the owner. `owner=None` is an anonymous visitor: the filters become `false()`, so public pages show the catalog with nothing owned. Writes take `owner: int`. A missing row and another user's row look the same: services raise a 404 `ServiceError`, except that a missing binder page or binder form goes back to `/collection` with a message, and deleting a missing deck or binder succeeds without changes. Admin commands (`move-uploads`, the A- prefix backfill) work across all users on purpose. So does `repositories/tile_images.image_in_use`: an upload file may be deleted only when no binder or deck of any user still points at it, which also protects rows shared between users before uploads became private. `tests/web/test_ownership.py` aims every owned route at another user's ids.

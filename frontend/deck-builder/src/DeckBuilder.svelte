@@ -23,6 +23,8 @@
         DeckCardChange,
         DeckCardSavedResponse,
         DeckClearedResponse,
+        DeckCommanderChange,
+        DeckCommanderResponse,
         DeckCoverResponse,
         DeckCollectionResponse,
         DeckEdit,
@@ -50,6 +52,8 @@
     // svelte-ignore state_referenced_locally (the page data is read once, at mount)
     let view: DeckBuilderView = $state(initial);
     let draft: DraftLine[] = $state([]);
+    // A new deck's commanders, kept with its lines until Save (the server checks each mark).
+    let draftCommanders: string[] = $state([]);
     // A new deck's cover URL, stored with it at Save (a new deck shows no cover, 1.1).
     let draftCover = $state('');
     let tab: 'main' | 'side' = $state('main');
@@ -122,6 +126,7 @@
     /** Show a new deck's lines and view as draft_view answered them. */
     function showDraft(answer: DraftViewResponse): void {
         draft = answer.cards;
+        draftCommanders = answer.commanders;
         view = answer.view;
     }
 
@@ -135,7 +140,14 @@
     function draftView(edit: Record<string, unknown>): Promise<DraftViewResponse> {
         return postJson<DraftViewResponse>(
             '/api/deck/draft_view',
-            { name: view.name, format: view.format, description: view.description, cards: draft, ...edit },
+            {
+                name: view.name,
+                format: view.format,
+                description: view.description,
+                cards: draft,
+                commanders: draftCommanders,
+                ...edit,
+            },
             requests.signal,
             CHANGE_FAILED,
         );
@@ -171,6 +183,27 @@
                 await postJson<DeckCoverResponse>(
                     `/deck/${deckId}/cover`,
                     { name: row.name },
+                    requests.signal,
+                    CHANGE_FAILED,
+                )
+            ).view;
+        });
+    }
+
+    /** The shield on a main-deck row: mark or unmark its card as a commander. The server
+     *  refuses a third one (the notice shows why). */
+    function toggleCommander(row: DeckBuilderRow): void {
+        const change: DeckCommanderChange = { name: row.name, commander: !row.is_commander };
+        void run(async () => {
+            const deckId = view.id;
+            if (deckId === null) {
+                showDraft(await draftView({ commander: change }));
+                return;
+            }
+            view = (
+                await postJson<DeckCommanderResponse>(
+                    `/deck/${deckId}/commander`,
+                    change,
                     requests.signal,
                     CHANGE_FAILED,
                 )
@@ -217,12 +250,14 @@
                     format: view.format,
                     image_url: draftCover || null,
                     cards: draft,
+                    commanders: draftCommanders,
                 },
                 requests.signal,
                 'Saving failed, try again.',
             );
             view = answer.view;
             draft = [];
+            draftCommanders = [];
             draftCover = '';
             history.replaceState(history.state, '', `/deck/${answer.deck_id}${location.search}`);
             notice = missingNotice(answer.missing_cards);
@@ -368,7 +403,15 @@
     }
 
     function exportList(): void {
-        const text = exportText(view.name, shownOrder(view.main, 'main'), shownOrder(view.sideboard, 'sideboard'));
+        // In a commander format the marked cards go in their own "// Commander" section.
+        const main = shownOrder(view.main, 'main');
+        const leads = view.has_commander ? main.filter((row) => row.is_commander) : [];
+        const text = exportText(
+            view.name,
+            main.filter((row) => !leads.includes(row)),
+            shownOrder(view.sideboard, 'sideboard'),
+            leads,
+        );
         if (text === null) {
             notice = { text: 'This deck has no cards to export.', kind: 'info' };
             return;
@@ -541,6 +584,7 @@
                 onaction={(row, action) => onaction(row, false, action)}
                 oncover={isNew ? null : useAsCover}
                 coverName={view.cover?.card_name ?? null}
+                oncommander={view.has_commander ? toggleCommander : null}
                 onhover={(row) => (hovered = row && { name: row.name, isSideboard: false })}
             />
         </div>

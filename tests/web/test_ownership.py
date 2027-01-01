@@ -55,6 +55,7 @@ def _attacks(data):
         ("POST", f"/deck/{deck}/add_to_collection", json_post),
         ("POST", f"/api/deck/{deck}/rename", {"json": {"name": "pwned"}}),
         ("POST", f"/deck/{deck}/cover", {"json": {"name": "Ember Bolt"}}),
+        ("POST", f"/deck/{deck}/commander", {"json": {"name": "Ember Bolt"}}),
         ("POST", "/delete_deck", {"json": {"deck_id": deck}}),
         ("POST", "/update_deck", {"data": {"deck_id": deck, "name": "pwned", "header_only": "1"}}),
         ("POST", "/api/selection/binder", {"json": {"card_ids": [card], "binder_id": binder}}),

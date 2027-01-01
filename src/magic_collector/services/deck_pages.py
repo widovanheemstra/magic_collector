@@ -23,6 +23,7 @@ from magic_collector.domain.deck_rules import (
     MAX_ROW_QUANTITY,
     UNTITLED_DECK_NAME,
     CardDetails,
+    CommanderRefused,
     DeckRow,
     OwnStatus,
     apply_card_change,
@@ -38,11 +39,14 @@ from magic_collector.domain.deck_rules import (
     deck_warnings,
     format_display_name,
     group_deck_rows,
+    has_commander,
     line_value,
+    marked_commanders,
     merge_deck_entries,
     order_formats,
+    pasted_commanders,
 )
-from magic_collector.domain.decklist import parse_decklist_text
+from magic_collector.domain.decklist import DeckLine, parse_decklist_text
 from magic_collector.domain.jsonfields import parse_json_or_none
 from magic_collector.domain.mana import COLOR_ORDER
 from magic_collector.models import Deck
@@ -238,15 +242,31 @@ def warnings_for(
     format_name: str | None,
     main_cards: Sequence[DeckRow],
     side_cards: Sequence[DeckRow],
+    commanders: Sequence[str] = (),
 ) -> list[str]:
     """Non-blocking playability warnings for a deck in the given format.
 
-    The rows come from an owner-scoped read; legalities are shared catalog data,
-    so it takes no ``owner``.
+    The rows and the marked ``commanders`` come from an owner-scoped read;
+    legalities are shared catalog data, so it takes no ``owner``.
     """
     names = sorted({r["name"] for r in [*main_cards, *side_cards] if r["name"]})
     info = build_card_info(cards_repo.legality_rows(session, names))
-    return deck_warnings(format_name, main_cards, side_cards, info)
+    return deck_warnings(format_name, main_cards, side_cards, info, commanders)
+
+
+def commanders_of(session: Session, deck_id: int, *, owner: int | None) -> list[str]:
+    """The deck's marked commanders (normalized names), in the order they were added."""
+    names = (normalize_card_name(n) for n in repo.commander_names(session, deck_id, owner=owner))
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def commanders_of_paste(
+    session: Session, main: Sequence[DeckLine], format_name: str | None
+) -> list[str]:
+    """The commanders a pasted main-deck list names (``deck_rules.pasted_commanders``)."""
+    first = [str(main[0]["name"])] if main and main[0]["name"] else []
+    info = build_card_info(cards_repo.legality_rows(session, first)) if first else {}
+    return pasted_commanders(main, format_name, info)
 
 
 def set_picker(session: Session, *, owner: int | None) -> list[dict[str, Any]]:
@@ -271,17 +291,22 @@ def warnings_preview(
     rows = card_rows(session, deck_id, currency, owner=owner)
     main_cards = [r for r in rows if not r["is_sideboard"]]
     side_cards = [r for r in rows if r["is_sideboard"]]
+    commanders = commanders_of(session, deck_id, owner=owner)
     return DeckWarningsResponse(
-        warnings=warnings_for(session, format_name, main_cards, side_cards), format=format_name
+        warnings=warnings_for(session, format_name, main_cards, side_cards, commanders),
+        format=format_name,
     )
 
 
 # --- The deck builder view (ADR 0009) ---------------------------------------------------------
 
 
-def _builder_row(row: DeckRow, status: dict[str, OwnStatus]) -> DeckBuilderRow:
+def _builder_row(
+    row: DeckRow, status: dict[str, OwnStatus], commanders: Sequence[str] = ()
+) -> DeckBuilderRow:
     name = row["name"] or ""
     return DeckBuilderRow(
+        is_commander=not row["is_sideboard"] and name in commanders,
         name=name,
         quantity=row["quantity"],
         mana_cost=row["mana_cost"],
@@ -295,10 +320,12 @@ def _builder_row(row: DeckRow, status: dict[str, OwnStatus]) -> DeckBuilderRow:
     )
 
 
-def _zone_groups(rows: Sequence[DeckRow], mode: str) -> list[DeckBuilderGroup]:
+def _zone_groups(
+    rows: Sequence[DeckRow], mode: str, commanders: Sequence[str] = ()
+) -> list[DeckBuilderGroup]:
     return [
         DeckBuilderGroup(title=g["title"], names=[r["name"] or "" for r in g["rows"]])
-        for g in group_deck_rows(rows, mode)
+        for g in group_deck_rows(rows, mode, commanders)
     ]
 
 
@@ -326,12 +353,21 @@ def _assemble_view(
     cover: DeckBuilderCover | None,
     value: float,
     currency: str,
+    commanders: Sequence[str] = (),
 ) -> DeckBuilderView:
-    """The builder view of some rows; every rule comes from ``domain/deck_rules``."""
+    """The builder view of some rows; every rule comes from ``domain/deck_rules``.
+
+    ``commanders`` are the marked commanders; in a format without one they are kept
+    on the rows but play no part in the groups or the warnings.
+    """
     ownership = deck_ownership(rows)
     main_rows = [r for r in rows if not r["is_sideboard"]]
     side_rows = [r for r in rows if r["is_sideboard"]]
-    main = [_builder_row(r, ownership["status"]) for r in main_rows]
+    main_names = {r["name"] for r in main_rows}
+    chosen = [n for n in dict.fromkeys(commanders) if n in main_names]
+    with_commander = has_commander(format_name)
+    grouped = chosen if with_commander else []
+    main = [_builder_row(r, ownership["status"], chosen) for r in main_rows]
     side = [_builder_row(r, ownership["status"]) for r in side_rows]
     main_total = sum(r.quantity for r in main)
     side_total = sum(r.quantity for r in side)
@@ -361,7 +397,8 @@ def _assemble_view(
         colors=list(colors),
         groups={
             mode: DeckBuilderZoneGroups(
-                main=_zone_groups(main_rows, mode), sideboard=_zone_groups(side_rows, mode)
+                main=_zone_groups(main_rows, mode, grouped),
+                sideboard=_zone_groups(side_rows, mode),
             )
             for mode in DECK_GROUP_MODES
         },
@@ -374,8 +411,10 @@ def _assemble_view(
             not_found=ownership["not_found"],
         ),
         checks=deck_checks(ownership, unique=len(names), colors=colors),
-        warnings=warnings_for(session, format_name, main_rows, side_rows),
+        warnings=warnings_for(session, format_name, main_rows, side_rows, chosen),
         preview=preview,
+        has_commander=with_commander,
+        commanders=chosen,
     )
 
 
@@ -414,6 +453,7 @@ def builder_view(
         cover=_cover(deck, artist, cover_card),
         value=value_of(session, deck_id, currency, owner=owner),
         currency=currency,
+        commanders=commanders_of(session, deck_id, owner=owner),
     )
 
 
@@ -446,14 +486,14 @@ def draft_view(
     """
     lines = [(c.name, c.quantity, c.is_sideboard) for c in request.cards]
     change = request.change
+    commanders = [n for n in (normalize_card_name(c) for c in request.commanders) if n]
     if request.paste is not None:
         # A pasted list replaces the lines, as it replaces a saved deck's cards; it keeps
         # to the limits the request schema puts on the lines it sends back next time.
+        pasted_main = parse_decklist_text(request.paste.main_deck_text)
+        commanders = commanders_of_paste(session, pasted_main, request.format)
         merged = clean_deck_lines(
-            [
-                (str(c["name"]), c["quantity"], False)
-                for c in parse_decklist_text(request.paste.main_deck_text)
-            ]
+            [(str(c["name"]), c["quantity"], False) for c in pasted_main]
             + [
                 (str(c["name"]), c["quantity"], True)
                 for c in parse_decklist_text(request.paste.sideboard_text)
@@ -465,6 +505,17 @@ def draft_view(
             raise ServiceError(f"A deck holds at most {MAX_ROW_QUANTITY:,} copies of a card")
     elif change is None:
         merged = clean_deck_lines(lines)
+        if request.commander is not None:
+            main_names = {n for n, _q, side in merged if not side}
+            try:
+                commanders = marked_commanders(
+                    commanders,
+                    main_names,
+                    normalize_card_name(request.commander.name) or "",
+                    request.commander.commander,
+                )
+            except CommanderRefused as refused:
+                raise ServiceError(str(refused)) from None
     else:
         merged = apply_card_change(
             lines,
@@ -477,6 +528,9 @@ def draft_view(
     totals: dict[str, int] = {}
     for name, q, _side in merged:
         totals[name] = totals.get(name, 0) + q
+    # A commander that left the main deck (moved, removed) is no longer one.
+    main_now = {n for n, _q, side in merged if not side}
+    commanders = [n for n in dict.fromkeys(commanders) if n in main_now]
     view = _assemble_view(
         session,
         rows_for_entries(session, merged, currency, owner=owner),
@@ -487,9 +541,11 @@ def draft_view(
         cover=None,  # a new deck shows no cover until it is saved (checklist 1.1)
         value=_value_of_totals(session, list(totals.items()), currency),
         currency=currency,
+        commanders=commanders,
     )
     return DraftViewResponse(
         cards=[DraftLine(name=n, quantity=q, is_sideboard=side) for n, q, side in merged],
+        commanders=commanders,
         view=view,
     )
 

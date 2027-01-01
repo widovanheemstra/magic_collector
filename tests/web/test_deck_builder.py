@@ -308,6 +308,7 @@ BUILDER_WRITES = {
     "card-row": ("/deck/{deck}/cards", {"json": {"name": "Ember Bolt", "quantity": 1}}),
     "clear": ("/deck/{deck}/clear", {}),
     "cover": ("/deck/{deck}/cover", {"json": {"name": "Ember Bolt"}}),
+    "commander": ("/deck/{deck}/commander", {"json": {"name": "Ember Bolt"}}),
     "add-to-collection": ("/deck/{deck}/add_to_collection", {}),
     "rename": ("/api/deck/{deck}/rename", {"json": {"name": "Forged"}}),
     "save-draft": ("/api/deck/save_draft", {"json": {"name": "Forged"}}),

@@ -1,7 +1,10 @@
 import json
 
+import pytest
+
 from magic_collector.domain.deck_rules import (
     MAX_ROW_QUANTITY,
+    CommanderRefused,
     apply_card_change,
     build_card_info,
     build_deck_rows,
@@ -16,10 +19,12 @@ from magic_collector.domain.deck_rules import (
     format_display_name,
     format_expectation,
     group_deck_rows,
-    is_legendary_creature,
+    is_legal_commander,
     line_value,
+    marked_commanders,
     merge_deck_entries,
     order_formats,
+    pasted_commanders,
 )
 
 
@@ -38,16 +43,12 @@ def test_order_formats_known_first_then_alphabetical():
 
 def test_format_display_name_and_expectation():
     assert format_display_name("old_school") == "Old School"
+    assert format_display_name("paupercommander") == "Pauper Commander"
     assert format_expectation("commander") == ("exact", 100)
+    assert format_expectation("duel") == ("exact", 100)  # Duel Commander
     assert format_expectation("modern") == ("min", 60)
     assert format_expectation("draft") == ("min", 40)
     assert format_expectation("nonsense") is None
-
-
-def test_is_legendary_creature():
-    assert is_legendary_creature("Legendary Creature — Elf")
-    assert not is_legendary_creature("Legendary Artifact")
-    assert not is_legendary_creature(None)
 
 
 def test_build_card_info_merges_printings():
@@ -78,19 +79,170 @@ def test_warnings_banned_and_size():
 
 def test_warnings_exact_size_format():
     assert deck_warnings("brawl", [_row("Island", 59)], [], {}) == [
-        "Brawl decks need exactly 60 cards (this deck has 59)."
+        "Brawl decks need exactly 60 cards (this deck has 59).",
+        "No commander chosen",
     ]
 
 
-def test_commander_colour_identity_warning():
-    info = build_card_info(
+def _info(*cards):
+    """build_card_info rows: (name, identity, type line[, oracle text, rarity])."""
+    return build_card_info(
         [
-            ("Boss", "{}", json.dumps(["R"]), "Legendary Creature — Goblin"),
-            ("Splash", "{}", json.dumps(["U"]), "Instant"),
+            (name, "{}", json.dumps(identity), type_line, *rest)
+            for name, identity, type_line, *rest in cards
         ]
     )
-    warnings = deck_warnings("commander", [_row("Boss"), _row("Splash", 99)], [], info)
-    assert warnings == ["Outside the commander's color identity (R): Splash"]
+
+
+# The reported deck (deck-builder-fixes 02): its commander is Suki (GW), and the
+# list also holds Aang (W) and Toph (G), other legendary creatures.
+SUKI_DECK = _info(
+    ("Aang, the Last Airbender", ["W"], "Legendary Creature — Human Avatar Ally"),
+    ("Suki, Kyoshi Warrior", ["G", "W"], "Legendary Creature — Human Warrior Ally"),
+    ("Toph, the Blind Bandit", ["G"], "Legendary Creature — Human Warrior Ally"),
+    ("Shared Roots", ["G"], "Sorcery"),
+    ("Forest", [], "Basic Land — Forest"),
+)
+SUKI_MAIN = [
+    _row("Aang, the Last Airbender"),
+    _row("Forest", 16),
+    _row("Shared Roots"),
+    _row("Suki, Kyoshi Warrior"),
+    _row("Toph, the Blind Bandit"),
+]
+
+
+def _identity_warnings(commanders, info=SUKI_DECK, main=SUKI_MAIN, fmt="commander"):
+    return [w for w in deck_warnings(fmt, main, [], info, commanders) if "cards" not in w]
+
+
+def test_the_marked_commander_sets_the_color_identity():
+    assert _identity_warnings(["Suki, Kyoshi Warrior"]) == []
+
+
+def test_a_mono_white_commander_flags_the_green_cards():
+    assert _identity_warnings(["Aang, the Last Airbender"]) == [
+        "Outside the color identity of Aang, the Last Airbender (W): "
+        "Shared Roots, Suki, Kyoshi Warrior, Toph, the Blind Bandit"
+    ]
+
+
+def test_a_pair_of_commanders_joins_their_identities():
+    assert _identity_warnings(["Aang, the Last Airbender", "Toph, the Blind Bandit"]) == []
+    info = _info(
+        ("Red One", ["R"], "Legendary Creature — Goblin"),
+        ("Blue One", ["U"], "Legendary Creature — Merfolk"),
+        ("Black Spell", ["B"], "Instant"),
+    )
+    main = [_row("Red One"), _row("Blue One"), _row("Black Spell")]
+    assert _identity_warnings(["Red One", "Blue One"], info, main) == [
+        "Outside the color identity of Red One + Blue One (UR): Black Spell"
+    ]
+
+
+def test_no_marked_commander_is_a_warning_and_nothing_is_guessed():
+    assert _identity_warnings([]) == ["No commander chosen"]
+    # A commander that left the main deck does not count.
+    assert _identity_warnings(["Someone Else"]) == ["No commander chosen"]
+
+
+def test_commander_warnings_only_in_commander_formats():
+    warnings = deck_warnings("modern", SUKI_MAIN, [], SUKI_DECK, [])
+    assert not any("commander" in w.lower() for w in warnings)
+    for fmt in ("paupercommander", "predh", "brawl", "standardbrawl", "duel"):
+        assert "No commander chosen" in deck_warnings(fmt, SUKI_MAIN, [], SUKI_DECK, [])
+
+
+def test_an_illegal_commander_is_a_warning():
+    assert _identity_warnings(["Shared Roots"])[0] == (
+        "Shared Roots is not a legal commander in Commander"
+    )
+
+
+def test_pauper_commander_needs_an_uncommon_creature():
+    info = _info(
+        ("Haru, Hidden Talent", ["G"], "Legendary Creature — Human", "", "rare"),
+        ("Common Elf", ["G"], "Creature — Elf", "", "common"),
+        ("Common Elf", ["G"], "Creature — Elf", "", "uncommon"),
+    )
+    main = [_row("Haru, Hidden Talent"), _row("Common Elf")]
+    assert _identity_warnings(["Haru, Hidden Talent"], info, main, "paupercommander") == [
+        "Haru, Hidden Talent is not a legal commander in Pauper Commander "
+        "(no uncommon printing found)"
+    ]
+    assert _identity_warnings(["Common Elf"], info, main, "paupercommander") == []
+
+
+def test_is_legal_commander_per_format():
+    def entry(type_line, text="", rarities=()):
+        return {
+            "legalities": {},
+            "color_identity": [],
+            "type_line": type_line,
+            "oracle_text": text,
+            "rarities": list(rarities),
+        }
+
+    walker = entry("Legendary Planeswalker — Teferi")
+    assert not is_legal_commander("commander", walker, paired=False)
+    assert is_legal_commander("brawl", walker, paired=False)
+    assert is_legal_commander(
+        "commander", entry("Legendary Planeswalker", "Teferi can be your commander."), paired=False
+    )
+    background = entry("Legendary Enchantment — Background")
+    assert not is_legal_commander("commander", background, paired=False)
+    assert is_legal_commander("commander", background, paired=True)
+    # A double-faced card: the front face decides.
+    assert is_legal_commander(
+        "commander", entry("Legendary Creature — Human // Legendary Planeswalker"), paired=False
+    )
+    assert not is_legal_commander("commander", entry("Creature — Elf"), paired=False)
+
+
+def test_pasted_commanders_from_a_section_or_the_first_card():
+    lines = [
+        {"name": "Suki, Kyoshi Warrior", "quantity": 1},
+        {"name": "Shared Roots", "quantity": 1},
+    ]
+    assert pasted_commanders(lines, "commander", SUKI_DECK) == ["Suki, Kyoshi Warrior"]
+    # Not a commander format: no first-card rule.
+    assert pasted_commanders(lines, "modern", SUKI_DECK) == []
+    # The first card cannot be a commander: none.
+    assert pasted_commanders(lines[::-1], "commander", SUKI_DECK) == []
+    marked = [
+        {"name": "Toph, the Blind Bandit", "quantity": 1, "is_commander": True},
+        {"name": "Aang, the Last Airbender", "quantity": 1, "is_commander": True},
+        *lines,
+    ]
+    assert pasted_commanders(marked, "modern", SUKI_DECK) == [
+        "Toph, the Blind Bandit",
+        "Aang, the Last Airbender",
+    ]
+
+
+def test_build_card_info_keeps_rules_text_and_every_rarity():
+    faces = json.dumps([{"oracle_text": "Front."}, {"oracle_text": "Back can be your commander."}])
+    info = build_card_info(
+        [
+            ("Twin", "{}", "[]", "Legendary Creature", None, "rare", faces),
+            ("Twin", "{}", "[]", "Legendary Creature", None, "Uncommon", faces),
+            ("Twin", "{}", "[]", "Legendary Creature", None, "rare", faces),
+        ]
+    )
+    assert info["Twin"]["rarities"] == ["rare", "uncommon"]
+    assert "can be your commander" in info["Twin"]["oracle_text"]
+
+
+def test_commander_rows_come_first_in_their_own_group():
+    rows = [
+        {"name": "Bear", "type_line": "Creature — Bear"},
+        {"name": "Boss", "type_line": "Legendary Creature — Goblin"},
+    ]
+    groups = group_deck_rows(rows, "type", commanders={"Boss"})
+    assert [(g["title"], [r["name"] for r in g["rows"]]) for g in groups] == [
+        ("Commander", ["Boss"]),
+        ("Creatures", ["Bear"]),
+    ]
 
 
 def test_group_by_type_orders_known_types_first():
@@ -336,3 +488,15 @@ def test_an_empty_deck_has_no_ownership_check():
         "0 cards · 0 unique",
         "Colorless deck",
     ]
+
+
+def test_marking_commanders_keeps_to_two_main_deck_cards():
+    main = {"A", "B", "C"}
+    assert marked_commanders([], main, "A", True) == ["A"]
+    assert marked_commanders(["A"], main, "B", True) == ["A", "B"]
+    assert marked_commanders(["A", "B"], main, "A", False) == ["B"]
+    assert marked_commanders(["A", "Gone"], main, "A", True) == ["A"]
+    with pytest.raises(CommanderRefused, match="at most two commanders"):
+        marked_commanders(["A", "B"], main, "C", True)
+    with pytest.raises(CommanderRefused, match="not in the main deck"):
+        marked_commanders([], main, "Side Card", True)

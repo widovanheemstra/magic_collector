@@ -135,6 +135,7 @@ def test_commander_color_identity_violation_warning(client, seed):
         "Identity Deck",
         main=[("Blue Leader", 48), ("Island Hopper", 51), ("Red Rebel", 1)],
         format="commander",
+        commanders=["Blue Leader"],
     )
 
     warnings = _warnings(client, deck_id)
