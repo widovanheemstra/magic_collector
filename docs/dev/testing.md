@@ -26,6 +26,10 @@ Run everything with `uv run pytest`; one file with `uv run pytest tests/web/test
 
 `tests/web/test_accounts.py` requests every route anonymously, and `tests/web/test_ownership.py` aims every owned route at another user's ids: add a new route to `PUBLIC_ENDPOINTS` only when it must be public.
 
+## Performance
+
+CI runs no timing tests, because they are flaky. Check the page time budget (200 ms, [ADR 0010](../adr/0010-server-rendered-pages-within-a-time-budget.md)) by hand with `uv run scripts/profile_pages.py [path/to/db] [--user local] [--budget-ms 200]`. It copies the database to a temporary directory (the original is never written to), upgrades the copy, signs in as the user in local-single-user mode, and prints the best of three server times per page. When you fix a slow query, pin the cause with a test on its `EXPLAIN QUERY PLAN`, as `test_set_picker_runs_no_correlated_subquery_per_set` does.
+
 ## Coverage
 
 `uv run pytest --cov` fails below `fail_under` in `pyproject.toml`. CI runs it on every push.

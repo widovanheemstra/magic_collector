@@ -72,6 +72,8 @@ See [scryfall.md](scryfall.md) for the Scryfall client, payload models, limits a
 
 Owned data is scoped in the repositories: see "Ownership in queries" in [database.md](database.md) and ADR 0007.
 
+**Page time budget (ADR 0010).** Every page answers with its full content, results included, within 200 ms of server time on a real database. It reaches this with fast queries, not with spinners or results fetched after the page. `uv run scripts/profile_pages.py magic_collector.db` times the main pages on a copy of the database and exits with 1 when one is over budget. Run it after a change to a page's queries. A slow query that was fixed keeps a test on its query plan. For example, `tests/services/test_search_service.py` fails when the set picker (`repositories/search.set_picker_statement`) uses a correlated subquery per set again, which made `/search` and the deck builder take 2 s ([ADR 0010](../adr/0010-server-rendered-pages-within-a-time-budget.md)).
+
 ## Surfaces
 
 | Surface | Blueprint | Service | Repository |

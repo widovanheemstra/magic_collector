@@ -68,4 +68,3 @@ Notes:
 - Not part of this spec: the CI `pull_request` trigger filters on `main`, but the default branch is `master`. Pushes still run CI.
 
 Tickets: `issues/01` to `issues/08`.
-

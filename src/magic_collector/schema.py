@@ -137,6 +137,7 @@ cards = Table(
     Column("prices_updated_at", Text),
     Index("idx_cards_name", "name"),
     Index("idx_cards_set_id", "set_id"),
+    Index("idx_cards_set_code", "set_code"),
 )
 
 card_keywords = Table(
